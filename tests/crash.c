@@ -29,6 +29,12 @@ __attribute__((noinline)) static void crash(void)
 {
     *(volatile uint64_t *)__builtin_frame_address(0) = 0xdead0000;
 }
+#elif defined(CRASH_broken_stack)
+// The CPU cannot store anything on this stack, not even the first error.
+__attribute__((noinline)) static void crash(void)
+{
+    __asm__ volatile("movq %0, %%rsp\n pushq $0" : : "r"(0xdead0000UL));
+}
 #endif
 
 _Noreturn void kernel_main(const struct boot_info *info)

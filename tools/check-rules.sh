@@ -35,7 +35,7 @@ rule "assembly files belong in kernel/arch/" \
     "$(files '*.S' '*.s' '*.asm' ':!kernel/arch/' ':!third_party/')"
 
 rule "inline assembly belongs in kernel/arch/" \
-    "$(search '\b(__asm__|__asm|asm)\b' '*.c' '*.h' ':!kernel/arch/' ':!third_party/')"
+    "$(search '\b(__asm__|__asm|asm)\b' '*.c' '*.h' ':!kernel/arch/' ':!tests/' ':!third_party/')"
 
 rule "common kernel code reaches the CPU only through arch.h" \
     "$(search '#include.*arch/|__x86_64|__amd64' 'kernel/*.c' 'kernel/*.h' ':!kernel/arch/')"

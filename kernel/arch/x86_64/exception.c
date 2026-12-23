@@ -23,6 +23,7 @@ struct registers {
 enum {
     EXCEPTIONS = 32,
     STUB_SIZE = 16,
+    DOUBLE_FAULT = 8,
     PAGE_FAULT = 14,
     PRESENT_INTERRUPT_GATE = 0x8e,
 };
@@ -58,7 +59,7 @@ static const char *const names[EXCEPTIONS] = {
     [5] = "bound range exceeded",
     [6] = "invalid instruction",
     [7] = "floating-point unit not available",
-    [8] = "double fault",
+    [DOUBLE_FAULT] = "double fault",
     [10] = "invalid task state segment",
     [11] = "segment not present",
     [12] = "stack segment fault",
@@ -87,6 +88,8 @@ void arch_exceptions_init(void)
         idt[i] = (struct idt_entry){
             .address_low = (uint16_t)address,
             .segment = KERNEL_CODE,
+            // A double fault often means that the normal stack is broken.
+            .stack = i == DOUBLE_FAULT ? EMERGENCY_STACK : 0,
             .type = PRESENT_INTERRUPT_GATE,
             .address_middle = (uint16_t)(address >> 16),
             .address_high = (uint32_t)(address >> 32),
@@ -100,11 +103,16 @@ void arch_exceptions_init(void)
     __asm__ volatile("lidt %0" : : "m"(pointer));
 }
 
-static void print_page_fault(uint64_t error_code)
+// The address whose access caused the last page fault.
+static uint64_t fault_address(void)
 {
     uint64_t address;
     __asm__ volatile("movq %%cr2, %0" : "=r"(address));
+    return address;
+}
 
+static void print_page_fault(uint64_t error_code)
+{
     const char *action = "reading from";
     if ((error_code & FAULT_EXECUTE) != 0) {
         action = "running code at";
@@ -115,7 +123,7 @@ static void print_page_fault(uint64_t error_code)
     if ((error_code & FAULT_MAPPED) != 0) {
         reason = "the access rights forbid it";
     }
-    kprintf("Cause: %s %016lx, but %s\n", action, address, reason);
+    kprintf("Cause: %s %016lx, but %s\n", action, fault_address(), reason);
 }
 
 // Every function stores the frame pointer (rbp) of its caller and, right above
@@ -154,6 +162,10 @@ _Noreturn void exception_report(const struct registers *r)
     kprintf("Exception %lu, error code %lx\n", r->number, r->error_code);
     if (r->number == PAGE_FAULT) {
         print_page_fault(r->error_code);
+    } else if (r->number == DOUBLE_FAULT) {
+        kprintf("Cause: the CPU could not report an earlier error, probably because the\n"
+                "stack is broken. The last page fault was at %016lx\n",
+                fault_address());
     }
 
     kprintf("Registers:\n");

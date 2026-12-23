@@ -8,8 +8,13 @@
 enum {
     KERNEL_CODE = 0x08,
     KERNEL_DATA = 0x10,
+    TASK_STATE = 0x18, // Takes two entries.
 };
 
+// Number of the emergency stack, for use in an entry of the interrupt table.
+enum { EMERGENCY_STACK = 1 };
+
+// Loads the segments and the emergency stack.
 void gdt_load(void);
 
 #endif

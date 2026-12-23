@@ -118,7 +118,7 @@ boot-test: $(IMAGE) $(UEFI_VARS)
 	@tests/boot.sh tests/expected/boot $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE)
 
 # Kernels that crash on purpose, with tests/crash.c in place of kernel/main.c.
-CRASHES     := divide page-fault twice
+CRASHES     := divide page-fault twice broken-stack
 CRASH_TESTS := $(CRASHES:%=crash-test-%)
 
 .PHONY: $(CRASH_TESTS)
