@@ -9,6 +9,7 @@
 
 #include "arch.h"
 #include "heap.h"
+#include "lock.h"
 #include "panic.h"
 
 struct thread {
@@ -54,6 +55,7 @@ static void add_to_queue(struct thread *thread)
 // Removes and returns the thread that should run next. There must be one.
 static struct thread *take_next(void)
 {
+    kernel_check_lock();
     if (waiting == 0) {
         panic("no thread can run");
     }

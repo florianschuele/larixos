@@ -8,6 +8,8 @@
 
 _Noreturn void panic(const char *reason)
 {
+    // Otherwise, other threads could continue before the message is complete.
+    arch_block_interrupts();
     kprintf("\nKERNEL PANIC: %s\nThe system is halted\n", reason);
     arch_halt();
 }

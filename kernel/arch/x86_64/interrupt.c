@@ -14,7 +14,9 @@
 #include "gdt.h"
 #include "keyboard.h"
 #include "kprintf.h"
+#include "lock.h"
 #include "panic.h"
+#include "thread.h"
 #include "timer.h"
 
 enum {
@@ -72,6 +74,13 @@ void interrupt_handle(const struct registers *r)
         exception_report(r);
     }
 
+    // The reason disappeared before the CPU could ask for it. The local APIC does
+    // not wait for an answer in this case.
+    if (r->number == SPURIOUS_VECTOR) {
+        return;
+    }
+
+    kernel_lock_in_interrupt();
     switch (r->number) {
     case TIMER_VECTOR:
         timer_interrupt();
@@ -79,21 +88,35 @@ void interrupt_handle(const struct registers *r)
     case KEYBOARD_VECTOR:
         keyboard_interrupt();
         break;
-    case SPURIOUS_VECTOR:
-        // The reason disappeared before the CPU could ask for it. The local APIC
-        // does not wait for an answer in this case.
-        return;
     default:
         kprintf("\nInterrupt %lu\n", r->number);
         panic("nothing handles this interrupt");
     }
     apic_end_interrupt();
+
+    // The time of the interrupted thread is over. It continues here when it is its
+    // turn again, and then returns to the code that was interrupted.
+    if (r->number == TIMER_VECTOR) {
+        thread_yield();
+    }
+    kernel_unlock_in_interrupt();
+}
+
+// "memory" tells the compiler that other code may change any variable while
+// interrupts are allowed.
+void arch_allow_interrupts(void)
+{
+    __asm__ volatile("sti" : : : "memory");
+}
+
+void arch_block_interrupts(void)
+{
+    __asm__ volatile("cli" : : : "memory");
 }
 
 void arch_wait_for_interrupt(void)
 {
     // sti takes effect only after the next instruction, so no interrupt can slip
-    // in before hlt and leave the CPU asleep. "memory" tells the compiler that
-    // the interrupt may have changed any variable.
+    // in before hlt and leave the CPU asleep.
     __asm__ volatile("sti; hlt; cli" : : : "memory");
 }

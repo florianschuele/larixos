@@ -43,8 +43,10 @@ void arch_paging_init(const struct boot_info *info);
 // arch_paging_init().
 void arch_interrupts_init(const struct boot_info *info);
 
-// Sleeps until an interrupt has been handled. Interrupts are blocked everywhere
-// else, so they never interrupt other kernel code.
+// Only for the kernel lock, see lock.h. Waiting allows interrupts for as long as
+// the CPU sleeps, and returns after one has been handled.
+void arch_allow_interrupts(void);
+void arch_block_interrupts(void);
 void arch_wait_for_interrupt(void);
 
 // Time since the timer started. It advances with each interrupt of the timer.

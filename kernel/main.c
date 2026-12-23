@@ -7,6 +7,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "lock.h"
 #include "pages.h"
 #include "screen.h"
 #include "welcome.h"
@@ -58,7 +59,7 @@ _Noreturn static void run(void)
     uint64_t shown = arch_uptime_ms() / 1000;
     welcome_show_uptime(shown);
     for (;;) {
-        arch_wait_for_interrupt();
+        kernel_wait_for_interrupt();
 
         for (char c = arch_read_key(); c != 0; c = arch_read_key()) {
             echo(c);
@@ -90,7 +91,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     arch_interrupts_init(info);
     while (arch_uptime_ms() == 0) {
-        arch_wait_for_interrupt();
+        kernel_wait_for_interrupt();
     }
     kprintf("The clock is running\n");
 

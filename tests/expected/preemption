@@ -1,0 +1,8 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^The CPU was shared fairly
+^0 registers changed
+^Low priority: 0 rounds
+The system is halted

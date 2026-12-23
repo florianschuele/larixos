@@ -9,6 +9,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "lock.h"
 #include "pages.h"
 
 #define ALL_REGISTERS \
@@ -26,7 +27,7 @@ static uint64_t count_changed_registers(void)
         "    movq $value, %%\\name\n"
         "    .set value, value - 1\n"
         ".endr\n"
-        "sti\n hlt\n hlt\n hlt\n cli\n"
+        "hlt\n hlt\n hlt\n"
         ".set value, -1\n"
         ".irp name, " ALL_REGISTERS "\n"
         "    cmpq $value, %%\\name\n"
@@ -52,7 +53,9 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_interrupts_init(info);
 
     uint64_t before = arch_uptime_ms();
+    kernel_unlock();
     uint64_t changed = count_changed_registers();
+    kernel_lock();
     kprintf("%s\n", arch_uptime_ms() > before ? "Time passed" : "Time stands still");
     kprintf("%lu registers changed\n", changed);
     kprintf("The system is halted\n");

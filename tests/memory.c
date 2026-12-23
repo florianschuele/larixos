@@ -12,6 +12,7 @@
 #include "boot.h"
 #include "heap.h"
 #include "kprintf.h"
+#include "lock.h"
 #include "pages.h"
 #include "panic.h"
 
@@ -102,7 +103,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
         }
         rounds++;
         // The time advances only here.
-        arch_wait_for_interrupt();
+        kernel_wait_for_interrupt();
         if (arch_uptime_ms() / 60000 != minutes) {
             minutes = arch_uptime_ms() / 60000;
             kprintf("%lu minutes, %lu million steps\n", minutes,
