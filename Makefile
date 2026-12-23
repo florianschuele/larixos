@@ -65,7 +65,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test boot-test kernel-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test boot-test kernel-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -92,8 +92,11 @@ check: rules lint unit-test boot-test kernel-test size
 rules:
 	@tools/check-rules.sh
 
+# One run for each file: clang-tidy 18 reports errors that do not exist if it
+# checks several files at once.
 lint:
-	@clang-tidy --quiet $(KERNEL_SRC) -- $(KERNEL_CFLAGS) $(LIMINE_INCLUDE)
+	@printf '%s\n' $(KERNEL_SRC) | xargs -P "$$(nproc)" -I FILE \
+	    clang-tidy --quiet FILE -- $(KERNEL_CFLAGS) $(LIMINE_INCLUDE)
 	@echo "static analysis: passed"
 
 # Kernel code that needs no hardware is tested as a normal program, with checks
@@ -101,7 +104,7 @@ lint:
 TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
                -fsanitize=address,undefined -fno-sanitize-recover=all
 
-UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test scancode_test pages_test)
+UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test scancode_test pages_test heap_test)
 
 unit-test: $(UNIT_TESTS)
 	@for test in $^; do $$test || exit 1; done
@@ -110,6 +113,7 @@ $(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c
 $(BUILD)/tests/screen_test: tests/screen_test.c kernel/screen.c $(BUILD)/kernel/font.c
 $(BUILD)/tests/welcome_test: tests/welcome_test.c kernel/welcome.c kernel/screen.c $(BUILD)/kernel/font.c $(BUILD)/kernel/logo.c
 $(BUILD)/tests/pages_test: tests/pages_test.c kernel/pages.c
+$(BUILD)/tests/heap_test: tests/heap_test.c kernel/heap.c kernel/pages.c
 $(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c kernel/arch/$(ARCH)/fadt.c
 $(BUILD)/tests/scancode_test: tests/scancode_test.c kernel/arch/$(ARCH)/scancode.c
 $(BUILD)/tests/acpi_test $(BUILD)/tests/scancode_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
@@ -124,7 +128,7 @@ boot-test: $(IMAGE) $(UEFI_VARS)
 # Kernels with another file in place of kernel/main.c. Most of them crash on
 # purpose, one for each kind of crash in tests/crash.c.
 CRASHES      := divide page-fault twice broken-stack stack-overflow write-code run-data
-TEST_KERNELS := $(CRASHES) registers
+TEST_KERNELS := $(CRASHES) registers memory
 KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
 .PHONY: $(KERNEL_TESTS)
@@ -132,11 +136,19 @@ KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
 kernel-test: $(KERNEL_TESTS)
 
+# Allocates and frees memory at random for one hour. Not part of "make check".
+endurance-test: $(BUILD)/test-kernels/memory-hour.img $(UEFI_VARS)
+	@BOOT_TIMEOUT=4500 tests/boot.sh tests/expected/memory $(BUILD)/test-kernels/memory-hour.elf \
+	    $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
 $(KERNEL_TESTS): kernel-test-%: $(BUILD)/test-kernels/%.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/$* $(BUILD)/test-kernels/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(CRASHES:%=$(BUILD)/test-kernels/%.o): $(BUILD)/test-kernels/%.o: tests/crash.c
 $(BUILD)/test-kernels/registers.o: tests/registers.c
+$(BUILD)/test-kernels/memory.o $(BUILD)/test-kernels/memory-hour.o: tests/memory.c
+$(BUILD)/test-kernels/memory.o: KERNEL_CFLAGS += -DSECONDS=3
+$(BUILD)/test-kernels/memory-hour.o: KERNEL_CFLAGS += -DSECONDS=3600
 
 $(BUILD)/test-kernels/%.o: $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)

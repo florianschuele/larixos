@@ -54,6 +54,7 @@ sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-syst
 | `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
 | `make check` | Runs all automatic checks: source rules, static analysis, unit tests, test kernels in QEMU, and a size report |
+| `make endurance-test` | Allocates and frees memory at random for one hour |
 | `make clean` | Removes everything that was built |
 
 The first build downloads the Limine boot loader and checks it against a fixed checksum.

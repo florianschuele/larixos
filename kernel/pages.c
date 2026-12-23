@@ -178,3 +178,8 @@ void *memory_at(uint64_t physical)
 {
     return (void *)(physical_map + physical);
 }
+
+uint64_t memory_address(const void *memory)
+{
+    return (uintptr_t)memory - physical_map;
+}

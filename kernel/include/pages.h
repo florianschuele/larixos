@@ -36,4 +36,7 @@ size_t pages_available(void);
 // physical address. Works only for memory, not for device registers.
 void *memory_at(uint64_t physical);
 
+// The opposite of memory_at().
+uint64_t memory_address(const void *memory);
+
 #endif
