@@ -35,7 +35,7 @@ How does the kernel track free memory, how does it access memory itself, and whe
 
 | Option | For | Against |
 |---|---|---|
-| **No, the request is refused** | A program learns at once that there is not enough | Fewer programs fit in at the same time |
+| **No, the request is refused** | A program notices at once that there is not enough | Fewer programs fit in at the same time |
 | **Yes** | More programs fit in | When memory runs out, a program has to be killed |
 
 ## Decision

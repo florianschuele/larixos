@@ -62,6 +62,11 @@ while read -r pattern; do
     fi
 done <"$dir/patterns"
 
+# Tests print these when something happens that must not happen.
+if grep -E 'NOT STOPPED|WRONG RESULT|WOKE UP' "$dir/named.log" >&2; then
+    failed=1
+fi
+
 if [ $failed -ne 0 ]; then
     echo "$name: FAILED" >&2
     cat -v "$dir/qemu.log" "$dir/named.log" >&2

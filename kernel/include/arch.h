@@ -7,12 +7,43 @@
 #ifndef LARIX_ARCH_H
 #define LARIX_ARCH_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "boot.h"
+#include "process.h"
 
 // Switches to the stack of the kernel and calls kernel_main().
 _Noreturn void arch_start(const struct boot_info *info);
+
+// The addresses that programs can use. The first ones stay free, so that a wrong
+// pointer close to 0 is noticed.
+#define ARCH_USER_START 0x10000ULL
+#define ARCH_USER_END 0x00007ffffffff000ULL
+
+// The address space of a process is identified by a number other than 0.
+// Creating one returns 0 if there is not enough memory. Destroying one also frees
+// all memory in it.
+uint64_t arch_space_create(void);
+void arch_space_destroy(uint64_t space);
+
+// Switches to an address space. 0 stands for the one of the kernel.
+void arch_space_use(uint64_t space);
+
+// Adds a page. Returns false if there is already one at this address, or not enough
+// memory for the page tables.
+bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
+                    enum memory_rights rights);
+
+// Returns the physical address of memory that a program can access, or 0.
+uint64_t arch_space_find(uint64_t space, uint64_t address);
+
+// Continues as a program, at this address and with this stack. Releases the kernel
+// lock.
+_Noreturn void arch_user_enter(uint64_t address, uint64_t stack);
+
+// Sets the stack for everything that leads from the program back into the kernel.
+void arch_user_set_stack(void *stack);
 
 // Creates a stack for a thread and returns its upper end, or NULL if there is not
 // enough memory.

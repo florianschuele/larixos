@@ -11,9 +11,11 @@
 #include "heap.h"
 #include "lock.h"
 #include "panic.h"
+#include "process.h"
 
 struct thread {
     const char *name;
+    struct process *process; // NULL for a thread of the kernel.
     unsigned priority;
     struct thread *next; // In its queue. Each thread is in one at most.
     uint64_t wake_at;    // For sleeping threads, in milliseconds.
@@ -84,6 +86,9 @@ static void free_ended(void)
     cpu.ended = NULL;
     if (thread != NULL && thread != &first_thread) {
         arch_stack_free(thread->stack);
+        if (thread->process != NULL) {
+            process_thread_ended(thread->process);
+        }
         heap_free(thread);
     }
 }
@@ -96,6 +101,8 @@ static void switch_to_next(void)
         return;
     }
     cpu.current = next;
+    arch_space_use(process_space(next->process));
+    arch_user_set_stack(next->stack);
     arch_stack_switch(&previous->position, next->position);
     // Some time later, another thread has switched back to this one.
     free_ended();
@@ -127,6 +134,12 @@ void threads_init(void)
 bool thread_create(const char *name, unsigned priority, thread_function *function,
                    void *argument)
 {
+    return thread_create_in(NULL, name, priority, function, argument);
+}
+
+bool thread_create_in(struct process *process, const char *name, unsigned priority,
+                      thread_function *function, void *argument)
+{
     if (priority >= PRIORITIES) {
         panic("this priority does not exist");
     }
@@ -142,6 +155,7 @@ bool thread_create(const char *name, unsigned priority, thread_function *functio
 
     *thread = (struct thread){
         .name = name,
+        .process = process,
         .priority = priority,
         .stack = stack,
         .position = arch_stack_prepare(stack, start),
@@ -179,7 +193,11 @@ void thread_wake(struct wait_queue *queue)
 void thread_sleep(uint64_t milliseconds)
 {
     // One more, because the current millisecond has already begun.
-    uint64_t wake_at = arch_uptime_ms() + milliseconds + 1;
+    uint64_t now = arch_uptime_ms();
+    uint64_t wake_at = now + milliseconds + 1;
+    if (wake_at <= now) {
+        wake_at = UINT64_MAX; // Too large for the variable, so practically forever.
+    }
     cpu.current->wake_at = wake_at;
 
     struct thread **place = &sleeping;
@@ -219,4 +237,9 @@ _Noreturn void thread_exit(void)
 const char *thread_name(void)
 {
     return cpu.current->name;
+}
+
+struct process *thread_process(void)
+{
+    return cpu.current->process;
 }

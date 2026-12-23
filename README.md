@@ -37,7 +37,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 2 | Interrupts, timer, keyboard | done |
 | 3 | Memory management | done |
 | 4 | Threads and scheduling | done |
-| 5a | User space, system calls, processes | planned |
+| 5a | User space, system calls, processes | in progress |
 | 5b | Messaging, first Rust program | planned |
 | 6 | Driver processes and supervisor, storage, files | planned |
 | 7 | C library, shell, basic tools | planned |

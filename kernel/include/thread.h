@@ -27,6 +27,7 @@ enum {
 typedef void thread_function(void *argument);
 
 struct thread;
+struct process;
 
 // Threads that wait for the same event. All zeros means empty.
 struct wait_queue {
@@ -42,6 +43,13 @@ void threads_init(void);
 // false if there is not enough memory.
 bool thread_create(const char *name, unsigned priority, thread_function *function,
                    void *argument);
+
+// The same for a thread that belongs to a process, and so runs in its address space.
+bool thread_create_in(struct process *process, const char *name, unsigned priority,
+                      thread_function *function, void *argument);
+
+// The process of the current thread, or NULL.
+struct process *thread_process(void);
 
 // Lets the other threads with the same priority run first.
 void thread_yield(void);

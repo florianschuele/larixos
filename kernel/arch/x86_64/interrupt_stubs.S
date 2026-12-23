@@ -7,7 +7,10 @@
 // pointer to all of them. Afterwards, everything is restored and the interrupted
 // code continues. The order must match struct registers.
 
-#define VECTORS 48 // As in interrupt.h.
+#define VECTORS 48        // As in interrupt.h.
+#define SYSCALL_VECTOR 48
+#define USER_DATA 0x2b    // As in gdt.h.
+#define USER_CODE 0x33
 
 .section .text
 
@@ -27,6 +30,23 @@ interrupt_stubs:
     jmp save_registers
     .set number, number + 1
 .endr
+
+// Entry point for system calls. The CPU has only stored the address to return to
+// in rcx and the flags in r11, and is still on the stack of the program. After
+// switching stacks, this imitates what it pushes for an interrupt.
+.global syscall_entry
+syscall_entry:
+    swapgs              // Now gs leads to "core" in user.c.
+    movq %rsp, %gs:8
+    movq %gs:0, %rsp
+    pushq $USER_DATA
+    pushq %gs:8
+    swapgs
+    pushq %r11
+    pushq $USER_CODE
+    pushq %rcx
+    pushq $0
+    pushq $SYSCALL_VECTOR
 
 save_registers:
     pushq %rax

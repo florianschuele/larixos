@@ -36,6 +36,8 @@ static uint64_t gdt[] = {
     [KERNEL_DATA / 8] = 0x00cf93000000ffff, // Data, kernel only.
     [TASK_STATE / 8] = 0,                 // Filled in by gdt_load().
     [TASK_STATE / 8 + 1] = 0,
+    [USER_DATA / 8] = 0x00cff3000000ffff,   // Data, for programs.
+    [USER_CODE / 8] = 0x00affb000000ffff,   // 64-bit code, for programs.
 };
 
 static void prepare_tss(void)
@@ -82,4 +84,9 @@ void gdt_load(void)
         :
         : "m"(pointer), "i"(KERNEL_CODE), "i"(KERNEL_DATA), "i"(TASK_STATE)
         : "rax", "memory");
+}
+
+void gdt_set_kernel_stack(uint64_t stack)
+{
+    tss.privilege_stacks[0] = stack;
 }

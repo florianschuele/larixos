@@ -17,6 +17,7 @@
 #include "keyboard.h"
 #include "kprintf.h"
 #include "madt.h"
+#include "msr.h"
 #include "paging.h"
 #include "panic.h"
 #include "timer.h"
@@ -83,14 +84,6 @@ static void io_write(uint32_t number, uint32_t value)
 {
     io_apic[IO_SELECT / sizeof(uint32_t)] = number;
     io_apic[IO_DATA / sizeof(uint32_t)] = value;
-}
-
-static uint64_t read_msr(uint32_t number)
-{
-    uint32_t low;
-    uint32_t high;
-    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(number));
-    return (uint64_t)high << 32 | low;
 }
 
 void apic_init(const struct boot_info *info)

@@ -5,6 +5,7 @@
 // instruction. The kernel cannot repair any of them yet, so it prints what is
 // known and stops.
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,7 +16,9 @@
 #include "thread.h"
 
 enum {
+    NON_MASKABLE_INTERRUPT = 2,
     DOUBLE_FAULT = 8,
+    MACHINE_CHECK = 18,
     PAGE_FAULT = 14,
 };
 
@@ -29,7 +32,7 @@ enum {
 static const char *const names[EXCEPTIONS] = {
     [0] = "division error",
     [1] = "debug",
-    [2] = "non-maskable interrupt",
+    [NON_MASKABLE_INTERRUPT] = "non-maskable interrupt",
     [3] = "breakpoint",
     [4] = "overflow",
     [5] = "bound range exceeded",
@@ -43,7 +46,7 @@ static const char *const names[EXCEPTIONS] = {
     [PAGE_FAULT] = "page fault",
     [16] = "floating-point error",
     [17] = "alignment check",
-    [18] = "machine check",
+    [MACHINE_CHECK] = "machine check",
     [19] = "SIMD floating-point error",
     [20] = "virtualisation error",
     [21] = "control protection error",
@@ -92,11 +95,24 @@ static void print_stack_trace(uint64_t rip, uint64_t rbp)
     }
 }
 
-_Noreturn void exception_report(const struct registers *r)
+// Whether a program caused the exception. Some exceptions have other causes, no
+// matter what was running at the moment.
+static bool caused_by_program(const struct registers *r)
 {
+    enum { PRIVILEGE_MASK = 3 };
+    return (r->cs & PRIVILEGE_MASK) != 0 && r->number != NON_MASKABLE_INTERRUPT &&
+           r->number != DOUBLE_FAULT && r->number != MACHINE_CHECK;
+}
+
+void exception_report(const struct registers *r)
+{
+    bool program = caused_by_program(r);
+
     // The report can crash as well, for example if rbp is damaged.
     static int crashes;
-    crashes++;
+    if (!program) {
+        crashes++;
+    }
     if (crashes == 2) {
         kprintf("\nAnother crash during the report: exception %lu at %016lx\n",
                 r->number, r->rip);
@@ -106,7 +122,8 @@ _Noreturn void exception_report(const struct registers *r)
     }
 
     const char *name = names[r->number];
-    kprintf("\nKERNEL CRASH: %s\n", name != NULL ? name : "unknown exception");
+    kprintf("\n%s CRASH: %s\n", program ? "PROGRAM" : "KERNEL",
+            name != NULL ? name : "unknown exception");
     kprintf("Exception %lu, error code %lx\n", r->number, r->error_code);
     if (r->number == PAGE_FAULT) {
         print_page_fault(r->error_code);
@@ -118,7 +135,7 @@ _Noreturn void exception_report(const struct registers *r)
                 fault_address());
     }
 
-    kprintf("Thread: %s\n", thread_name());
+    kprintf("%s: %s\n", program ? "Program" : "Thread", thread_name());
     kprintf("Registers:\n");
     kprintf("  rax %016lx  rbx %016lx  rcx %016lx\n", r->rax, r->rbx, r->rcx);
     kprintf("  rdx %016lx  rsi %016lx  rdi %016lx\n", r->rdx, r->rsi, r->rdi);
@@ -127,6 +144,10 @@ _Noreturn void exception_report(const struct registers *r)
     kprintf("  r14 %016lx  r15 %016lx  rbp %016lx\n", r->r14, r->r15, r->rbp);
     kprintf("  rip %016lx  rsp %016lx  flags %lx\n", r->rip, r->rsp, r->rflags);
 
+    // The stack of a program can contain anything, so the kernel does not follow it.
+    if (program) {
+        return;
+    }
     print_stack_trace(r->rip, r->rbp);
     kprintf("The system is halted\n");
     arch_halt();

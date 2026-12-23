@@ -70,6 +70,7 @@ The kernel tracks free memory with a bitmap and maps all memory permanently ([D6
 
 | Address | Content | Access |
 |---|---|---|
+| `0000000000010000` | memory of the current program | as requested, but never write and execute at once |
 | `ffff800000000000` | all memory, permanently mapped | read, write. Firmware data and the kernel itself only read |
 | `ffffffff80000000` | kernel code | read, execute |
 | | constants | read |
@@ -77,13 +78,21 @@ The kernel tracks free memory with a bitmap and maps all memory permanently ([D6
 | `ffffffffa0000000` | stacks of threads | read, write |
 | `ffffffffc0000000` | device registers | read, write, not cached |
 
-The boot loader chooses the first address, so it can differ. No memory is both writable and executable through these mappings. The page below each stack is not mapped, so a stack overflow leads to a crash report.
+The boot loader chooses the address of the permanent mapping, so it can differ. No memory is both writable and executable through these mappings. The page below each stack is not mapped, so a stack overflow leads to a crash report.
 
 ## Threads
 
 The thread with the highest of 32 priorities always runs. Threads with the same priority take turns of 10 milliseconds ([D7](decisions/D07-scheduling-and-multi-core.md)). Each thread has its own kernel stack.
 
 One lock protects the whole kernel. Its holder is never interrupted, so kernel code needs no other protection. Another thread takes over only when the current one waits, sleeps, yields, ends or releases the lock. On a single core, the lock blocks interrupts. With several cores, it will also make them wait for each other.
+
+## Programs and system calls
+
+Each process has its own address space. Programs run in the unprivileged mode of the CPU, so they can neither use the memory of the kernel nor block interrupts or access devices. If a program does something forbidden, the kernel prints a report and ends only this program.
+
+A program calls the kernel with the instruction `syscall`. The calls are listed in [syscall.h](../kernel/include/syscall.h). The kernel never uses an address from a program directly. It looks up in the page tables of the process where the memory is, so a wrong address only leads to an error.
+
+Programs cannot use floating-point registers yet, because the kernel does not save them.
 
 ## Repository layout
 

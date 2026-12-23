@@ -16,8 +16,10 @@
 #include "kprintf.h"
 #include "lock.h"
 #include "panic.h"
+#include "syscall.h"
 #include "thread.h"
 #include "timer.h"
+#include "user.h"
 
 enum {
     STUB_SIZE = 16,
@@ -41,7 +43,7 @@ _Static_assert(sizeof(struct idt_entry) == 16, "wrong size of an IDT entry");
 static struct idt_entry idt[VECTORS];
 
 extern const char interrupt_stubs[];
-void interrupt_handle(const struct registers *r);
+void interrupt_handle(struct registers *r);
 
 void arch_exceptions_init(void)
 {
@@ -65,13 +67,23 @@ void arch_exceptions_init(void)
         const struct idt_entry *table;
     } pointer = {sizeof(idt) - 1, idt};
     __asm__ volatile("lidt %0" : : "m"(pointer));
+
+    user_init();
 }
 
 // Called by interrupt_stubs.S.
-void interrupt_handle(const struct registers *r)
+void interrupt_handle(struct registers *r)
 {
+    if (r->number == SYSCALL_VECTOR) {
+        kernel_lock_in_interrupt();
+        r->rax = (uint64_t)syscall_run(r->rax, r->rdi, r->rsi);
+        kernel_unlock_in_interrupt();
+        return;
+    }
     if (r->number < EXCEPTIONS) {
         exception_report(r);
+        kernel_lock_in_interrupt();
+        thread_exit();
     }
 
     // The reason disappeared before the CPU could ask for it. The local APIC does

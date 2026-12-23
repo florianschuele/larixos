@@ -1,0 +1,25 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^Counter: 1
+^Counter: 5
+^Counter finished
+Cause: reading from ffffffff80000000, but the access rights forbid it
+^Program: read_kernel
+Cause: writing to 0000000000400000, but the access rights forbid it
+^Program: write_code
+Cause: running code at 0000000000800000, but the access rights forbid it
+^Program: run_data
+Cause: reading from 0000000000000000, but no memory is mapped there
+^Program: null_pointer
+^PROGRAM CRASH: general protection fault
+^Program: block_interrupts
+^Program: use_port
+^PROGRAM CRASH: floating-point unit not available
+^Program: floating_point
+^All wrong arguments refused
+^0 wrong mappings accepted
+^Too much memory: refused
+^0 pages lost
+The system is halted
