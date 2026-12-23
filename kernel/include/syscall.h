@@ -118,6 +118,10 @@ enum {
 
     // Returns the time since the start of the system in nanoseconds.
     SYSCALL_TIME,
+
+    // Returns the longest time in nanoseconds for which the kernel has blocked all
+    // interrupts since the last question. For tests.
+    SYSCALL_LONGEST_BLOCK,
 };
 
 enum { RECEIVED_CALL = 0, RECEIVED_NOTIFICATION = 1 };

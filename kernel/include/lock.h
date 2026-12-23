@@ -14,6 +14,8 @@
 #ifndef LARIX_LOCK_H
 #define LARIX_LOCK_H
 
+#include <stdint.h>
+
 void kernel_lock(void);
 void kernel_unlock(void);
 
@@ -24,6 +26,10 @@ void kernel_wait_for_interrupt(void);
 // and allows further interrupts by itself.
 void kernel_lock_in_interrupt(void);
 void kernel_unlock_in_interrupt(void);
+
+// Returns the longest time for which the lock was held since the last question, in
+// nanoseconds. No interrupt can occur and no other thread can run in this time.
+uint64_t kernel_longest_hold(void);
 
 // Stops the system if the lock is not held.
 void kernel_check_lock(void);

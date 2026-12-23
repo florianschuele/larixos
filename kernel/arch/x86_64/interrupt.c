@@ -84,8 +84,13 @@ void interrupt_handle(struct registers *r)
         return;
     }
     if (r->number < EXCEPTIONS) {
+        // A program never holds the lock. The kernel itself may hold it, but then the
+        // report is the last thing it does.
+        enum { PRIVILEGE_MASK = 3 };
+        if ((r->cs & PRIVILEGE_MASK) != 0) {
+            kernel_lock_in_interrupt();
+        }
         exception_report(r);
-        kernel_lock_in_interrupt();
         process_exit(PROCESS_CRASHED);
     }
 

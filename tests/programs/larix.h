@@ -149,6 +149,11 @@ static inline uint64_t now(void)
     return (uint64_t)system_call(SYSCALL_TIME, 0, 0, 0, 0);
 }
 
+static inline uint64_t longest_block(void)
+{
+    return (uint64_t)system_call(SYSCALL_LONGEST_BLOCK, 0, 0, 0, 0);
+}
+
 // What the first byte of a message can ask the service "echo" for. All other values
 // only come back.
 enum {

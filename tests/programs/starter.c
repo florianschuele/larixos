@@ -82,6 +82,7 @@ static const struct {
     {"ping", 0, RIGHT_CALL, 77},     {"ping", 1, RIGHT_CALL, 1},
     {"crowd1", 0, RIGHT_CALL, 1},    {"crowd2", 0, RIGHT_CALL, 2},
     {"crowd3", 0, RIGHT_CALL, 3},    {"speed", 0, RIGHT_CALL, 0},
+    {"blocked", 0, RIGHT_CALL, 0},
 };
 static uint64_t channels[2];
 

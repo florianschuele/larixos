@@ -30,6 +30,7 @@ enum {
 };
 
 static uint16_t acpi_timer_port;
+static uint64_t cycles_per_interval; // Between two interrupts.
 static uint32_t last_count;
 static uint64_t total_count; // Since the start, never starts again at 0.
 
@@ -44,6 +45,7 @@ static uint32_t measure_once(void)
     enum { MAX_TRIES = 10 * 1000 * 1000 };
 
     apic_timer_measure();
+    uint64_t first_cycle = arch_cycles();
     uint32_t start = inl(acpi_timer_port);
     int tries = 0;
     while (acpi_timer_since(start) < ACPI_TIMER_FREQUENCY / INTERRUPTS_PER_SECOND) {
@@ -51,6 +53,7 @@ static uint32_t measure_once(void)
             panic("the ACPI timer does not run");
         }
     }
+    cycles_per_interval = arch_cycles() - first_cycle;
     return apic_timer_passed();
 }
 
@@ -100,4 +103,17 @@ uint64_t arch_uptime_ns(void)
     uint64_t seconds = count / ACPI_TIMER_FREQUENCY;
     uint64_t rest = count % ACPI_TIMER_FREQUENCY;
     return seconds * SECOND + rest * SECOND / ACPI_TIMER_FREQUENCY;
+}
+
+uint64_t arch_cycles(void)
+{
+    uint32_t low;
+    uint32_t high;
+    __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
+    return (uint64_t)high << 32 | low;
+}
+
+uint64_t arch_cycles_to_ns(uint64_t cycles)
+{
+    return cycles * (SECOND / INTERRUPTS_PER_SECOND) / cycles_per_interval;
 }

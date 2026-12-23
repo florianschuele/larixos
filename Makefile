@@ -67,7 +67,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test speed-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -93,7 +93,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test kernel-test program-test speed-test size
+check: rules lint unit-test boot-test kernel-test program-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -186,11 +186,19 @@ PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -
 program-test: $(BUILD)/programs.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
-# How long messages take, measured without other programs.
+# How long messages take, and for how long the kernel blocks interrupts. Each one is
+# measured without other programs.
 SPEED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter speed echo)
+BLOCKED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter blocked echo)
 
 speed-test: $(BUILD)/speed.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/speed $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+blocked-test: $(BUILD)/blocked.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/blocked $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/blocked.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BLOCKED_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BLOCKED_PROGRAMS)
 
 $(BUILD)/speed.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SPEED_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SPEED_PROGRAMS)
@@ -201,7 +209,7 @@ $(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(addprefix $(BUILD)/programs/,starter count spy rights ping echo speed): $(BUILD)/programs/%: tests/programs/%.c
+$(addprefix $(BUILD)/programs/,starter count spy rights ping echo speed blocked): $(BUILD)/programs/%: tests/programs/%.c
 $(BUILD)/programs/victim: tests/programs/echo.c
 $(addprefix $(BUILD)/programs/crowd,1 2 3): tests/programs/crowd.c
 $(BUILD)/programs/starter: kernel/elf.c
@@ -211,7 +219,7 @@ $(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
 $(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
 $(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
 
-$(filter-out %/broken,$(PROGRAMS)) $(BUILD)/programs/speed: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
+$(filter-out %/broken,$(PROGRAMS)) $(BUILD)/programs/speed $(BUILD)/programs/blocked: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
 

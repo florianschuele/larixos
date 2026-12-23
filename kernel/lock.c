@@ -4,6 +4,7 @@
 #include "lock.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "arch.h"
 #include "panic.h"
@@ -15,17 +16,27 @@
 // operation.
 static bool held = true;
 
+// For measuring how long interrupts are blocked, in the unit of arch_cycles(). The
+// time from the start of the kernel until the first release does not count.
+static uint64_t taken_at;
+static uint64_t longest;
+
 static void take(void)
 {
     if (held) {
         panic("the kernel lock is already held");
     }
     held = true;
+    taken_at = arch_cycles();
 }
 
 static void release(void)
 {
     kernel_check_lock();
+    uint64_t cycles = arch_cycles() - taken_at;
+    if (cycles > longest && taken_at != 0) {
+        longest = cycles;
+    }
     held = false;
 }
 
@@ -65,4 +76,11 @@ void kernel_check_lock(void)
     if (!held) {
         panic("this needs the kernel lock");
     }
+}
+
+uint64_t kernel_longest_hold(void)
+{
+    uint64_t cycles = longest;
+    longest = 0;
+    return arch_cycles_to_ns(cycles);
 }

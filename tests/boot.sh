@@ -75,4 +75,4 @@ fi
 echo "$name: passed"
 
 # Measurements are part of the result.
-grep "^speed: .* ns" "$dir/named.log" || true
+grep -E "^(speed|blocked): .* ns" "$dir/named.log" || true

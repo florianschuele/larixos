@@ -97,6 +97,11 @@ void arch_wait_for_interrupt(void);
 // Time since the timer started, in nanoseconds. Needs the kernel lock.
 uint64_t arch_uptime_ns(void);
 
+// A counter in the CPU for measuring short times. Reading it is much faster than
+// asking for the time. The conversion works only after arch_interrupts_init().
+uint64_t arch_cycles(void);
+uint64_t arch_cycles_to_ns(uint64_t cycles);
+
 // Waits for a key and returns its character. Temporary, until the keyboard driver
 // is a separate process.
 char arch_read_key(void);

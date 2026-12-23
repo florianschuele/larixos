@@ -92,12 +92,12 @@ One lock protects the whole kernel. Its holder is never interrupted, so kernel c
 
 LarixOS aims at soft real time ([D18](decisions/D18-real-time.md)): the most urgent thread that can run gets the CPU within a known time. This limit is measured, not proven.
 
-Kernel code is never interrupted by another thread. So every kernel operation must have a fixed upper limit, whatever a program asks for. Longer work is split into steps. The automatic checks will report the longest time for which the kernel has blocked interrupts.
+Kernel code is never interrupted by another thread. So every kernel operation must have a fixed upper limit, whatever a program asks for. Longer work is split into steps. The automatic checks report the longest time for which the kernel has blocked interrupts, separately for its longest operations.
 
 | Step | Phase | Status |
 |---|---|---|
 | Times in system calls are in nanoseconds | 5b | done |
-| The checks report the longest time with interrupts blocked | 5b | planned |
+| The checks report the longest time with interrupts blocked | 5b | done |
 | Long kernel operations are split up | 6 | planned |
 | A program gets its priority from the program that starts it | 6 | planned |
 | A service runs with the priority of its most urgent caller | 6 | planned |

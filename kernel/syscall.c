@@ -9,6 +9,7 @@
 #include "arch.h"
 #include "channel.h"
 #include "kprintf.h"
+#include "lock.h"
 #include "memory.h"
 #include "object.h"
 #include "pages.h"
@@ -260,6 +261,8 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return notify(a[0], a[1]);
     case SYSCALL_TIME:
         return (int64_t)arch_uptime_ns();
+    case SYSCALL_LONGEST_BLOCK:
+        return (int64_t)kernel_longest_hold();
     default:
         return ERROR_UNKNOWN_CALL;
     }

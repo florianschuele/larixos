@@ -1,0 +1,12 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test. There is no limit yet, the results are
+# only reported.
+^blocked: [1-9][0-9]* ns for the largest message
+^blocked: [1-9][0-9]* ns for creating 16 MiB of memory
+^blocked: [1-9][0-9]* ns for the end of a process
+^blocked: [1-9][0-9]* ns for the report about a crash
+^blocked: [1-9][0-9]* ns at most
+^starter: blocked ended
+^starter: all programs have ended

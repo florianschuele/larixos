@@ -31,13 +31,13 @@ jobs:
         shell: bash
         run: make --keep-going check | tee build/check.log
 
-      # QEMU emulates the CPU here, so the time is much longer than on real hardware.
+      # QEMU emulates the CPU here, so all times are much longer than on real hardware.
       # Only the comparison with other runs is useful.
-      - name: Show kernel size and message speed in the summary
+      - name: Show kernel size and times in the summary
         run: |
           {
             echo '```'
             make --silent size
-            grep '^speed: ' build/check.log
+            grep -E '^(speed|blocked): ' build/check.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
