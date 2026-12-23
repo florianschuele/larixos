@@ -7,6 +7,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "screen.h"
 
 static const char *const memory_type_names[] = {
     [MEMORY_FREE] = "free",
@@ -37,8 +38,16 @@ static void print_memory_map(const struct boot_info *info)
 _Noreturn void kernel_main(const struct boot_info *info)
 {
     arch_serial_init();
-    kprintf("Larix kernel started\n");
+    screen_init(&info->screen);
+    if (info->screen.pixels != NULL) {
+        kprintf("Screen: %zu x %zu pixels\n", info->screen.width, info->screen.height);
+    } else {
+        kprintf("No usable screen\n");
+    }
     print_memory_map(info);
+
+    // Last, so that it stays visible however long the messages above are.
+    kprintf("Larix kernel started\n");
 
     kprintf("Nothing left to do, halting\n");
     arch_halt();

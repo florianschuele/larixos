@@ -26,9 +26,21 @@ struct memory_region {
     enum memory_type type;
 };
 
+// A block of memory with 32 bits per pixel, line by line.
+struct screen {
+    volatile uint32_t *pixels; // NULL if there is no usable screen.
+    size_t width;              // Visible pixels per line.
+    size_t height;
+    size_t stride;             // Pixels from one line to the next.
+    unsigned red_shift;        // Position of the 8 bits for each colour.
+    unsigned green_shift;
+    unsigned blue_shift;
+};
+
 struct boot_info {
     const struct memory_region *memory; // Sorted by start address.
     size_t memory_count;
+    struct screen screen;
 };
 
 // The start of the common kernel code. kernel/boot/ calls it when the

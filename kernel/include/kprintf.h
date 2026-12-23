@@ -4,7 +4,7 @@
 #ifndef LARIX_KPRINTF_H
 #define LARIX_KPRINTF_H
 
-// Prints a formatted message. Works like printf, with these parts:
+// Prints a message on the serial port and the screen. Works like printf, with these parts:
 //
 //   conversions   %d %i %u %x %c %s %p %%
 //   sizes         l, ll and z for %d %i %u %x

@@ -1,0 +1,22 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef LARIX_SCREEN_H
+#define LARIX_SCREEN_H
+
+#include <stddef.h>
+
+#include "boot.h"
+
+// Text on the screen, for early messages and crash reports. Without a screen,
+// these functions do nothing.
+void screen_init(const struct screen *screen);
+void screen_put(char c);
+
+// Keeps text out of the top of the screen. Call it before the first text.
+void screen_reserve_top(size_t height);
+
+// Sets one pixel. Each colour goes from 0 to 255.
+void screen_set_pixel(size_t x, size_t y, unsigned red, unsigned green, unsigned blue);
+
+#endif

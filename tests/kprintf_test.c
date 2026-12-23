@@ -11,6 +11,7 @@
 
 #include "arch.h"
 #include "kprintf.h"
+#include "screen.h"
 
 static char output[512];
 static size_t output_length;
@@ -23,6 +24,12 @@ void arch_serial_put(char c)
         output[output_length++] = c;
         output[output_length] = '\0';
     }
+}
+
+// The screen has its own test.
+void screen_put(char c)
+{
+    (void)c;
 }
 
 static void check(const char *format, const char *expected)
@@ -82,7 +89,7 @@ int main(void)
     }
 
     if (failures == 0) {
-        printf("unit tests: passed\n");
+        printf("kprintf test: passed\n");
     }
     return failures == 0 ? 0 : 1;
 }

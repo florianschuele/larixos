@@ -11,6 +11,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "screen.h"
 
 // Limine searches the loaded kernel for the magic numbers in these objects and
 // writes its answers into them before the kernel starts. The compiler does not
@@ -26,6 +27,11 @@ static volatile struct limine_memmap_request memory_map_request = {
     .id = LIMINE_MEMMAP_REQUEST_ID,
 };
 
+__attribute__((used, aligned(8)))
+static volatile struct limine_framebuffer_request framebuffer_request = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+};
+
 enum { MAX_REGIONS = 256 };
 
 static struct memory_region regions[MAX_REGIONS];
@@ -36,6 +42,7 @@ _Noreturn void boot_start(void);
 static _Noreturn void fail(const char *reason)
 {
     arch_serial_init();
+    screen_init(&boot_info.screen);
     kprintf("Larix cannot start: %s\n", reason);
     arch_halt();
 }
@@ -80,6 +87,31 @@ static void translate_memory_map(void)
     boot_info.memory_count = map->entry_count;
 }
 
+// The kernel also works without a screen, so nothing here stops it.
+static void translate_screen(void)
+{
+    const struct limine_framebuffer_response *response = framebuffer_request.response;
+    if (response == NULL || response->framebuffer_count == 0) {
+        return;
+    }
+    const struct limine_framebuffer *fb = response->framebuffers[0];
+    if (fb->memory_model != LIMINE_FRAMEBUFFER_RGB || fb->bpp != 32 ||
+        fb->red_mask_size < 8 || fb->green_mask_size < 8 || fb->blue_mask_size < 8) {
+        return;
+    }
+
+    boot_info.screen = (struct screen){
+        .pixels = fb->address,
+        .width = fb->width,
+        .height = fb->height,
+        .stride = fb->pitch / sizeof(uint32_t),
+        // With more than 8 bits per colour, the kernel uses the upper 8.
+        .red_shift = fb->red_mask_shift + fb->red_mask_size - 8U,
+        .green_shift = fb->green_mask_shift + fb->green_mask_size - 8U,
+        .blue_shift = fb->blue_mask_shift + fb->blue_mask_size - 8U,
+    };
+}
+
 // Entry point of the kernel, named in the linker script. Limine jumps here with
 // a valid stack and interrupts disabled. There is no caller to return to.
 _Noreturn void boot_start(void)
@@ -87,6 +119,7 @@ _Noreturn void boot_start(void)
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         fail("the boot loader is too old");
     }
+    translate_screen();
     translate_memory_map();
     kernel_main(&boot_info);
 }

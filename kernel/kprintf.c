@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "arch.h"
+#include "screen.h"
 
 // One size flag is enough for l, ll and z as long as this holds.
 _Static_assert(sizeof(long) == sizeof(long long), "long is not 64 bits");
@@ -21,6 +22,7 @@ static void put(char c)
         arch_serial_put('\r');
     }
     arch_serial_put(c);
+    screen_put(c);
 }
 
 static void put_padding(char c, size_t width, size_t used)

@@ -14,6 +14,7 @@ fi
 
 # The virtual machine has 256 MiB. Most of it must be free.
 expected='Larix kernel started
+Screen: [0-9]* x [0-9]* pixels
 2[0-9][0-9] MiB free'
 last='Nothing left to do, halting'
 gave_up='Larix cannot start'
