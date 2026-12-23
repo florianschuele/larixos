@@ -94,5 +94,5 @@ void timer_interrupt(void)
 
 uint64_t arch_uptime_ms(void)
 {
-    return total_count * 1000 / ACPI_TIMER_FREQUENCY;
+    return (total_count + acpi_timer_since(last_count)) * 1000 / ACPI_TIMER_FREQUENCY;
 }

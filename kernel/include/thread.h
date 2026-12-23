@@ -3,14 +3,20 @@
 //
 // Threads share the CPU. The one with the highest priority always runs, and
 // threads with the same priority take turns. The timer ends each turn, unless the
-// thread does so earlier. All functions here need the kernel lock.
+// thread does so earlier.
+//
+// All functions here need the kernel lock. Other threads never run while it is
+// held, except when the current one yields, waits, sleeps or ends. If something
+// makes a more important thread ready, it runs as soon as the lock is released.
 
 #ifndef LARIX_THREAD_H
 #define LARIX_THREAD_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
-// From 0 to PRIORITIES - 1. A higher number is more urgent.
+// From 1 to PRIORITIES - 1. A higher number is more urgent. 0 is for the thread
+// that runs when nothing else can.
 enum {
     PRIORITY_LOW = 8,
     PRIORITY_NORMAL = 16, // The thread that starts the kernel has this one.
@@ -20,18 +26,48 @@ enum {
 
 typedef void thread_function(void *argument);
 
+struct thread;
+
+// Threads that wait for the same event. All zeros means empty.
+struct wait_queue {
+    struct thread *first;
+    struct thread *last;
+};
+
+// Without this, there must always be a thread that can run.
+void threads_init(void);
+
 // Creates a thread that calls the function and ends when it returns. In both
-// moments, the thread holds the kernel lock. It runs immediately if its priority
-// is higher than that of the caller. The name must stay valid. Returns false if
-// there is not enough memory.
+// moments, the thread holds the kernel lock. The name must stay valid. Returns
+// false if there is not enough memory.
 bool thread_create(const char *name, unsigned priority, thread_function *function,
                    void *argument);
 
 // Lets the other threads with the same priority run first.
 void thread_yield(void);
 
+// Waits until another thread or an interrupt wakes the queue. The reason for
+// waiting may be gone again by then, so callers check it in a loop:
+//
+//     while (nothing_to_do) {
+//         thread_wait(&queue);
+//     }
+void thread_wait(struct wait_queue *queue);
+
+// Wakes all threads in the queue.
+void thread_wake(struct wait_queue *queue);
+
+// Waits for at least this time.
+void thread_sleep(uint64_t milliseconds);
+
 // Ends the current thread.
 _Noreturn void thread_exit(void);
+
+// Called for each interrupt of the timer.
+void thread_timer(void);
+
+// Lets a more important thread run if there is one.
+void thread_check_priority(void);
 
 // Name of the current thread, for crash reports.
 const char *thread_name(void);

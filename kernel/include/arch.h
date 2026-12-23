@@ -49,11 +49,11 @@ void arch_allow_interrupts(void);
 void arch_block_interrupts(void);
 void arch_wait_for_interrupt(void);
 
-// Time since the timer started. It advances with each interrupt of the timer.
+// Time since the timer started. Needs the kernel lock.
 uint64_t arch_uptime_ms(void);
 
-// Returns the next typed character, or 0 if there is none. Temporary, until the
-// keyboard driver is a separate process.
+// Waits for a key and returns its character. Temporary, until the keyboard driver
+// is a separate process.
 char arch_read_key(void);
 
 // Serial port for early messages and crash reports.

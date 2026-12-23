@@ -7,6 +7,7 @@
 
 #include "arch.h"
 #include "panic.h"
+#include "thread.h"
 
 // Only finds mistakes. The actual protection is that interrupts are blocked. The
 // flag changes only while they are, so on a single core nothing can come between
@@ -36,6 +37,7 @@ void kernel_lock(void)
 
 void kernel_unlock(void)
 {
+    thread_check_priority();
     release();
     arch_allow_interrupts();
 }
@@ -54,6 +56,7 @@ void kernel_lock_in_interrupt(void)
 
 void kernel_unlock_in_interrupt(void)
 {
+    thread_check_priority();
     release();
 }
 

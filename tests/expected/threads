@@ -3,7 +3,7 @@
 #
 # Read by boot.sh. The last line ends the test.
 Taking turns: -abc-abc-abc-.\{0,1\}$
-^High priority first: 1hhh23.\{0,1\}$
+^High priority first: 12hhh3.\{0,1\}$
 ^0 registers changed
 ^100000 threads ended, 0 pages lost
 ^1000 of 1000 threads ended

@@ -7,9 +7,10 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
-#include "lock.h"
 #include "pages.h"
+#include "panic.h"
 #include "screen.h"
+#include "thread.h"
 #include "welcome.h"
 
 static const char *const memory_type_names[] = {
@@ -33,43 +34,36 @@ static void print_memory_map(const struct boot_info *info)
     }
 }
 
-// Shows a typed character. Backspace never goes back further than the start of
-// the typed line.
-static void echo(char c)
+// Shows everything that is typed. Backspace never goes back further than the
+// start of the line.
+static _Noreturn void run_keyboard(void *argument)
 {
-    static size_t length;
-
-    if (c == '\n') {
-        kprintf("\n");
-        length = 0;
-    } else if (c == '\b') {
-        if (length > 0) {
-            kprintf("\b \b");
-            length--;
+    (void)argument;
+    size_t length = 0;
+    for (;;) {
+        char c = arch_read_key();
+        if (c == '\n') {
+            kprintf("\n");
+            length = 0;
+        } else if (c == '\b') {
+            if (length > 0) {
+                kprintf("\b \b");
+                length--;
+            }
+        } else if (c >= ' ') {
+            kprintf("%c", c);
+            length++;
         }
-    } else if (c >= ' ') {
-        kprintf("%c", c);
-        length++;
     }
 }
 
-// Shows the uptime and everything that is typed, and sleeps in between.
-_Noreturn static void run(void)
+static _Noreturn void run_clock(void *argument)
 {
-    uint64_t shown = arch_uptime_ms() / 1000;
-    welcome_show_uptime(shown);
+    (void)argument;
     for (;;) {
-        kernel_wait_for_interrupt();
-
-        for (char c = arch_read_key(); c != 0; c = arch_read_key()) {
-            echo(c);
-        }
-
-        uint64_t seconds = arch_uptime_ms() / 1000;
-        if (seconds != shown) {
-            shown = seconds;
-            welcome_show_uptime(shown);
-        }
+        uint64_t now = arch_uptime_ms();
+        welcome_show_uptime(now / 1000);
+        thread_sleep(1000 - now % 1000);
     }
 }
 
@@ -89,13 +83,17 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_paging_init(info);
     pages_add_boot_data(info);
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
+    threads_init();
     arch_interrupts_init(info);
-    while (arch_uptime_ms() == 0) {
-        kernel_wait_for_interrupt();
-    }
+    thread_sleep(1); // Returns only if the timer works.
     kprintf("The clock is running\n");
 
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");
-    run();
+
+    if (!thread_create("clock", PRIORITY_NORMAL, run_clock, NULL) ||
+        !thread_create("keyboard", PRIORITY_NORMAL, run_keyboard, NULL)) {
+        panic("not enough memory for the first threads");
+    }
+    thread_exit();
 }

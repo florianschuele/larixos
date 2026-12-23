@@ -62,6 +62,7 @@ __attribute__((noinline)) static void overflow(void *argument)
 static void crash(void)
 {
     thread_create("deep", PRIORITY_HIGH, overflow, NULL);
+    thread_yield();
 }
 #elif defined(CRASH_write_code)
 __attribute__((noinline)) static void crash(void)

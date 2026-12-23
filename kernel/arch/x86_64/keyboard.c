@@ -16,6 +16,7 @@
 #include "io.h"
 #include "kprintf.h"
 #include "scancode.h"
+#include "thread.h"
 
 enum {
     DATA_PORT = 0x60,
@@ -56,6 +57,7 @@ static struct keyboard_state state;
 // end. If it is full, further ones are lost.
 static char typed[64];
 static size_t typed_count;
+static struct wait_queue readers;
 
 // Waits until the bits of the status have a value. Returns false if that takes
 // too long.
@@ -137,13 +139,14 @@ void keyboard_interrupt(void)
     char c = scancode_decode(&state, code);
     if (c != 0 && typed_count < sizeof(typed)) {
         typed[typed_count++] = c;
+        thread_wake(&readers);
     }
 }
 
 char arch_read_key(void)
 {
-    if (typed_count == 0) {
-        return 0;
+    while (typed_count == 0) {
+        thread_wait(&readers);
     }
     char first = typed[0];
     typed_count--;

@@ -131,7 +131,7 @@ boot-test: $(IMAGE) $(UEFI_VARS)
 # purpose, one for each kind of crash in tests/crash.c.
 CRASHES      := divide page-fault twice broken-stack stack-overflow thread-overflow write-code \
                 run-data
-TEST_KERNELS := $(CRASHES) registers memory threads preemption
+TEST_KERNELS := $(CRASHES) registers memory threads preemption waiting
 KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
 .PHONY: $(KERNEL_TESTS)
@@ -151,6 +151,7 @@ $(CRASHES:%=$(BUILD)/test-kernels/%.o): $(BUILD)/test-kernels/%.o: tests/crash.c
 $(BUILD)/test-kernels/registers.o: tests/registers.c
 $(BUILD)/test-kernels/threads.o: tests/threads.c
 $(BUILD)/test-kernels/preemption.o: tests/preemption.c
+$(BUILD)/test-kernels/waiting.o: tests/waiting.c
 $(BUILD)/test-kernels/memory.o $(BUILD)/test-kernels/memory-hour.o: tests/memory.c
 $(BUILD)/test-kernels/memory.o: KERNEL_CFLAGS += -DSECONDS=3
 $(BUILD)/test-kernels/memory-hour.o: KERNEL_CFLAGS += -DSECONDS=3600

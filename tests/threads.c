@@ -144,6 +144,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     ended = 0;
     for (int i = 0; i < 100000; i++) {
         create("short", PRIORITY_HIGH, do_nothing);
+        thread_yield();
     }
     kprintf("%d threads ended, %zu pages lost\n", ended, before - pages_available());
 

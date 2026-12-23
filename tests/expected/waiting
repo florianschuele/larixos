@@ -1,0 +1,10 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^0 times too short
+^Order of waking: 0369.\{0,1\}$
+^High priority after waking: 1w23h4.\{0,1\}$
+^Same priority: 1500 items, 0 lost, 0 repeated
+^High priority: 90000 items, 0 lost, 0 repeated
+The system is halted

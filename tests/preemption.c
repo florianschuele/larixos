@@ -99,9 +99,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     for (size_t i = 0; i < GREEDY; i++) {
         create("greedy", PRIORITY_NORMAL, greedy, i);
     }
-    while (arch_uptime_ms() < MILLISECONDS) {
-        kernel_wait_for_interrupt();
-    }
+    thread_sleep(MILLISECONDS);
 
     uint64_t least = UINT64_MAX;
     uint64_t most = 0;

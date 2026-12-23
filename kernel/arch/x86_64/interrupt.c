@@ -97,7 +97,7 @@ void interrupt_handle(const struct registers *r)
     // The time of the interrupted thread is over. It continues here when it is its
     // turn again, and then returns to the code that was interrupted.
     if (r->number == TIMER_VECTOR) {
-        thread_yield();
+        thread_timer();
     }
     kernel_unlock_in_interrupt();
 }

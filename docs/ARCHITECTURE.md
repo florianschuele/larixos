@@ -77,6 +77,12 @@ The kernel tracks free memory with a bitmap and maps all memory permanently ([D6
 
 The boot loader chooses the first address, so it can differ. No memory is both writable and executable through these mappings. The page below each stack is not mapped, so a stack overflow leads to a crash report.
 
+## Threads
+
+The thread with the highest of 32 priorities always runs. Threads with the same priority take turns of 10 milliseconds ([D7](decisions/D07-scheduling-and-multi-core.md)). Each thread has its own kernel stack.
+
+One lock protects the whole kernel. Its holder is never interrupted, so kernel code needs no other protection. Another thread takes over only when the current one waits, sleeps, yields, ends or releases the lock. On a single core, the lock blocks interrupts. With several cores, it will also make them wait for each other.
+
 ## Repository layout
 
 Folders are created when they are first needed.

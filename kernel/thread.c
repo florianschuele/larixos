@@ -15,21 +15,21 @@
 struct thread {
     const char *name;
     unsigned priority;
-    struct thread *next; // In its queue.
+    struct thread *next; // In its queue. Each thread is in one at most.
+    uint64_t wake_at;    // For sleeping threads, in milliseconds.
     void *stack;         // NULL for the first thread, which uses the initial one.
     void *position;      // In its stack, while it is not running.
     thread_function *function;
     void *argument;
 };
 
-// Threads that could run but do not, one queue for each priority. Each bit in
-// "waiting" stands for a queue that is not empty.
-static struct {
-    struct thread *first;
-    struct thread *last;
-} queues[PRIORITIES];
-static uint32_t waiting;
+// Threads that could run but do not, one queue for each priority. Each bit in the
+// second variable stands for a queue that is not empty.
+static struct wait_queue ready[PRIORITIES];
+static uint32_t ready_priorities;
 _Static_assert(PRIORITIES <= 32, "too many priorities for the bits");
+
+static struct thread *sleeping; // The first one to wake comes first.
 
 static struct thread first_thread = {.name = "main", .priority = PRIORITY_NORMAL};
 
@@ -39,31 +39,40 @@ static struct {
     struct thread *ended; // Its memory can be freed as soon as another one runs.
 } cpu = {.current = &first_thread};
 
-static void add_to_queue(struct thread *thread)
+static void append(struct wait_queue *queue, struct thread *thread)
 {
-    unsigned p = thread->priority;
     thread->next = NULL;
-    if (queues[p].first == NULL) {
-        queues[p].first = thread;
+    if (queue->first == NULL) {
+        queue->first = thread;
     } else {
-        queues[p].last->next = thread;
+        queue->last->next = thread;
     }
-    queues[p].last = thread;
-    waiting |= 1U << p;
+    queue->last = thread;
 }
 
-// Removes and returns the thread that should run next. There must be one.
+static void make_ready(struct thread *thread)
+{
+    append(&ready[thread->priority], thread);
+    ready_priorities |= 1U << thread->priority;
+}
+
+static unsigned highest_ready(void)
+{
+    return 31U - (unsigned)__builtin_clz(ready_priorities);
+}
+
+// Removes and returns the thread that should run next.
 static struct thread *take_next(void)
 {
     kernel_check_lock();
-    if (waiting == 0) {
+    if (ready_priorities == 0) {
         panic("no thread can run");
     }
-    unsigned p = 31U - (unsigned)__builtin_clz(waiting);
-    struct thread *thread = queues[p].first;
-    queues[p].first = thread->next;
-    if (queues[p].first == NULL) {
-        waiting &= ~(1U << p);
+    unsigned p = highest_ready();
+    struct thread *thread = ready[p].first;
+    ready[p].first = thread->next;
+    if (ready[p].first == NULL) {
+        ready_priorities &= ~(1U << p);
     }
     return thread;
 }
@@ -79,9 +88,13 @@ static void free_ended(void)
     }
 }
 
-static void switch_to(struct thread *next)
+static void switch_to_next(void)
 {
     struct thread *previous = cpu.current;
+    struct thread *next = take_next();
+    if (next == previous) {
+        return;
+    }
     cpu.current = next;
     arch_stack_switch(&previous->position, next->position);
     // Some time later, another thread has switched back to this one.
@@ -94,6 +107,21 @@ static _Noreturn void start(void)
     free_ended();
     cpu.current->function(cpu.current->argument);
     thread_exit();
+}
+
+static _Noreturn void idle(void *argument)
+{
+    (void)argument;
+    for (;;) {
+        kernel_wait_for_interrupt();
+    }
+}
+
+void threads_init(void)
+{
+    if (!thread_create("idle", 0, idle, NULL)) {
+        panic("not enough memory for the first threads");
+    }
 }
 
 bool thread_create(const char *name, unsigned priority, thread_function *function,
@@ -120,26 +148,71 @@ bool thread_create(const char *name, unsigned priority, thread_function *functio
         .function = function,
         .argument = argument,
     };
-    add_to_queue(thread);
-    if (priority > cpu.current->priority) {
-        thread_yield();
-    }
+    make_ready(thread);
     return true;
 }
 
 void thread_yield(void)
 {
-    add_to_queue(cpu.current);
-    struct thread *next = take_next();
-    if (next != cpu.current) {
-        switch_to(next);
+    make_ready(cpu.current);
+    switch_to_next();
+}
+
+void thread_wait(struct wait_queue *queue)
+{
+    append(queue, cpu.current);
+    switch_to_next();
+}
+
+void thread_wake(struct wait_queue *queue)
+{
+    kernel_check_lock();
+    struct thread *thread = queue->first;
+    queue->first = NULL;
+    while (thread != NULL) {
+        struct thread *next = thread->next;
+        make_ready(thread);
+        thread = next;
+    }
+}
+
+void thread_sleep(uint64_t milliseconds)
+{
+    // One more, because the current millisecond has already begun.
+    uint64_t wake_at = arch_uptime_ms() + milliseconds + 1;
+    cpu.current->wake_at = wake_at;
+
+    struct thread **place = &sleeping;
+    while (*place != NULL && (*place)->wake_at <= wake_at) {
+        place = &(*place)->next;
+    }
+    cpu.current->next = *place;
+    *place = cpu.current;
+    switch_to_next();
+}
+
+void thread_timer(void)
+{
+    uint64_t now = arch_uptime_ms();
+    while (sleeping != NULL && sleeping->wake_at <= now) {
+        struct thread *thread = sleeping;
+        sleeping = thread->next;
+        make_ready(thread);
+    }
+    thread_yield();
+}
+
+void thread_check_priority(void)
+{
+    if (ready_priorities != 0 && highest_ready() > cpu.current->priority) {
+        thread_yield();
     }
 }
 
 _Noreturn void thread_exit(void)
 {
     cpu.ended = cpu.current;
-    switch_to(take_next());
+    switch_to_next();
     panic("a thread continued after its end");
 }
 
