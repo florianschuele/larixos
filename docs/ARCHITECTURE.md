@@ -40,7 +40,9 @@ Ported C code, such as a C library, may run outside the kernel. It is listed as 
 
 Programs, services and drivers communicate through messages. Almost every operation passes through them, so message round-trip time is a central performance figure and will be measured on every commit.
 
-Messages use fixed-size types, so their layout is the same on every CPU. Whether messages are synchronous or asynchronous, how large data is transferred, and how messages are described are open questions (D10).
+A call sends a message and waits for the reply. A notification only says that something has happened and never blocks the sender. Interrupts reach drivers this way. Small messages are copied, and large data goes through shared memory ([D10](decisions/D10-system-calls-and-messaging.md)).
+
+Messages use fixed-size types, so their layout is the same on every CPU. They can also pass on access rights. A process can use only what it was given, and the kernel knows no users ([D9](decisions/D09-security-model.md)).
 
 ## Drivers
 
@@ -111,11 +113,11 @@ docs/decisions/      one file per decision
 | [D3](decisions/D03-language.md) | Languages | accepted |
 | [D4](decisions/D04-cpu-and-portability.md) | CPU and portability | accepted |
 | [D5](decisions/D05-boot-method.md) | Boot method | accepted |
-| [D6](decisions/D06-memory-management.md) | Memory management | accepted for the kernel, open for programs |
+| [D6](decisions/D06-memory-management.md) | Memory management | accepted |
 | [D7](decisions/D07-scheduling-and-multi-core.md) | Scheduling and multi-core | accepted |
-| D8 | Unix compatibility | open |
-| D9 | Security model | open |
-| D10 | System calls and messaging | open |
+| [D8](decisions/D08-unix-compatibility.md) | Unix compatibility | accepted |
+| [D9](decisions/D09-security-model.md) | Security model | accepted |
+| [D10](decisions/D10-system-calls-and-messaging.md) | System calls and messaging | accepted |
 | D11 | Driver model: restart and version rules | open |
 | D12 | File system | open |
 | D13 | C library and base programs | open |
