@@ -14,6 +14,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "interrupt.h"
+#include "keyboard.h"
 #include "kprintf.h"
 #include "madt.h"
 #include "paging.h"
@@ -22,6 +23,7 @@
 
 enum {
     // Registers of the local APIC, as offsets in bytes.
+    LOCAL_ID = 0x20,
     LOCAL_VERSION = 0x30,
     LOCAL_END_INTERRUPT = 0xb0,
     LOCAL_SPURIOUS = 0xf0, // Also turns the local APIC on.
@@ -35,12 +37,12 @@ enum {
     IO_SELECT = 0x00,
     IO_DATA = 0x10,
     IO_VERSION = 1,
+    IO_INPUTS = 0x10, // Two registers for each input.
 };
 
 enum {
     APIC_BASE_MSR = 0x1b,
     X2APIC_MODE = 1 << 10,
-    KEYBOARD_IRQ = 1,
 };
 
 // Values for the registers of the local APIC.
@@ -49,6 +51,12 @@ enum {
     TIMER_BLOCKED = 1 << 16,
     TIMER_REPEAT = 1 << 17,
     DIVIDE_BY_1 = 0xb,
+};
+
+// Bits in the first register of an input of the I/O APIC.
+enum {
+    INPUT_ACTIVE_LOW = 1 << 13,
+    INPUT_LEVEL = 1 << 15,
 };
 
 static struct interrupt_controllers controllers;
@@ -69,6 +77,12 @@ static uint32_t io_read(uint32_t number)
 {
     io_apic[IO_SELECT / sizeof(uint32_t)] = number;
     return io_apic[IO_DATA / sizeof(uint32_t)];
+}
+
+static void io_write(uint32_t number, uint32_t value)
+{
+    io_apic[IO_SELECT / sizeof(uint32_t)] = number;
+    io_apic[IO_DATA / sizeof(uint32_t)] = value;
 }
 
 static uint64_t read_msr(uint32_t number)
@@ -95,8 +109,8 @@ void apic_init(const struct boot_info *info)
 
     kprintf("Local APIC: %lx, version %x\n", controllers.local_apic,
             local_read(LOCAL_VERSION) & 0xff);
-    kprintf("I/O APIC: %lx, %u inputs, keyboard at input %u\n", controllers.io_apic,
-            (io_read(IO_VERSION) >> 16 & 0xff) + 1, controllers.isa[KEYBOARD_IRQ].input);
+    kprintf("I/O APIC: %lx, %u inputs\n", controllers.io_apic,
+            (io_read(IO_VERSION) >> 16 & 0xff) + 1);
 
     // The boot loader has blocked all other interrupts, including those of the
     // older controller, the PIC.
@@ -107,6 +121,23 @@ void arch_interrupts_init(const struct boot_info *info)
 {
     apic_init(info);
     timer_init(info);
+    keyboard_init();
+}
+
+void apic_connect(uint32_t irq, uint32_t vector)
+{
+    uint32_t input = IO_INPUTS + 2 * controllers.isa[irq].input;
+    uint32_t settings = vector;
+    if (controllers.isa[irq].active_low) {
+        settings |= INPUT_ACTIVE_LOW;
+    }
+    if (controllers.isa[irq].level) {
+        settings |= INPUT_LEVEL;
+    }
+    // The receiver first, because the other register also turns the input on.
+    // Both APICs store the number of a CPU core in the upper 8 bits.
+    io_write(input + 1, local_read(LOCAL_ID) & 0xff000000);
+    io_write(input, settings);
 }
 
 void apic_end_interrupt(void)

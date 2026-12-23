@@ -18,7 +18,7 @@ _Noreturn void arch_halt(void);
 // restart the machine.
 void arch_exceptions_init(void);
 
-// Finds the interrupt controllers and starts the timer.
+// Finds the interrupt controllers and starts the timer and the keyboard.
 void arch_interrupts_init(const struct boot_info *info);
 
 // Sleeps until an interrupt has been handled. Interrupts are blocked everywhere
@@ -27,6 +27,10 @@ void arch_wait_for_interrupt(void);
 
 // Time since the timer started. It advances with each interrupt of the timer.
 uint64_t arch_uptime_ms(void);
+
+// Returns the next typed character, or 0 if there is none. Temporary, until the
+// keyboard driver is a separate process.
+char arch_read_key(void);
 
 // Serial port for early messages and crash reports.
 void arch_serial_init(void);

@@ -11,6 +11,9 @@
 // Text on the screen, for early messages and crash reports. Without a screen,
 // these functions do nothing.
 void screen_init(const struct screen *screen);
+
+// Prints one character. '\n' starts a new line. '\b' goes back by one character,
+// if needed to the end of the line above, and erases nothing.
 void screen_put(char c);
 
 // Keeps text out of the top of the screen. Call it before the first text.

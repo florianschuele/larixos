@@ -11,6 +11,9 @@
 // Finds the interrupt controllers and turns on the local APIC.
 void apic_init(const struct boot_info *info);
 
+// Delivers one of the 16 classic PC interrupts to this CPU core.
+void apic_connect(uint32_t irq, uint32_t vector);
+
 // Tells the local APIC that an interrupt was handled. Until then, it holds back
 // the next one.
 void apic_end_interrupt(void);

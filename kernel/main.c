@@ -36,18 +36,40 @@ static void print_memory_map(const struct boot_info *info)
     kprintf("%lu MiB free\n", free / (1024UL * 1024));
 }
 
-// Shows the uptime and sleeps in between.
-_Noreturn static void run_clock(void)
+// Shows a typed character. Backspace never goes back further than the start of
+// the typed line.
+static void echo(char c)
 {
-    uint64_t shown = 0;
+    static size_t length;
+
+    if (c == '\n') {
+        kprintf("\n");
+        length = 0;
+    } else if (c == '\b') {
+        if (length > 0) {
+            kprintf("\b \b");
+            length--;
+        }
+    } else if (c >= ' ') {
+        kprintf("%c", c);
+        length++;
+    }
+}
+
+// Shows the uptime and everything that is typed, and sleeps in between.
+_Noreturn static void run(void)
+{
+    uint64_t shown = arch_uptime_ms() / 1000;
     welcome_show_uptime(shown);
     for (;;) {
         arch_wait_for_interrupt();
+
+        for (char c = arch_read_key(); c != 0; c = arch_read_key()) {
+            echo(c);
+        }
+
         uint64_t seconds = arch_uptime_ms() / 1000;
         if (seconds != shown) {
-            if (shown == 0) {
-                kprintf("The clock is running\n");
-            }
             shown = seconds;
             welcome_show_uptime(shown);
         }
@@ -67,8 +89,12 @@ _Noreturn void kernel_main(const struct boot_info *info)
     }
     print_memory_map(info);
     arch_interrupts_init(info);
+    while (arch_uptime_ms() == 0) {
+        arch_wait_for_interrupt();
+    }
+    kprintf("The clock is running\n");
 
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");
-    run_clock();
+    run();
 }

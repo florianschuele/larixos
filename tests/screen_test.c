@@ -112,6 +112,15 @@ int main(void)
     check(shows(1, "x "), "long line continues below");
 
     start(80, 48);
+    print("abc\b \bd");
+    check(shows(0, "abd "), "erasing a character");
+    print("4567890x\b \b\b \b9");
+    check(shows(0, "abd4567899") && shows(1, "  "), "erasing across lines");
+    start(80, 48);
+    print("\b\bx");
+    check(shows(0, "x "), "going back at the very start");
+
+    start(80, 48);
     print("one\ntwo\nthree\nfour");
     check(shows(0, "two  ") && shows(1, "three") && shows(2, "four "), "scrolling");
 

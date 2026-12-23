@@ -6,6 +6,9 @@
 # on the serial port. A file in tests/expected/ lists them, one pattern per
 # line. The last one ends the test. A restart ends QEMU, a hang ends at the time
 # limit.
+#
+# A line such as "# Keys: shift-a b ret" lists keys to press once the kernel has
+# started. The names are those of the "sendkey" command of QEMU.
 
 set -eu
 
@@ -25,11 +28,15 @@ trap 'exit 1' INT TERM
 
 grep -v '^#' "$expected" >"$dir/patterns"
 last=$(tail -n 1 "$dir/patterns")
+keys=$(sed -n 's/^# Keys: //p' "$expected")
 
 # -snapshot discards everything that is written to the disk or the firmware
 # settings.
 : >"$dir/serial.log"
-"$@" -snapshot -display none -serial "file:$dir/serial.log" 2>"$dir/qemu.log" &
+mkfifo "$dir/monitor"
+exec 3<>"$dir/monitor" # Reading and writing, so that neither side has to wait.
+"$@" -snapshot -display none -serial "file:$dir/serial.log" -monitor stdio \
+    <"$dir/monitor" >/dev/null 2>"$dir/qemu.log" &
 qemu=$!
 
 # After any of these messages, the kernel stops.
@@ -37,6 +44,12 @@ end='Larix cannot start|The system is halted|Another crash'
 tries=$((${BOOT_TIMEOUT:-60} * 5))
 while [ $tries -gt 0 ] && kill -0 "$qemu" 2>/dev/null &&
     ! grep -qE "$last|$end" "$dir/serial.log"; do
+    if [ -n "$keys" ] && grep -q 'Larix kernel started' "$dir/serial.log"; then
+        for key in $keys; do
+            echo "sendkey $key" >&3
+        done
+        keys=
+    fi
     sleep 0.2
     tries=$((tries - 1))
 done

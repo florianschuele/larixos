@@ -12,6 +12,7 @@
 #include "apic.h"
 #include "arch.h"
 #include "gdt.h"
+#include "keyboard.h"
 #include "kprintf.h"
 #include "panic.h"
 #include "timer.h"
@@ -74,6 +75,9 @@ void interrupt_handle(const struct registers *r)
     switch (r->number) {
     case TIMER_VECTOR:
         timer_interrupt();
+        break;
+    case KEYBOARD_VECTOR:
+        keyboard_interrupt();
         break;
     case SPURIOUS_VECTOR:
         // The reason disappeared before the CPU could ask for it. The local APIC

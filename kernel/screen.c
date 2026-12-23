@@ -144,6 +144,15 @@ void screen_put(char c)
         new_line();
         return;
     }
+    if (c == '\b') {
+        if (column > 0) {
+            column--;
+        } else if (row > 0) {
+            row--;
+            column = columns - 1;
+        }
+        return;
+    }
     if (column == columns) {
         new_line();
     }

@@ -50,6 +50,8 @@ Each driver is a normal process. It receives access to the memory and interrupts
 - **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it.
 - **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
 
+**Exception for now:** the kernel contains a simple keyboard driver, because processes do not exist yet. It moves out of the kernel in phase 6.
+
 **IOMMU:** a separate process alone does not fully contain a driver. A faulty driver could still tell its device to overwrite kernel memory through DMA. Isolation is complete only once the IOMMU limits which memory each device can reach. This is planned for phase 9.
 
 ## CPU support
@@ -58,7 +60,7 @@ x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portab
 
 ## Boot
 
-The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map and the screen. The location of the first programs will follow.
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map, the screen and the location of the ACPI tables. The location of the first programs will follow.
 
 ## Repository layout
 

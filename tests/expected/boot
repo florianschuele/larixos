@@ -5,10 +5,16 @@
 # The virtual machine has 256 MiB, and most of it must be free. The timer of its
 # local APIC runs at 1000 MHz. On a busy computer, the kernel measures too much,
 # but never too little.
+#
+# Types "Hellp", corrects the last letter and goes on. A dot in the pattern stands
+# for the backspace character.
+# Keys: shift-h e l l p backspace o comma spc shift-l a r i x shift-1 ret
 Screen: [0-9]* x [0-9]* pixels
 2[0-9][0-9] MiB free
 Local APIC: fee00000, version [0-9a-f]*
-I/O APIC: fec00000, 24 inputs, keyboard at input 1
+I/O APIC: fec00000, 24 inputs
 Timer: 1[0-9][0-9][0-9] MHz
-Larix kernel started
+Keyboard ready, US layout
 The clock is running
+Larix kernel started
+^Hellp. .o, Larix!
