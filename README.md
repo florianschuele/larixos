@@ -2,7 +2,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. There is no kernel code yet, and nothing boots.
+> **Status: early development.** The basic architecture is decided. A first kernel image can be built, but it only halts the CPU and does not boot yet.
 
 ## Design goals
 
@@ -32,7 +32,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 
 ## Building
 
-There is nothing to build yet. Instructions will follow with the first bootable image.
+`make` builds the kernel image `build/larix.elf`. It needs Clang, LLD and GNU Make. There is no bootable disk image yet.
 
 ## Documentation
 
