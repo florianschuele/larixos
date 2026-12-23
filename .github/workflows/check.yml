@@ -29,7 +29,7 @@ jobs:
       # This shell also fails if only the first command of a pipe fails.
       - name: Check
         shell: bash
-        run: make --keep-going check | tee check.log
+        run: make --keep-going check | tee build/check.log
 
       # QEMU emulates the CPU here, so the time is much longer than on real hardware.
       # Only the comparison with other runs is useful.
@@ -38,6 +38,6 @@ jobs:
           {
             echo '```'
             make --silent size
-            grep '^speed: ' check.log
+            grep '^speed: ' build/check.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
