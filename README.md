@@ -38,12 +38,14 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 3 | Memory management | done |
 | 4 | Threads and scheduling | done |
 | 5a | User space, system calls, processes | done |
-| 5b | Messaging, first Rust program | in progress |
-| 6 | Driver processes and supervisor, storage, files | planned |
+| 5b | Messaging, times in nanoseconds, first Rust program | in progress |
+| 6 | Driver processes and supervisor, priorities for programs, storage, files | planned |
 | 7 | C library, shell, basic tools | planned |
 | 8 | Multi-core | planned |
-| 9 | Real hardware, own UEFI loader, IOMMU | planned |
+| 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
+
+Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, as listed in [D18](docs/decisions/D18-real-time.md).
 
 ## Building
 

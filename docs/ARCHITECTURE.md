@@ -86,6 +86,23 @@ The thread with the highest of 32 priorities always runs. Threads with the same 
 
 One lock protects the whole kernel. Its holder is never interrupted, so kernel code needs no other protection. Another thread takes over only when the current one waits, sleeps, yields, ends or releases the lock. On a single core, the lock blocks interrupts. With several cores, it will also make them wait for each other.
 
+## Real time
+
+LarixOS aims at soft real time ([D18](decisions/D18-real-time.md)): the most urgent thread that can run gets the CPU within a known time. This limit is measured, not proven.
+
+Kernel code is never interrupted by another thread. So every kernel operation must have a fixed upper limit, whatever a program asks for. Longer work is split into steps. The automatic checks will report the longest time for which the kernel has blocked interrupts.
+
+| Step | Phase | Status |
+|---|---|---|
+| Times in system calls are in nanoseconds | 5b | planned |
+| The checks report the longest time with interrupts blocked | 5b | planned |
+| Long kernel operations are split up | 6 | planned |
+| A program gets its priority from the program that starts it | 6 | planned |
+| A service runs with the priority of its most urgent caller | 6 | planned |
+| The kernel lock serves the cores in the order in which they ask | 8 | planned |
+| The timer wakes threads at the exact time, not at the next turn | 9 | planned |
+| The limit is measured on the reference machine | 9 | planned |
+
 ## Programs and system calls
 
 Each process has its own address space. Programs run in the unprivileged mode of the CPU, so they can neither use the memory of the kernel nor block interrupts or access devices. If a program does something forbidden, the kernel prints a report and ends only this program.
@@ -140,3 +157,4 @@ docs/decisions/      one file per decision
 | D15 | Updates and packages | open |
 | D16 | Desktop | open |
 | [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |
+| [D18](decisions/D18-real-time.md) | Real time | accepted |
