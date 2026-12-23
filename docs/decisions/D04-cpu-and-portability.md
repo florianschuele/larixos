@@ -21,7 +21,7 @@ For x86-64 there was a second choice: x86-64 only, or x86-64 first with CPU-spec
 
 x86-64 first, with CPU-specific code kept separate:
 
-1. All x86-64 code of the kernel lives in `kernel/arch/x86_64/`. The build fails if assembly appears anywhere else in the kernel.
+1. All x86-64 code of the kernel lives in `kernel/arch/x86_64/`. An automatic check fails if assembly appears anywhere else in the kernel.
 2. The rest of the kernel uses it only through a small set of functions: start-up, page tables, context switch, interrupts, timer, system call entry, and starting other cores.
 3. There is no code for other CPUs until one is added, and there are no extra layers in advance.
 4. Common code never relies on x86-64 memory ordering. Shared data always uses locks or explicit atomic operations.

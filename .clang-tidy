@@ -1,0 +1,15 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Static analysis of the kernel. Every finding stops the build.
+
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  portability-*
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'kernel/.*'

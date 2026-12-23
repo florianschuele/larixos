@@ -57,7 +57,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS) \
               -drive format=raw,file=$(IMAGE)
 
-.PHONY: all run debug clean distclean
+.PHONY: all run debug check rules lint boot-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -72,6 +72,22 @@ debug: $(IMAGE) $(UEFI_VARS)
 	@setsid $(QEMU) $(QEMU_FLAGS) -S -gdb tcp:127.0.0.1:1234 & \
 	gdb -q -x tools/debug.gdb $(KERNEL); \
 	kill $$! 2>/dev/null || true
+
+# All automatic checks. The same command runs on every push.
+check: rules lint boot-test size
+
+rules:
+	@tools/check-rules.sh
+
+lint:
+	@clang-tidy --quiet $(KERNEL_SRC) -- $(KERNEL_CFLAGS)
+	@echo "static analysis: passed"
+
+boot-test: $(IMAGE) $(UEFI_VARS)
+	@tests/boot.sh $(KERNEL) $(QEMU) $(QEMU_FLAGS)
+
+size: $(KERNEL)
+	@tools/kernel-size.sh $(KERNEL)
 
 $(KERNEL): $(KERNEL_OBJ) $(KERNEL_SCRIPT) Makefile
 	$(LD) $(KERNEL_LDFLAGS) -o $@ $(KERNEL_OBJ)

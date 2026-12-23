@@ -1,0 +1,38 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            make clang lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk
+
+      - name: Build
+        run: make
+
+      - name: Check
+        run: make --keep-going check
+
+      - name: Show kernel size in the summary
+        run: |
+          {
+            echo '```'
+            make --silent size
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

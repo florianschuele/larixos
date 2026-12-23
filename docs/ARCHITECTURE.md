@@ -28,7 +28,7 @@ Larix is a microkernel ([D2](decisions/D02-kernel-structure.md)). Something belo
 - the interrupt controller, and forwarding interrupts to drivers
 - the timer, the IOMMU and early debug output
 
-File systems, network protocols and device drivers are not part of the kernel. The kernel is kept as small as possible. There is no fixed limit, but the automatic checks will report its size so that growth stays visible.
+File systems, network protocols and device drivers are not part of the kernel. The kernel is kept as small as possible. There is no fixed limit, but the automatic checks report its size so that growth stays visible.
 
 ## Languages
 
