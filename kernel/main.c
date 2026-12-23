@@ -39,6 +39,7 @@ static void print_memory_map(const struct boot_info *info)
 _Noreturn void kernel_main(const struct boot_info *info)
 {
     arch_serial_init();
+    arch_exceptions_init();
     screen_init(&info->screen);
     welcome_show(&info->screen);
     if (info->screen.pixels != NULL) {

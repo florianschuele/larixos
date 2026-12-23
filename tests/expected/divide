@@ -1,0 +1,10 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+KERNEL CRASH: division error
+Exception 0, error code 0
+at   [0-9a-f]*  crash at crash.c
+from [0-9a-f]*  kernel_main at crash.c
+from [0-9a-f]*  boot_start at limine.c
+The system is halted

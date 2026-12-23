@@ -10,7 +10,9 @@ LD := ld.lld
 KERNEL        := $(BUILD)/larix.elf
 KERNEL_SCRIPT := kernel/arch/$(ARCH)/kernel.ld
 KERNEL_SRC    := $(wildcard kernel/*.c kernel/boot/*.c kernel/arch/$(ARCH)/*.c)
-KERNEL_OBJ    := $(KERNEL_SRC:%.c=$(BUILD)/%.o) $(BUILD)/kernel/font.o $(BUILD)/kernel/logo.o
+KERNEL_ASM    := $(wildcard kernel/arch/$(ARCH)/*.S)
+KERNEL_OBJ    := $(KERNEL_SRC:%.c=$(BUILD)/%.o) $(KERNEL_ASM:%.S=$(BUILD)/%.o) \
+                 $(BUILD)/kernel/font.o $(BUILD)/kernel/logo.o
 FONT          := third_party/spleen/spleen-8x16.bdf
 LOGO          := docs/logo-dark.svg
 
@@ -60,28 +62,32 @@ UEFI_VARS := $(BUILD)/uefi-vars.fd
 QEMU       := qemu-system-x86_64
 QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
               -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-              -drive if=pflash,format=raw,file=$(UEFI_VARS) \
-              -drive format=raw,file=$(IMAGE)
+              -drive if=pflash,format=raw,file=$(UEFI_VARS)
+QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run debug check rules lint unit-test boot-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test boot-test crash-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
 
 # Starts the image in QEMU. The serial port is connected to the terminal.
 run: $(IMAGE) $(UEFI_VARS)
-	$(QEMU) $(QEMU_FLAGS) -serial stdio
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE) -serial stdio
+
+# Shows a crash report: starts a kernel that crashes on purpose.
+crash: $(BUILD)/crash/page-fault.img $(UEFI_VARS)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$< -serial stdio
 
 # Starts QEMU paused and lets the debugger stop at the first kernel line.
 # setsid keeps Ctrl+C in the debugger from ending QEMU. Serial output appears
 # between the output of the debugger.
 debug: $(IMAGE) $(UEFI_VARS)
-	@setsid $(QEMU) $(QEMU_FLAGS) -serial file:/dev/stdout -S -gdb tcp:127.0.0.1:1234 & \
+	@setsid $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE) -serial file:/dev/stdout -S -gdb tcp:127.0.0.1:1234 & \
 	gdb -q -x tools/debug.gdb $(KERNEL); \
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test size
+check: rules lint unit-test boot-test crash-test size
 
 rules:
 	@tools/check-rules.sh
@@ -109,7 +115,29 @@ $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 	$(CC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 boot-test: $(IMAGE) $(UEFI_VARS)
-	@tests/boot.sh $(QEMU) $(QEMU_FLAGS)
+	@tests/boot.sh tests/expected/boot $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE)
+
+# Kernels that crash on purpose, with tests/crash.c in place of kernel/main.c.
+CRASHES     := divide page-fault twice
+CRASH_TESTS := $(CRASHES:%=crash-test-%)
+
+.PHONY: $(CRASH_TESTS)
+.SECONDARY: $(CRASHES:%=$(BUILD)/crash/%.o) $(CRASHES:%=$(BUILD)/crash/%.elf)
+
+crash-test: $(CRASH_TESTS)
+
+$(CRASH_TESTS): crash-test-%: $(BUILD)/crash/%.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/$* $(BUILD)/crash/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/crash/%.o: tests/crash.c $(wildcard kernel/include/*.h) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(KERNEL_CFLAGS) -DCRASH_$(subst -,_,$*) -c -o $@ $<
+
+$(BUILD)/crash/%.elf: $(BUILD)/crash/%.o $(filter-out $(BUILD)/kernel/main.o,$(KERNEL_OBJ)) $(KERNEL_SCRIPT)
+	$(LD) $(KERNEL_LDFLAGS) -o $@ $(filter %.o,$^)
+
+$(BUILD)/crash/%.img: $(BUILD)/crash/%.elf $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
+	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF)
 
 size: $(KERNEL)
 	@tools/kernel-size.sh $(KERNEL)
@@ -120,6 +148,10 @@ $(KERNEL): $(KERNEL_OBJ) $(KERNEL_SCRIPT) Makefile
 # -MMD and -MP record which headers each file uses, so that changing a header
 # rebuilds the right files.
 $(BUILD)/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(KERNEL_CFLAGS) -MMD -MP -c -o $@ $<
+
+$(BUILD)/%.o: %.S Makefile
 	@mkdir -p $(@D)
 	$(CC) $(KERNEL_CFLAGS) -MMD -MP -c -o $@ $<
 

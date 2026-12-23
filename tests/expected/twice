@@ -1,0 +1,6 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+KERNEL CRASH: invalid instruction
+Another crash during the report: exception 14

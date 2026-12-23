@@ -9,7 +9,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and halts.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and halts. A crash leads to a report with the registers and a stack trace.
 
 ## Design goals
 
@@ -25,7 +25,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Build system, QEMU image, debugging, automatic checks | done |
-| 1 | Boot, serial and screen output, crash reports | in progress |
+| 1 | Boot, serial and screen output, crash reports | done |
 | 2 | Interrupts, timer, keyboard | planned |
 | 3 | Memory management | planned |
 | 4 | Threads and scheduling | planned |
@@ -49,8 +49,9 @@ sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-syst
 |---|---|
 | `make` | Builds the disk image `build/larixos.img` |
 | `make run` | Starts the image in QEMU, with the serial port in the terminal |
+| `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, a boot test in QEMU and a size report |
+| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, boot and crash tests in QEMU, and a size report |
 | `make clean` | Removes everything that was built |
 
 The first build downloads the Limine boot loader and checks it against a fixed checksum.

@@ -4,7 +4,8 @@
 # Static analysis of the kernel. Every finding is an error.
 #
 # Functions such as outb(port, value) take two numbers by nature, so the check
-# for parameters that are easy to swap is off.
+# for parameters that are easy to swap is off. A kernel also has to turn numbers
+# into pointers.
 
 Checks: >
   -*,
@@ -14,6 +15,7 @@ Checks: >
   cert-*,
   misc-*,
   performance-*,
+  -performance-no-int-to-ptr,
   portability-*
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'kernel/.*'
