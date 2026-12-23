@@ -1,12 +1,16 @@
 # Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 #
-# Static analysis of the kernel. Every finding stops the build.
+# Static analysis of the kernel. Every finding is an error.
+#
+# Functions such as outb(port, value) take two numbers by nature, so the check
+# for parameters that are easy to swap is off.
 
 Checks: >
   -*,
   clang-analyzer-*,
   bugprone-*,
+  -bugprone-easily-swappable-parameters,
   cert-*,
   misc-*,
   performance-*,

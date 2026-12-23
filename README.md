@@ -4,7 +4,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. A first kernel boots in QEMU, but it only halts the CPU and prints nothing yet.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints a message on the serial port and halts.
 
 ## Design goals
 
@@ -20,7 +20,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Build system, QEMU image, debugging, automatic checks | done |
-| 1 | Boot, serial and screen output, crash reports | planned |
+| 1 | Boot, serial and screen output, crash reports | in progress |
 | 2 | Interrupts, timer, keyboard | planned |
 | 3 | Memory management | planned |
 | 4 | Threads and scheduling | planned |
@@ -37,15 +37,15 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 On Ubuntu 24.04, install the tools:
 
 ```bash
-sudo apt install make clang lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk curl xz-utils
+sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk curl xz-utils
 ```
 
 | Command | Result |
 |---|---|
 | `make` | Builds the disk image `build/larixos.img` |
-| `make run` | Starts the image in QEMU. The screen stays black for now |
+| `make run` | Starts the image in QEMU, with the serial port in the terminal. The screen stays black for now |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `make check` | Runs all automatic checks: source rules, static analysis, a boot test in QEMU and a size report |
+| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, a boot test in QEMU and a size report |
 | `make clean` | Removes everything that was built |
 
 The first build downloads the Limine boot loader and checks it against a fixed checksum.

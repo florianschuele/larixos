@@ -40,8 +40,8 @@ rule "inline assembly belongs in kernel/arch/" \
 rule "common kernel code reaches the CPU only through arch.h" \
     "$(search '#include.*arch/|__x86_64|__amd64' 'kernel/*.c' 'kernel/*.h' ':!kernel/arch/')"
 
-rule "C code belongs in kernel/" \
-    "$(files '*.c' '*.h' ':!kernel/' ':!third_party/')"
+rule "C code belongs in kernel/, its tests in tests/" \
+    "$(files '*.c' '*.h' ':!kernel/' ':!tests/' ':!third_party/')"
 
 rule "third-party code must be listed in third_party/README.md" \
     "$(files 'third_party/*/*' | cut -d/ -f1-2 | sort -u |

@@ -57,24 +57,25 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS) \
               -drive format=raw,file=$(IMAGE)
 
-.PHONY: all run debug check rules lint boot-test size clean distclean
+.PHONY: all run debug check rules lint unit-test boot-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
 
-# Starts the image in QEMU.
+# Starts the image in QEMU. The serial port is connected to the terminal.
 run: $(IMAGE) $(UEFI_VARS)
-	$(QEMU) $(QEMU_FLAGS)
+	$(QEMU) $(QEMU_FLAGS) -serial stdio
 
 # Starts QEMU paused and lets the debugger stop at the first kernel line.
-# setsid keeps Ctrl+C in the debugger from ending QEMU.
+# setsid keeps Ctrl+C in the debugger from ending QEMU. Serial output appears
+# between the output of the debugger.
 debug: $(IMAGE) $(UEFI_VARS)
-	@setsid $(QEMU) $(QEMU_FLAGS) -S -gdb tcp:127.0.0.1:1234 & \
+	@setsid $(QEMU) $(QEMU_FLAGS) -serial file:/dev/stdout -S -gdb tcp:127.0.0.1:1234 & \
 	gdb -q -x tools/debug.gdb $(KERNEL); \
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint boot-test size
+check: rules lint unit-test boot-test size
 
 rules:
 	@tools/check-rules.sh
@@ -82,6 +83,18 @@ rules:
 lint:
 	@clang-tidy --quiet $(KERNEL_SRC) -- $(KERNEL_CFLAGS)
 	@echo "static analysis: passed"
+
+# Kernel code that needs no hardware is tested as a normal program, with checks
+# for memory errors and undefined behaviour.
+TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
+               -fsanitize=address,undefined -fno-sanitize-recover=all
+
+unit-test: $(BUILD)/tests/kprintf_test
+	@$<
+
+$(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c $(wildcard kernel/include/*.h) Makefile
+	@mkdir -p $(@D)
+	$(CC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 boot-test: $(IMAGE) $(UEFI_VARS)
 	@tests/boot.sh $(KERNEL) $(QEMU) $(QEMU_FLAGS)

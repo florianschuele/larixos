@@ -10,4 +10,8 @@
 // Stops this CPU for good.
 _Noreturn void arch_halt(void);
 
+// Serial port for early messages and crash reports.
+void arch_serial_init(void);
+void arch_serial_put(char c);
+
 #endif
