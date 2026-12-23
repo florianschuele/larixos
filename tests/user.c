@@ -56,7 +56,7 @@ PROGRAM(counter,
         "1: incl (%rbx)\n"
         PRINT("Counter: ")
         "movq %rbx, %rdi\n movl $2, %esi\n" CALL(NUMBER_PRINT)
-        "movl $20, %edi\n" CALL(NUMBER_SLEEP)
+        "movl $20000000, %edi\n" CALL(NUMBER_SLEEP) // 20 milliseconds.
         "movabsq $0x123456789abcdef0, %rax\n"
         "cmpq %rax, %r15\n jne 2f\n"
         "cmpb $'5', (%rbx)\n jb 1b\n"
@@ -128,7 +128,7 @@ static void start_all(void)
     START(block_interrupts);
     START(use_port);
     START(wrong_arguments);
-    thread_sleep(1000);
+    thread_sleep(SECOND);
 }
 
 static void check_mapping_limits(void)

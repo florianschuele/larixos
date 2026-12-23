@@ -49,7 +49,10 @@ static const char *give_files(struct process *process, const struct boot_info *i
             error = ERROR_NO_MEMORY;
             break;
         }
-        error = process_give(process, &content->object, RIGHT_READ | RIGHT_GIVE);
+        const struct handle handle = {
+            .object = &content->object, .rights = RIGHT_READ | RIGHT_GIVE,
+        };
+        error = process_give(process, &handle);
         object_release(&content->object);
 
         for (size_t c = 0; c < LONGEST_NAME && file->name[c] != '\0'; c++) {

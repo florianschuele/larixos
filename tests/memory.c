@@ -15,6 +15,7 @@
 #include "lock.h"
 #include "pages.h"
 #include "panic.h"
+#include "syscall.h"
 
 enum {
     BLOCKS = 4000,
@@ -92,7 +93,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     size_t before = pages_available();
     uint64_t rounds = 0;
     uint64_t minutes = 0;
-    while (arch_uptime_ms() < SECONDS * 1000UL) {
+    while (arch_uptime_ns() < SECONDS * SECOND) {
         for (int step = 0; step < STEPS_PER_ROUND; step++) {
             size_t b = random_number() % BLOCKS;
             if (blocks[b].memory == NULL) {
@@ -104,8 +105,8 @@ _Noreturn void kernel_main(const struct boot_info *info)
         rounds++;
         // The time advances only here.
         kernel_wait_for_interrupt();
-        if (arch_uptime_ms() / 60000 != minutes) {
-            minutes = arch_uptime_ms() / 60000;
+        if (arch_uptime_ns() / (60 * SECOND) != minutes) {
+            minutes = arch_uptime_ns() / (60 * SECOND);
             kprintf("%lu minutes, %lu million steps\n", minutes,
                     rounds * STEPS_PER_ROUND / 1000000);
         }

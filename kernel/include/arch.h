@@ -48,8 +48,9 @@ bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
 // Removes a page if there is one.
 void arch_space_unmap(uint64_t space, uint64_t address);
 
-// Returns the physical address of memory that a program can access, or 0.
-uint64_t arch_space_find(uint64_t space, uint64_t address);
+// Returns the physical address of memory that a program can access in this way, or 0.
+enum access { ACCESS_ANY, ACCESS_WRITE };
+uint64_t arch_space_find(uint64_t space, uint64_t address, enum access access);
 
 // Continues as a program, at this address and with this stack. The program finds the
 // argument in its first register for arguments. Releases the kernel lock.
@@ -93,8 +94,8 @@ void arch_allow_interrupts(void);
 void arch_block_interrupts(void);
 void arch_wait_for_interrupt(void);
 
-// Time since the timer started. Needs the kernel lock.
-uint64_t arch_uptime_ms(void);
+// Time since the timer started, in nanoseconds. Needs the kernel lock.
+uint64_t arch_uptime_ns(void);
 
 // Waits for a key and returns its character. Temporary, until the keyboard driver
 // is a separate process.

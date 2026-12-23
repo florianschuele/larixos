@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch.h"
+#include "channel.h"
 #include "kprintf.h"
 #include "memory.h"
 #include "object.h"
@@ -14,12 +16,16 @@
 #include "syscall.h"
 #include "thread.h"
 
-enum { ALL_MEMORY_RIGHTS = RIGHT_READ | RIGHT_WRITE | RIGHT_EXECUTE | RIGHT_GIVE };
+enum {
+    ALL_MEMORY_RIGHTS = RIGHT_READ | RIGHT_WRITE | RIGHT_EXECUTE | RIGHT_GIVE,
+    ALL_PROCESS_RIGHTS = RIGHT_CONTROL | RIGHT_GIVE,
+    ALL_CHANNEL_RIGHTS = RIGHT_CALL | RIGHT_NOTIFY | RIGHT_RECEIVE | RIGHT_GIVE,
+};
 
 // Finds the object of a handle. Every call goes through here, so this is the place
 // where the kernel decides what a program may do.
 static int64_t find(uint64_t number, enum object_type type, uint32_t rights,
-                    struct object **object)
+                    const struct handle **result)
 {
     const struct handle *handle = handle_find(process_handles(process_current()), number);
     if (handle == NULL || handle->object->type != type) {
@@ -28,7 +34,7 @@ static int64_t find(uint64_t number, enum object_type type, uint32_t rights,
     if ((handle->rights & rights) != rights) {
         return ERROR_NO_RIGHT;
     }
-    *object = handle->object;
+    *result = handle;
     return 0;
 }
 
@@ -38,10 +44,10 @@ static int64_t find_process(uint64_t number, struct process **process)
         *process = process_current();
         return 0;
     }
-    struct object *object;
-    int64_t error = find(number, OBJECT_PROCESS, RIGHT_CONTROL, &object);
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_PROCESS, RIGHT_CONTROL, &handle);
     if (error == 0) {
-        *process = (struct process *)object;
+        *process = (struct process *)handle->object;
     }
     return error;
 }
@@ -65,7 +71,8 @@ static int64_t print(uint64_t address, uint64_t length)
 // the only reference.
 static int64_t add_new(struct object *object, uint32_t rights)
 {
-    int64_t number = handle_add(process_handles(process_current()), object, rights);
+    const struct handle handle = {.object = object, .rights = rights};
+    int64_t number = handle_add(process_handles(process_current()), &handle);
     object_release(object);
     return number;
 }
@@ -95,7 +102,7 @@ static int64_t map_memory(uint64_t process_number, uint64_t memory_number,
     }
 
     struct process *process;
-    struct object *memory;
+    const struct handle *memory;
     int64_t error = find_process(process_number, &process);
     if (error == 0) {
         error = find(memory_number, OBJECT_MEMORY, needed, &memory);
@@ -103,7 +110,7 @@ static int64_t map_memory(uint64_t process_number, uint64_t memory_number,
     if (error != 0) {
         return error;
     }
-    return process_map(process, (struct memory *)memory, address,
+    return process_map(process, (struct memory *)memory->object, address,
                        (enum memory_rights)rights);
 }
 
@@ -127,24 +134,21 @@ static int64_t create_process(uint64_t name_address, uint64_t name_length)
     if (process == NULL) {
         return ERROR_NO_MEMORY;
     }
-    return add_new((struct object *)process, RIGHT_CONTROL | RIGHT_GIVE);
+    return add_new((struct object *)process, ALL_PROCESS_RIGHTS);
 }
 
-static int64_t give(uint64_t process_number, uint64_t number, uint64_t rights)
+static int64_t give(uint64_t process_number, uint64_t number, uint64_t rights,
+                    uint64_t label)
 {
     struct process *process;
     int64_t error = find_process(process_number, &process);
     if (error != 0) {
         return error;
     }
-    const struct handle *handle = handle_find(process_handles(process_current()), number);
-    if (handle == NULL) {
-        return ERROR_BAD_HANDLE;
-    }
-    if ((handle->rights & RIGHT_GIVE) == 0 || (rights & ~(uint64_t)handle->rights) != 0) {
-        return ERROR_NO_RIGHT;
-    }
-    return process_give(process, handle->object, (uint32_t)rights);
+    struct handle handle;
+    error = handle_to_give(process_handles(process_current()), number, rights, label,
+                           &handle);
+    return error != 0 ? error : process_give(process, &handle);
 }
 
 static int64_t start(uint64_t process_number, uint64_t address, uint64_t stack,
@@ -160,6 +164,59 @@ static int64_t wait(uint64_t process_number)
     struct process *process;
     int64_t error = find_process(process_number, &process);
     return error != 0 ? error : process_wait(process);
+}
+
+static int64_t create_channel(void)
+{
+    struct channel *channel = channel_create();
+    if (channel == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    return add_new((struct object *)channel, ALL_CHANNEL_RIGHTS);
+}
+
+static int64_t call(uint64_t number, uint64_t message, uint64_t time_limit)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_CHANNEL, RIGHT_CALL, &handle);
+    return error != 0 ? error : channel_call((struct channel *)handle->object,
+                                             handle->label, message, time_limit);
+}
+
+static int64_t receive(uint64_t number, uint64_t message, uint64_t time_limit)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_CHANNEL, RIGHT_RECEIVE, &handle);
+    return error != 0 ? error : channel_receive((struct channel *)handle->object, message,
+                                                time_limit);
+}
+
+static int64_t reply(uint64_t number, uint64_t caller, uint64_t message)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_CHANNEL, RIGHT_RECEIVE, &handle);
+    return error != 0 ? error : channel_reply((struct channel *)handle->object, caller,
+                                              message);
+}
+
+static int64_t reply_and_receive(uint64_t number, uint64_t caller, uint64_t message,
+                                 uint64_t next_message)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_CHANNEL, RIGHT_RECEIVE, &handle);
+    if (error != 0) {
+        return error;
+    }
+    struct channel *channel = (struct channel *)handle->object;
+    error = channel_reply(channel, caller, message);
+    return error != 0 ? error : channel_receive(channel, next_message, TIME_FOREVER);
+}
+
+static int64_t notify(uint64_t number, uint64_t bits)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_CHANNEL, RIGHT_NOTIFY, &handle);
+    return error != 0 ? error : channel_notify((struct channel *)handle->object, bits);
 }
 
 int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
@@ -184,11 +241,25 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
     case SYSCALL_PROCESS_CREATE:
         return create_process(a[0], a[1]);
     case SYSCALL_PROCESS_GIVE:
-        return give(a[0], a[1], a[2]);
+        return give(a[0], a[1], a[2], a[3]);
     case SYSCALL_PROCESS_START:
         return start(a[0], a[1], a[2], a[3]);
     case SYSCALL_PROCESS_WAIT:
         return wait(a[0]);
+    case SYSCALL_CHANNEL_CREATE:
+        return create_channel();
+    case SYSCALL_CALL:
+        return call(a[0], a[1], a[2]);
+    case SYSCALL_RECEIVE:
+        return receive(a[0], a[1], a[2]);
+    case SYSCALL_REPLY:
+        return reply(a[0], a[1], a[2]);
+    case SYSCALL_REPLY_AND_RECEIVE:
+        return reply_and_receive(a[0], a[1], a[2], a[3]);
+    case SYSCALL_NOTIFY:
+        return notify(a[0], a[1]);
+    case SYSCALL_TIME:
+        return (int64_t)arch_uptime_ns();
     default:
         return ERROR_UNKNOWN_CALL;
     }

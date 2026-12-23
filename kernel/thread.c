@@ -12,13 +12,19 @@
 #include "lock.h"
 #include "panic.h"
 #include "process.h"
+#include "syscall.h"
 
 struct thread {
     const char *name;
     struct process *process; // NULL for a thread of the kernel.
     unsigned priority;
     struct thread *next; // In its queue. Each thread is in one at most.
-    uint64_t wake_at;    // For sleeping threads, in milliseconds.
+    struct wait_queue *waits_in; // NULL if it is ready, or only sleeps.
+    // A thread that sleeps, or waits with a time limit, is also in the list of
+    // sleeping threads.
+    struct thread *next_sleeping;
+    uint64_t wake_at; // In nanoseconds. 0 if it is not in that list.
+    bool time_over;
     void *stack;         // NULL for the first thread, which uses the initial one.
     void *position;      // In its stack, while it is not running.
     void *float_state;   // While it is not running. NULL for a thread of the kernel.
@@ -56,6 +62,17 @@ static void append(struct wait_queue *queue, struct thread *thread)
 static void make_ready(struct thread *thread)
 {
     append(&ready[thread->priority], thread);
+    ready_priorities |= 1U << thread->priority;
+}
+
+static void make_ready_first(struct thread *thread)
+{
+    struct wait_queue *queue = &ready[thread->priority];
+    thread->next = queue->first;
+    if (queue->first == NULL) {
+        queue->last = thread;
+    }
+    queue->first = thread;
     ready_priorities |= 1U << thread->priority;
 }
 
@@ -189,49 +206,131 @@ void thread_yield(void)
     switch_to_next();
 }
 
+static void add_sleeping(struct thread *thread, uint64_t wake_at)
+{
+    struct thread **place = &sleeping;
+    while (*place != NULL && (*place)->wake_at <= wake_at) {
+        place = &(*place)->next_sleeping;
+    }
+    thread->wake_at = wake_at;
+    thread->next_sleeping = *place;
+    *place = thread;
+}
+
+static void remove_sleeping(struct thread *thread)
+{
+    if (thread->wake_at == 0) {
+        return;
+    }
+    struct thread **place = &sleeping;
+    while (*place != thread) {
+        place = &(*place)->next_sleeping;
+    }
+    *place = thread->next_sleeping;
+    thread->wake_at = 0;
+}
+
+static void remove_from_queue(struct thread *thread)
+{
+    struct wait_queue *queue = thread->waits_in;
+    if (queue == NULL) {
+        return;
+    }
+    struct thread *previous = NULL;
+    for (struct thread *t = queue->first; t != thread; t = t->next) {
+        previous = t;
+    }
+    if (previous == NULL) {
+        queue->first = thread->next;
+    } else {
+        previous->next = thread->next;
+    }
+    if (queue->last == thread) {
+        queue->last = previous;
+    }
+    thread->waits_in = NULL;
+}
+
 void thread_wait(struct wait_queue *queue)
 {
     append(queue, cpu.current);
+    cpu.current->waits_in = queue;
     switch_to_next();
+}
+
+bool thread_wait_until(struct wait_queue *queue, uint64_t time)
+{
+    struct thread *current = cpu.current;
+    current->time_over = false;
+    if (time != TIME_FOREVER) {
+        if (time <= arch_uptime_ns()) {
+            return false;
+        }
+        add_sleeping(current, time);
+    }
+    thread_wait(queue);
+    return !current->time_over;
+}
+
+// Empties the queue and returns its first thread.
+static struct thread *take_all(struct wait_queue *queue)
+{
+    kernel_check_lock();
+    struct thread *first = queue->first;
+    queue->first = NULL;
+    return first;
 }
 
 void thread_wake(struct wait_queue *queue)
 {
-    kernel_check_lock();
-    struct thread *thread = queue->first;
-    queue->first = NULL;
+    struct thread *thread = take_all(queue);
     while (thread != NULL) {
         struct thread *next = thread->next;
+        thread->waits_in = NULL;
+        remove_sleeping(thread);
         make_ready(thread);
         thread = next;
     }
 }
 
-void thread_sleep(uint64_t milliseconds)
+void thread_wake_first(struct wait_queue *queue)
 {
-    // One more, because the current millisecond has already begun.
-    uint64_t now = arch_uptime_ms();
-    uint64_t wake_at = now + milliseconds + 1;
-    if (wake_at <= now) {
-        wake_at = UINT64_MAX; // Too large for the variable, so practically forever.
+    struct thread *thread = take_all(queue);
+    while (thread != NULL) {
+        struct thread *next = thread->next;
+        thread->waits_in = NULL;
+        remove_sleeping(thread);
+        make_ready_first(thread);
+        thread = next;
     }
-    cpu.current->wake_at = wake_at;
+}
 
-    struct thread **place = &sleeping;
-    while (*place != NULL && (*place)->wake_at <= wake_at) {
-        place = &(*place)->next;
+uint64_t thread_deadline(uint64_t nanoseconds)
+{
+    // Asking for the time is slow, compared to everything else in a call.
+    if (nanoseconds == TIME_FOREVER) {
+        return TIME_FOREVER;
     }
-    cpu.current->next = *place;
-    *place = cpu.current;
+    // The clock advances in steps, and the current one has already begun.
+    enum { LARGEST_STEP = 1000 };
+    uint64_t now = arch_uptime_ns() + LARGEST_STEP;
+    return nanoseconds < TIME_FOREVER - now ? now + nanoseconds : TIME_FOREVER;
+}
+
+void thread_sleep(uint64_t nanoseconds)
+{
+    add_sleeping(cpu.current, thread_deadline(nanoseconds));
     switch_to_next();
 }
 
 void thread_timer(void)
 {
-    uint64_t now = arch_uptime_ms();
+    uint64_t now = arch_uptime_ns();
     while (sleeping != NULL && sleeping->wake_at <= now) {
         struct thread *thread = sleeping;
-        sleeping = thread->next;
+        remove_sleeping(thread);
+        remove_from_queue(thread);
+        thread->time_over = true;
         make_ready(thread);
     }
     thread_yield();

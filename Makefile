@@ -67,7 +67,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test speed-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -93,7 +93,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test kernel-test program-test size
+check: rules lint unit-test boot-test kernel-test program-test speed-test size
 
 rules:
 	@tools/check-rules.sh
@@ -174,9 +174,10 @@ $(BUILD)/test-kernels/%.img: $(BUILD)/test-kernels/%.elf $(LIMINE_EFI) $(LIMINE_
 	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF)
 
 # Programs for tests. They run on the normal kernel, which starts only the first one.
-# That one starts the others. The last two cannot start: one has an impossible start
-# address, the other is no program at all.
-PROGRAMS := $(addprefix $(BUILD)/programs/,starter math1 math2 count spy rights nowhere broken)
+# That one starts the others. Two of them cannot start: "nowhere" has an impossible
+# start address, and "broken" is no program at all.
+PROGRAMS := $(addprefix $(BUILD)/programs/,starter math1 math2 count spy rights \
+              ping victim crowd1 crowd2 crowd3 nowhere broken echo)
 
 PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -g \
                   $(WARNINGS) -fno-pic -fno-stack-protector \
@@ -185,13 +186,24 @@ PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -
 program-test: $(BUILD)/programs.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
+# How long messages take, measured without other programs.
+SPEED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter speed echo)
+
+speed-test: $(BUILD)/speed.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/speed $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/speed.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SPEED_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SPEED_PROGRAMS)
+
 $(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(addprefix $(BUILD)/programs/,starter count spy rights): $(BUILD)/programs/%: tests/programs/%.c
+$(addprefix $(BUILD)/programs/,starter count spy rights ping echo speed): $(BUILD)/programs/%: tests/programs/%.c
+$(BUILD)/programs/victim: tests/programs/echo.c
+$(addprefix $(BUILD)/programs/crowd,1 2 3): tests/programs/crowd.c
 $(BUILD)/programs/starter: kernel/elf.c
 $(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c
 $(BUILD)/programs/nowhere: tests/programs/count.c
@@ -199,7 +211,7 @@ $(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
 $(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
 $(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
 
-$(filter-out %/broken,$(PROGRAMS)): tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
+$(filter-out %/broken,$(PROGRAMS)) $(BUILD)/programs/speed: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
 

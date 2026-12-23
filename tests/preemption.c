@@ -13,6 +13,7 @@
 #include "lock.h"
 #include "pages.h"
 #include "panic.h"
+#include "syscall.h"
 #include "thread.h"
 
 enum { GREEDY = 5, MILLISECONDS = 1500 };
@@ -99,7 +100,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     for (size_t i = 0; i < GREEDY; i++) {
         create("greedy", PRIORITY_NORMAL, greedy, i);
     }
-    thread_sleep(MILLISECONDS);
+    thread_sleep(MILLISECONDS * MILLISECOND);
 
     uint64_t least = UINT64_MAX;
     uint64_t most = 0;

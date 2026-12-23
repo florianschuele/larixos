@@ -26,13 +26,18 @@ jobs:
       - name: Build
         run: make
 
+      # This shell also fails if only the first command of a pipe fails.
       - name: Check
-        run: make --keep-going check
+        shell: bash
+        run: make --keep-going check | tee check.log
 
-      - name: Show kernel size in the summary
+      # QEMU emulates the CPU here, so the time is much longer than on real hardware.
+      # Only the comparison with other runs is useful.
+      - name: Show kernel size and message speed in the summary
         run: |
           {
             echo '```'
             make --silent size
+            grep '^speed: ' check.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

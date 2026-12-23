@@ -59,6 +59,6 @@ int main(const void *argument)
         errors += registers_changed((i + 1) * SEED * 0x0123456789abcdef);
         errors += sum_wrong();
     }
-    print(errors == 0 ? NAME ": all results right\n" : NAME ": WRONG RESULT\n");
+    PRINT(errors == 0 ? NAME ": all results right\n" : NAME ": WRONG RESULT\n");
     return 0;
 }

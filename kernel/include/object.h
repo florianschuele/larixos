@@ -15,6 +15,7 @@
 enum object_type {
     OBJECT_PROCESS,
     OBJECT_MEMORY,
+    OBJECT_CHANNEL,
 };
 
 // The first member of every object.
@@ -30,17 +31,24 @@ void object_release(struct object *object);
 struct handle {
     struct object *object; // NULL if the entry is not in use.
     uint32_t rights;
+    uint64_t label;
 };
 
 struct handle_table {
     struct handle handles[MOST_HANDLES];
 };
 
-// Adds an entry and a reference. Returns its number or ERROR_TABLE_FULL.
-int64_t handle_add(struct handle_table *table, struct object *object, uint32_t rights);
+// Adds an entry and a reference to its object. Returns its number or
+// ERROR_TABLE_FULL.
+int64_t handle_add(struct handle_table *table, const struct handle *handle);
 
 // Returns the entry, or NULL if there is none with this number.
 const struct handle *handle_find(const struct handle_table *table, uint64_t number);
+
+// Checks whether the owner of the table can give a handle to others with these rights
+// and this label. Returns 0 and the entry for the other table, or an error.
+int64_t handle_to_give(const struct handle_table *table, uint64_t number, uint64_t rights,
+                       uint64_t label, struct handle *result);
 
 // Removes an entry and its reference. Returns 0 or ERROR_BAD_HANDLE.
 int64_t handle_remove(struct handle_table *table, uint64_t number);

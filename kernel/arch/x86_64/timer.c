@@ -19,6 +19,7 @@
 #include "io.h"
 #include "kprintf.h"
 #include "panic.h"
+#include "syscall.h"
 
 enum {
     INTERRUPTS_PER_SECOND = 100,
@@ -92,7 +93,11 @@ void timer_interrupt(void)
     last_count += passed;
 }
 
-uint64_t arch_uptime_ms(void)
+uint64_t arch_uptime_ns(void)
 {
-    return (total_count + acpi_timer_since(last_count)) * 1000 / ACPI_TIMER_FREQUENCY;
+    uint64_t count = total_count + acpi_timer_since(last_count);
+    // In two parts, because the whole number would become too large after 86 minutes.
+    uint64_t seconds = count / ACPI_TIMER_FREQUENCY;
+    uint64_t rest = count % ACPI_TIMER_FREQUENCY;
+    return seconds * SECOND + rest * SECOND / ACPI_TIMER_FREQUENCY;
 }

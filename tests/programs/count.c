@@ -11,8 +11,8 @@ int main(const void *argument)
     static char line[] = "count: 0\n";
     for (int i = 0; i < 5; i++) {
         line[sizeof("count: ") - 1]++;
-        print(line);
-        sleep(20);
+        PRINT(line);
+        sleep(20 * MILLISECOND);
     }
     return 0;
 }

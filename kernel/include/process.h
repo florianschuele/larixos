@@ -14,9 +14,9 @@
 
 #include "syscall.h"
 
+struct handle;
 struct handle_table;
 struct memory;
-struct object;
 struct process;
 
 // Creates an empty process with one reference. The name is copied, and cut off if it
@@ -42,8 +42,14 @@ bool process_fill(struct process *process, uint64_t address, const void *data,
 // access to a part of it.
 bool process_read(struct process *process, uint64_t address, void *data, size_t size);
 
+// The opposite direction. Returns false, without having copied everything, if the
+// process may not write to a part of it.
+bool process_write(struct process *process, uint64_t address, const void *data,
+                   size_t size);
+bool process_can_write(struct process *process, uint64_t address, size_t size);
+
 // Adds a handle to the table of the process. Returns its number or an error.
-int64_t process_give(struct process *process, struct object *object, uint32_t rights);
+int64_t process_give(struct process *process, const struct handle *handle);
 
 // Starts the process, which is possible only once. It finds the argument in rdi.
 int64_t process_start(struct process *process, uint64_t address, uint64_t stack,

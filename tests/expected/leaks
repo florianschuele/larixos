@@ -4,6 +4,7 @@
 # Read by boot.sh. The last line ends the test.
 ^rights: everything forbidden was refused
 ^math2: all results right
+^ping: all messages are right
 ^The first program returned 0
 ^0 pages lost
 The system is halted

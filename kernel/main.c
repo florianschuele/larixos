@@ -13,6 +13,7 @@
 #include "process.h"
 #include "program.h"
 #include "screen.h"
+#include "syscall.h"
 #include "thread.h"
 #include "welcome.h"
 
@@ -64,9 +65,9 @@ static _Noreturn void run_clock(void *argument)
 {
     (void)argument;
     for (;;) {
-        uint64_t now = arch_uptime_ms();
-        welcome_show_uptime(now / 1000);
-        thread_sleep(1000 - now % 1000);
+        uint64_t now = arch_uptime_ns();
+        welcome_show_uptime(now / SECOND);
+        thread_sleep(SECOND - now % SECOND);
     }
 }
 
@@ -88,7 +89,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     threads_init();
     arch_interrupts_init(info);
-    thread_sleep(1); // Returns only if the timer works.
+    thread_sleep(MILLISECOND); // Returns only if the timer works.
     kprintf("The clock is running\n");
 
     // Last, so that it stays visible however long the messages above are.

@@ -52,11 +52,11 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_paging_init(info);
     arch_interrupts_init(info);
 
-    uint64_t before = arch_uptime_ms();
+    uint64_t before = arch_uptime_ns();
     kernel_unlock();
     uint64_t changed = count_changed_registers();
     kernel_lock();
-    kprintf("%s\n", arch_uptime_ms() > before ? "Time passed" : "Time stands still");
+    kprintf("%s\n", arch_uptime_ns() > before ? "Time passed" : "Time stands still");
     kprintf("%lu registers changed\n", changed);
     kprintf("The system is halted\n");
     arch_halt();

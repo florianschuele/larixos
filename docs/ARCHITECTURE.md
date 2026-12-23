@@ -38,9 +38,11 @@ Ported C code, such as a C library, may run outside the kernel. It is listed as 
 
 ## Messaging
 
-Programs, services and drivers communicate through messages. Almost every operation passes through them, so message round-trip time is a central performance figure and will be measured on every commit.
+Programs, services and drivers communicate through messages. Almost every operation passes through them, so message round-trip time is a central performance figure and is measured on every commit.
 
 A call sends a message and waits for the reply. A notification only says that something has happened and never blocks the sender. Interrupts reach drivers this way. Small messages are copied, and large data goes through shared memory ([D10](decisions/D10-system-calls-and-messaging.md)).
+
+Messages travel through channels. A service holds the handle that allows receiving, and its clients hold handles that allow calling. The service can attach a label to each client handle and gets it with every call, so it knows who calls or which object is meant. If a service crashes, everyone who waits for its reply gets an error at once.
 
 Messages use fixed-size types, so their layout is the same on every CPU. They can also pass on access rights. A process can use only what it was given, and the kernel knows no users ([D9](decisions/D09-security-model.md)).
 
@@ -94,7 +96,7 @@ Kernel code is never interrupted by another thread. So every kernel operation mu
 
 | Step | Phase | Status |
 |---|---|---|
-| Times in system calls are in nanoseconds | 5b | planned |
+| Times in system calls are in nanoseconds | 5b | done |
 | The checks report the longest time with interrupts blocked | 5b | planned |
 | Long kernel operations are split up | 6 | planned |
 | A program gets its priority from the program that starts it | 6 | planned |
@@ -109,7 +111,7 @@ Each process has its own address space. Programs run in the unprivileged mode of
 
 A program calls the kernel with the instruction `syscall`. The calls are listed in [syscall.h](../kernel/include/syscall.h). The kernel never uses an address from a program directly. It looks up in the page tables of the process where the memory is, so a wrong address only leads to an error.
 
-Programs refer to processes and memory by numbers, called handles. Each process has its own table, which also says what the process may do with each object. A program can use only what is in its table, and can pass a handle on with the same or fewer rights.
+Programs refer to processes, memory and channels by numbers, called handles. Each process has its own table, which also says what the process may do with each object. A program can use only what is in its table, and can pass a handle on with the same or fewer rights.
 
 A program starts another one from building blocks: it creates an empty process and memory, fills the memory, maps it into the process, gives it handles and starts it. Memory that is mapped in several processes is shared.
 

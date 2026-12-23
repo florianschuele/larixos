@@ -3,9 +3,11 @@
 
 #include "object.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include "channel.h"
 #include "memory.h"
 #include "panic.h"
 #include "process.h"
@@ -36,16 +38,28 @@ void object_release(struct object *object)
     case OBJECT_MEMORY:
         memory_destroy((struct memory *)object);
         break;
+    case OBJECT_CHANNEL:
+        channel_destroy((struct channel *)object);
+        break;
     }
 }
 
-int64_t handle_add(struct handle_table *table, struct object *object, uint32_t rights)
+static bool can_receive(const struct handle *handle)
+{
+    return handle->object != NULL && handle->object->type == OBJECT_CHANNEL &&
+           (handle->rights & RIGHT_RECEIVE) != 0;
+}
+
+int64_t handle_add(struct handle_table *table, const struct handle *handle)
 {
     // The first number stands for the process itself, see HANDLE_SELF.
     for (size_t i = HANDLE_SELF + 1; i < MOST_HANDLES; i++) {
         if (table->handles[i].object == NULL) {
-            object_keep(object);
-            table->handles[i] = (struct handle){.object = object, .rights = rights};
+            object_keep(handle->object);
+            table->handles[i] = *handle;
+            if (can_receive(handle)) {
+                channel_receiver_added((struct channel *)handle->object);
+            }
             return (int64_t)i;
         }
     }
@@ -60,15 +74,44 @@ const struct handle *handle_find(const struct handle_table *table, uint64_t numb
     return &table->handles[number];
 }
 
+int64_t handle_to_give(const struct handle_table *table, uint64_t number, uint64_t rights,
+                       uint64_t label, struct handle *result)
+{
+    const struct handle *handle = handle_find(table, number);
+    if (handle == NULL) {
+        return ERROR_BAD_HANDLE;
+    }
+    if ((handle->rights & RIGHT_GIVE) == 0 || (rights & ~(uint64_t)handle->rights) != 0 ||
+        (label != 0 && !can_receive(handle))) {
+        return ERROR_NO_RIGHT;
+    }
+    *result = (struct handle){
+        .object = handle->object,
+        .rights = (uint32_t)rights,
+        .label = label != 0 ? label : handle->label,
+    };
+    return 0;
+}
+
 // NOLINTNEXTLINE(misc-no-recursion): see object_release().
 int64_t handle_remove(struct handle_table *table, uint64_t number)
 {
     if (handle_find(table, number) == NULL) {
         return ERROR_BAD_HANDLE;
     }
-    struct object *object = table->handles[number].object;
+    struct handle removed = table->handles[number];
     table->handles[number].object = NULL;
-    object_release(object);
+    if (can_receive(&removed)) {
+        bool last = true;
+        for (size_t i = 0; i < MOST_HANDLES; i++) {
+            if (table->handles[i].object == removed.object &&
+                can_receive(&table->handles[i])) {
+                last = false;
+            }
+        }
+        channel_receiver_removed((struct channel *)removed.object, table, last);
+    }
+    object_release(removed.object);
     return 0;
 }
 

@@ -14,7 +14,7 @@
 // The argument is the one from SYSCALL_PROCESS_START.
 int main(const void *argument);
 
-static inline int64_t call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+static inline int64_t system_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d)
 {
     int64_t result;
     register uint64_t fourth __asm__("r10") = d;
@@ -33,55 +33,132 @@ static inline size_t text_length(const char *text)
     return length;
 }
 
-static inline void print(const char *text)
+// Prints several texts with a single call. Otherwise, the output of another program
+// could appear between them.
+static inline void print_all(const char *const *texts, size_t count)
 {
-    call(SYSCALL_PRINT, (uintptr_t)text, text_length(text), 0, 0);
+    char line[LONGEST_PRINT];
+    size_t length = 0;
+    for (size_t i = 0; i < count; i++) {
+        for (const char *c = texts[i]; *c != '\0' && length < sizeof(line); c++) {
+            line[length++] = *c;
+        }
+    }
+    system_call(SYSCALL_PRINT, (uintptr_t)line, length, 0, 0);
 }
 
-static inline void sleep(uint64_t milliseconds)
+#define PRINT(...) \
+    print_all((const char *const[]){__VA_ARGS__}, \
+              sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
+
+// Writes a number as text into the buffer and returns where it starts.
+enum { NUMBER_LENGTH = 21 };
+static inline const char *number_text(uint64_t number, char buffer[NUMBER_LENGTH])
 {
-    call(SYSCALL_SLEEP, milliseconds, 0, 0, 0);
+    size_t start = NUMBER_LENGTH - 1;
+    buffer[start] = '\0';
+    do {
+        buffer[--start] = (char)('0' + number % 10);
+        number /= 10;
+    } while (number > 0);
+    return buffer + start;
+}
+
+static inline void sleep(uint64_t nanoseconds)
+{
+    system_call(SYSCALL_SLEEP, nanoseconds, 0, 0, 0);
 }
 
 static inline int64_t close(uint64_t handle)
 {
-    return call(SYSCALL_CLOSE, handle, 0, 0, 0);
+    return system_call(SYSCALL_CLOSE, handle, 0, 0, 0);
 }
 
 static inline int64_t create_memory(uint64_t size)
 {
-    return call(SYSCALL_MEMORY_CREATE, size, 0, 0, 0);
+    return system_call(SYSCALL_MEMORY_CREATE, size, 0, 0, 0);
 }
 
 static inline int64_t map(uint64_t process, uint64_t memory, uint64_t address, uint64_t rights)
 {
-    return call(SYSCALL_MEMORY_MAP, process, memory, address, rights);
+    return system_call(SYSCALL_MEMORY_MAP, process, memory, address, rights);
 }
 
 static inline int64_t unmap(uint64_t process, uint64_t address)
 {
-    return call(SYSCALL_MEMORY_UNMAP, process, address, 0, 0);
+    return system_call(SYSCALL_MEMORY_UNMAP, process, address, 0, 0);
 }
 
 static inline int64_t create_process(const char *name)
 {
-    return call(SYSCALL_PROCESS_CREATE, (uintptr_t)name, text_length(name), 0, 0);
+    return system_call(SYSCALL_PROCESS_CREATE, (uintptr_t)name, text_length(name), 0, 0);
 }
 
-static inline int64_t give(uint64_t process, uint64_t handle, uint64_t rights)
+static inline int64_t give(uint64_t process, uint64_t handle, uint64_t rights,
+                           uint64_t label)
 {
-    return call(SYSCALL_PROCESS_GIVE, process, handle, rights, 0);
+    return system_call(SYSCALL_PROCESS_GIVE, process, handle, rights, label);
 }
 
 static inline int64_t start_process(uint64_t process, uint64_t address, uint64_t stack,
                                     uint64_t argument)
 {
-    return call(SYSCALL_PROCESS_START, process, address, stack, argument);
+    return system_call(SYSCALL_PROCESS_START, process, address, stack, argument);
 }
 
 static inline int64_t wait(uint64_t process)
 {
-    return call(SYSCALL_PROCESS_WAIT, process, 0, 0, 0);
+    return system_call(SYSCALL_PROCESS_WAIT, process, 0, 0, 0);
 }
+
+static inline int64_t create_channel(void)
+{
+    return system_call(SYSCALL_CHANNEL_CREATE, 0, 0, 0, 0);
+}
+
+static inline int64_t call(uint64_t channel, struct message *message, uint64_t time_limit)
+{
+    return system_call(SYSCALL_CALL, channel, (uintptr_t)message, time_limit, 0);
+}
+
+static inline int64_t receive(uint64_t channel, struct message *message, uint64_t time_limit)
+{
+    return system_call(SYSCALL_RECEIVE, channel, (uintptr_t)message, time_limit, 0);
+}
+
+static inline int64_t reply(uint64_t channel, uint64_t caller, const struct message *message)
+{
+    return system_call(SYSCALL_REPLY, channel, caller, (uintptr_t)message, 0);
+}
+
+static inline int64_t reply_and_receive(uint64_t channel, uint64_t caller,
+                                        const struct message *message,
+                                        struct message *next_message)
+{
+    return system_call(SYSCALL_REPLY_AND_RECEIVE, channel, caller, (uintptr_t)message,
+                       (uintptr_t)next_message);
+}
+
+static inline int64_t notify(uint64_t channel, uint64_t bits)
+{
+    return system_call(SYSCALL_NOTIFY, channel, bits, 0, 0);
+}
+
+static inline uint64_t now(void)
+{
+    return (uint64_t)system_call(SYSCALL_TIME, 0, 0, 0, 0);
+}
+
+// What the first byte of a message can ask the service "echo" for. All other values
+// only come back.
+enum {
+    ECHO_LABEL = 1, // The label of the caller.
+    ECHO_MEMORY,    // Double all numbers in the memory that is passed on.
+    ECHO_NOTIFY,    // Send two notifications into the channel that is passed on.
+    ECHO_SILENT,    // Never reply.
+    ECHO_LATE,      // Reply after 100 milliseconds.
+    ECHO_CRASH,
+    ECHO_END,
+};
 
 #endif

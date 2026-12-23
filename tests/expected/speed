@@ -1,0 +1,7 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^speed: 1000000 messages, 0 errors
+^speed: [0-9]* ns for a call and its reply
+^starter: all programs have ended

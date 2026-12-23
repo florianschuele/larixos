@@ -39,7 +39,7 @@ qemu=$!
 
 # After any of these messages, the kernel stops.
 end='Larix cannot start|The system is halted|Another crash'
-tries=$((${BOOT_TIMEOUT:-60} * 5))
+tries=$((${BOOT_TIMEOUT:-180} * 5))
 while [ $tries -gt 0 ] && kill -0 "$qemu" 2>/dev/null &&
     ! grep -qE "$last|$end" "$dir/serial.log"; do
     if [ -n "$keys" ] && grep -q 'Larix kernel started' "$dir/serial.log"; then
@@ -73,3 +73,6 @@ if [ $failed -ne 0 ]; then
     exit 1
 fi
 echo "$name: passed"
+
+# Measurements are part of the result.
+grep "^speed: .* ns" "$dir/named.log" || true

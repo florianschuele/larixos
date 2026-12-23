@@ -62,11 +62,23 @@ void thread_yield(void);
 //     }
 void thread_wait(struct wait_queue *queue);
 
+// The same until a certain time from thread_deadline(). Returns false if it has
+// passed.
+bool thread_wait_until(struct wait_queue *queue, uint64_t time);
+
 // Wakes all threads in the queue.
 void thread_wake(struct wait_queue *queue);
 
+// The same, but they run before all others with the same priority. This way, an answer
+// does not have to wait until everyone else has had a turn.
+void thread_wake_first(struct wait_queue *queue);
+
+// Returns the time at which this many nanoseconds from now have passed for certain.
+// For TIME_FOREVER, it is TIME_FOREVER.
+uint64_t thread_deadline(uint64_t nanoseconds);
+
 // Waits for at least this time.
-void thread_sleep(uint64_t milliseconds);
+void thread_sleep(uint64_t nanoseconds);
 
 // Ends the current thread.
 _Noreturn void thread_exit(void);

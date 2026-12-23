@@ -73,7 +73,7 @@ int64_t process_map(struct process *process, struct memory *memory, uint64_t add
         return ERROR_BAD_ADDRESS;
     }
     for (size_t i = 0; i < memory->pages; i++) {
-        if (arch_space_find(process->space, address + i * PAGE_SIZE) != 0) {
+        if (arch_space_find(process->space, address + i * PAGE_SIZE, ACCESS_ANY) != 0) {
             return ERROR_BAD_ADDRESS;
         }
     }
@@ -131,10 +131,21 @@ bool process_add_memory(struct process *process, uint64_t address, uint64_t size
     return result == 0;
 }
 
+// Eight bytes at any address, not only at a multiple of eight, and of any type.
+struct __attribute__((packed, may_alias)) word {
+    uint64_t value;
+};
+
+// Copies eight bytes at a time as long as possible. Every message goes through here.
 static void copy(uint8_t *to, const uint8_t *from, size_t size)
 {
-    for (size_t i = 0; i < size; i++) {
-        to[i] = from[i];
+    for (; size >= sizeof(struct word); size -= sizeof(struct word)) {
+        *(struct word *)to = *(const struct word *)from;
+        to += sizeof(struct word);
+        from += sizeof(struct word);
+    }
+    for (; size > 0; size--) {
+        *to++ = *from++;
     }
 }
 
@@ -148,12 +159,12 @@ static size_t part_in_page(uint64_t address, size_t size)
 // The kernel never uses an address from a program directly. It looks up where the
 // memory is and goes through the permanent mapping. So a wrong address can only
 // lead to an error here.
-bool process_fill(struct process *process, uint64_t address, const void *data,
-                  size_t size)
+static bool copy_to(struct process *process, uint64_t address, const void *data,
+                    size_t size, enum access access)
 {
     const uint8_t *from = data;
     while (size > 0) {
-        uint64_t physical = arch_space_find(process->space, address);
+        uint64_t physical = arch_space_find(process->space, address, access);
         if (physical == 0) {
             return false;
         }
@@ -166,11 +177,36 @@ bool process_fill(struct process *process, uint64_t address, const void *data,
     return true;
 }
 
+bool process_fill(struct process *process, uint64_t address, const void *data,
+                  size_t size)
+{
+    return copy_to(process, address, data, size, ACCESS_ANY);
+}
+
+bool process_write(struct process *process, uint64_t address, const void *data,
+                   size_t size)
+{
+    return copy_to(process, address, data, size, ACCESS_WRITE);
+}
+
+bool process_can_write(struct process *process, uint64_t address, size_t size)
+{
+    while (size > 0) {
+        if (arch_space_find(process->space, address, ACCESS_WRITE) == 0) {
+            return false;
+        }
+        size_t part = part_in_page(address, size);
+        address += part;
+        size -= part;
+    }
+    return true;
+}
+
 bool process_read(struct process *process, uint64_t address, void *data, size_t size)
 {
     uint8_t *to = data;
     while (size > 0) {
-        uint64_t physical = arch_space_find(process->space, address);
+        uint64_t physical = arch_space_find(process->space, address, ACCESS_ANY);
         if (physical == 0) {
             return false;
         }
@@ -183,17 +219,17 @@ bool process_read(struct process *process, uint64_t address, void *data, size_t 
     return true;
 }
 
-int64_t process_give(struct process *process, struct object *object, uint32_t rights)
+int64_t process_give(struct process *process, const struct handle *handle)
 {
     if (process->state == ENDED) {
         return ERROR_WRONG_STATE;
     }
     // Otherwise, two processes could keep each other alive without ever running.
-    if (process->state == NEW && object->type == OBJECT_PROCESS &&
-        ((struct process *)object)->state == NEW) {
+    if (process->state == NEW && handle->object->type == OBJECT_PROCESS &&
+        ((struct process *)handle->object)->state == NEW) {
         return ERROR_WRONG_STATE;
     }
-    return handle_add(&process->handles, object, rights);
+    return handle_add(&process->handles, handle);
 }
 
 static void enter(void *argument)
@@ -209,7 +245,7 @@ int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
         return ERROR_WRONG_STATE;
     }
     // Jumping to an address that cannot exist would crash the kernel, not the program.
-    if (arch_space_find(process->space, address) == 0) {
+    if (arch_space_find(process->space, address, ACCESS_ANY) == 0) {
         return ERROR_BAD_ADDRESS;
     }
     process->start_address = address;

@@ -294,10 +294,13 @@ void arch_space_unmap(uint64_t space, uint64_t address)
     }
 }
 
-uint64_t arch_space_find(uint64_t space, uint64_t address)
+uint64_t arch_space_find(uint64_t space, uint64_t address, enum access access)
 {
     const uint64_t *entry = existing_entry(space, address);
-    return entry != NULL ? (*entry & ADDRESS_MASK) + address % PAGE_SIZE : 0;
+    if (entry == NULL || (access == ACCESS_WRITE && (*entry & WRITABLE) == 0)) {
+        return 0;
+    }
+    return (*entry & ADDRESS_MASK) + address % PAGE_SIZE;
 }
 
 // Frees a table and the ones that its first entries lead to. The calls are at most

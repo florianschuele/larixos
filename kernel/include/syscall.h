@@ -7,7 +7,7 @@
 // rdi, rsi, rdx and r10, and runs the instruction "syscall". The result is in rax.
 // A negative one is an error. rcx and r11 change, all other registers do not.
 //
-// Programs refer to processes and memory by numbers, called handles. Each process
+// Programs refer to processes, memory and channels by numbers, called handles. Each process
 // has its own table of handles. An entry says what the number stands for and what
 // the process may do with it. A program can use only what is in its table.
 
@@ -15,6 +15,11 @@
 #define LARIX_SYSCALL_H
 
 #include <stdint.h>
+
+// All times are in nanoseconds, however exact the timer of the machine is.
+#define MILLISECOND 1000000ULL
+#define SECOND 1000000000ULL
+#define TIME_FOREVER UINT64_MAX
 
 // Stands for the calling process itself. It is always there.
 enum { HANDLE_SELF = 0 };
@@ -26,6 +31,9 @@ enum {
     RIGHT_EXECUTE = 1 << 2, // Map memory to run code in it.
     RIGHT_CONTROL = 1 << 3, // Prepare and start a process, and wait for its end.
     RIGHT_GIVE = 1 << 4,    // Give the handle to other processes.
+    RIGHT_CALL = 1 << 5,    // Send messages into a channel and get replies.
+    RIGHT_NOTIFY = 1 << 6,  // Send notifications into a channel.
+    RIGHT_RECEIVE = 1 << 7, // Receive from a channel. This makes a program a service.
 };
 
 // How memory can be mapped. Writing and running code at once is not possible.
@@ -43,7 +51,7 @@ enum {
     // programs can send messages to a service for the screen.
     SYSCALL_PRINT,
 
-    // Waits for at least this time. Argument: milliseconds.
+    // Waits for at least this time. Argument: nanoseconds.
     SYSCALL_SLEEP,
 
     // Removes a handle from the table. The object itself disappears when nothing
@@ -66,9 +74,13 @@ enum {
     SYSCALL_PROCESS_CREATE,
 
     // Copies a handle into the table of another process. Arguments: process, handle,
-    // rights, which can only be fewer than the handle has. Returns the number in the
-    // other table. As long as a process has not started, it cannot get handles of
-    // processes that have not started either.
+    // rights, which can only be fewer than the handle has, and label. Returns the
+    // number in the other table. As long as a process has not started, it cannot get
+    // handles of processes that have not started either.
+    //
+    // A service gets the label of a handle with each call that uses it. So it can
+    // tell who calls or what the handle stands for. Only a service itself can choose
+    // labels for its channel. All others have to pass 0, which keeps the label.
     SYSCALL_PROCESS_GIVE,
 
     // Starts a process. Arguments: process, address of the first instruction, stack,
@@ -78,6 +90,58 @@ enum {
     // Waits until a process has ended. Argument: process. Returns its result, or
     // PROCESS_CRASHED.
     SYSCALL_PROCESS_WAIT,
+
+    // Creates a channel. Returns a handle with all rights.
+    SYSCALL_CHANNEL_CREATE,
+
+    // Sends a message and waits for the reply, which replaces the message. Arguments:
+    // channel, address of a struct message, time limit in nanoseconds.
+    SYSCALL_CALL,
+
+    // Waits for the next message or notification. Arguments: channel, address of a
+    // struct message, time limit in nanoseconds. Returns RECEIVED_CALL or
+    // RECEIVED_NOTIFICATION.
+    SYSCALL_RECEIVE,
+
+    // Answers a call. Arguments: channel, "caller" from the received message, address
+    // of a struct message.
+    SYSCALL_REPLY,
+
+    // Answers a call and waits for the next one, without a time limit. Faster than both
+    // on their own. Arguments: channel, "caller", address of the reply, address for the
+    // next message, which can be the same. If answering fails, it does not wait.
+    SYSCALL_REPLY_AND_RECEIVE,
+
+    // Sends a notification, which never waits. Arguments: channel, bits. If nobody has
+    // received the previous one yet, the bits of both are combined.
+    SYSCALL_NOTIFY,
+
+    // Returns the time since the start of the system in nanoseconds.
+    SYSCALL_TIME,
+};
+
+enum { RECEIVED_CALL = 0, RECEIVED_NOTIFICATION = 1 };
+
+enum { LARGEST_MESSAGE = 1024, MOST_PASSED_HANDLES = 4 };
+
+// Larger data goes through memory whose handle is passed on.
+struct message {
+    // Set by the kernel for the receiver.
+    uint64_t label;  // Of the handle that the caller has used.
+    uint64_t caller; // For SYSCALL_REPLY.
+    uint64_t bits;   // Of a notification.
+
+    // Set by the sender.
+    uint64_t size; // Bytes of data in use. Only these are copied.
+    uint64_t handle_count;
+    // Handles to pass on, as with SYSCALL_PROCESS_GIVE. The receiver finds the numbers
+    // in its own table here and has to close them at some time.
+    struct {
+        uint64_t number;
+        uint64_t rights;
+        uint64_t label;
+    } handles[MOST_PASSED_HANDLES];
+    uint8_t data[LARGEST_MESSAGE];
 };
 
 enum { PROCESS_CRASHED = 256 };
@@ -98,6 +162,9 @@ enum {
     ERROR_NO_MEMORY = -6,
     ERROR_TABLE_FULL = -7,
     ERROR_WRONG_STATE = -8, // The process has already started, or not yet.
+    ERROR_TIME_OVER = -9,
+    ERROR_SERVICE_GONE = -10, // Nobody can receive or answer any more.
+    ERROR_CALLER_GONE = -11,  // Nobody waits for this reply.
 };
 
 // The kernel starts only the first program. It finds this list at the address in

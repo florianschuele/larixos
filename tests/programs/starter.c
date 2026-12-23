@@ -70,19 +70,52 @@ static const char *load(struct process *process, uint64_t size)
     return NULL;
 }
 
+// Which programs can use which channel, and how. The handles get the numbers 1, 2 and
+// so on, in this order.
+static const struct {
+    const char *name;
+    int channel;
+    uint64_t rights;
+    uint64_t label;
+} plan[] = {
+    {"echo", 0, RIGHT_RECEIVE, 0},   {"victim", 1, RIGHT_RECEIVE, 0},
+    {"ping", 0, RIGHT_CALL, 77},     {"ping", 1, RIGHT_CALL, 1},
+    {"crowd1", 0, RIGHT_CALL, 1},    {"crowd2", 0, RIGHT_CALL, 2},
+    {"crowd3", 0, RIGHT_CALL, 3},    {"speed", 0, RIGHT_CALL, 0},
+};
+static uint64_t channels[2];
+
+static bool same(const char *a, const char *b)
+{
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static bool give_channels(uint64_t process, const char *name)
+{
+    for (size_t i = 0; i < sizeof(plan) / sizeof(plan[0]); i++) {
+        if (same(plan[i].name, name) &&
+            give(process, channels[plan[i].channel], plan[i].rights, plan[i].label) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void report(const char *name, const char *text)
 {
-    print("starter: ");
-    print(name);
-    print(text);
-    print("\n");
+    PRINT("starter: ", name, text, "\n");
 }
 
 // Returns a handle for the running program, or an error.
 static int64_t start_file(const char *name, uint64_t memory, uint64_t size)
 {
     int64_t handle = create_process(name);
-    if (handle < 0 || map(HANDLE_SELF, memory, FILE_ADDRESS, MEMORY_READ) != 0) {
+    if (handle < 0 || !give_channels((uint64_t)handle, name) ||
+        map(HANDLE_SELF, memory, FILE_ADDRESS, MEMORY_READ) != 0) {
         report(name, " cannot be created");
         return -1;
     }
@@ -91,10 +124,7 @@ static int64_t start_file(const char *name, uint64_t memory, uint64_t size)
     unmap(HANDLE_SELF, FILE_ADDRESS);
     if (error != NULL) {
         unmap(HANDLE_SELF, WINDOW); // In case it was in use at that moment.
-        report(name, " cannot start, because");
-        print("  ");
-        print(error);
-        print("\n");
+        PRINT("starter: ", name, " cannot start, because ", error, "\n");
         close((uint64_t)handle);
         return -1;
     }
@@ -106,13 +136,26 @@ int main(const void *argument)
     const struct file_list *list = argument;
     static int64_t running[MOST_PROGRAMS];
 
+    for (size_t i = 0; i < 2; i++) {
+        channels[i] = (uint64_t)create_channel();
+    }
     for (uint64_t i = 0; i < list->count; i++) {
         running[i] = start_file(list->files[i].name, list->files[i].memory,
                                 list->files[i].size);
     }
+    // Only the services themselves can receive now, so a crash is noticed.
+    uint64_t echo = (uint64_t)give(HANDLE_SELF, channels[0], RIGHT_CALL, 0);
+    close(channels[0]);
+    close(channels[1]);
+
     for (uint64_t i = 0; i < list->count; i++) {
         if (running[i] < 0) {
             continue;
+        }
+        // The service comes last in the list. It ends only when it is asked to.
+        if (same(list->files[i].name, "echo")) {
+            static struct message end = {.size = 1, .data = {ECHO_END}};
+            call(echo, &end, TIME_FOREVER);
         }
         int64_t result = wait((uint64_t)running[i]);
         report(list->files[i].name, result == 0                 ? " ended"
@@ -120,6 +163,6 @@ int main(const void *argument)
                                                                 : " ended with an error");
         close((uint64_t)running[i]);
     }
-    print("starter: all programs have ended\n");
+    PRINT("starter: all programs have ended\n");
     return 0;
 }

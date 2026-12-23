@@ -13,6 +13,7 @@
 #include "lock.h"
 #include "pages.h"
 #include "panic.h"
+#include "syscall.h"
 #include "thread.h"
 
 static void create(const char *name, unsigned priority, thread_function *function,
@@ -46,7 +47,7 @@ static void print_order(const char *what)
 static void sleep_and_record(void *argument)
 {
     uintptr_t tens = (uintptr_t)argument;
-    thread_sleep(tens * 10);
+    thread_sleep(tens * 10 * MILLISECOND);
     record((char)('0' + tens));
 }
 
@@ -55,12 +56,13 @@ static void test_sleep(void)
     // Each round starts at another moment between two interrupts of the timer.
     int too_short = 0;
     for (uint64_t ms = 0; ms < 30; ms++) {
-        uint64_t start = arch_uptime_ms() + ms % 10;
-        while (arch_uptime_ms() < start) {
+        uint64_t duration = ms * MILLISECOND + 1;
+        uint64_t start = arch_uptime_ns() + ms % 10 * MILLISECOND;
+        while (arch_uptime_ns() < start) {
         }
-        uint64_t before = arch_uptime_ms();
-        thread_sleep(ms);
-        too_short += arch_uptime_ms() - before < ms;
+        uint64_t before = arch_uptime_ns();
+        thread_sleep(duration);
+        too_short += arch_uptime_ns() - before < duration;
     }
     kprintf("%d times too short\n", too_short);
 
@@ -68,7 +70,7 @@ static void test_sleep(void)
     create("sleeper", PRIORITY_NORMAL, sleep_and_record, 3);
     create("sleeper", PRIORITY_NORMAL, sleep_and_record, 6);
     create("sleeper", PRIORITY_NORMAL, sleep_and_record, 0);
-    thread_sleep(150);
+    thread_sleep(150 * MILLISECOND);
     print_order("Order of waking");
 }
 

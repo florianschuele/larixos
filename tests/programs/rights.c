@@ -10,9 +10,7 @@ static int wrong;
 static void expect(int64_t result, int64_t expected, const char *what)
 {
     if (result != expected) {
-        print("rights: WRONG RESULT for ");
-        print(what);
-        print("\n");
+        PRINT("rights: WRONG RESULT for ", what, "\n");
         wrong++;
     }
 }
@@ -31,7 +29,7 @@ static void test_numbers(void)
     expect(create_memory(0), ERROR_BAD_ARGUMENT, "empty memory");
     expect(create_memory(LARGEST_MEMORY + 1), ERROR_BAD_ARGUMENT, "too much memory");
     expect(create_memory(UINT64_MAX), ERROR_BAD_ARGUMENT, "enormous memory");
-    expect(call(12345, 0, 0, 0, 0), ERROR_UNKNOWN_CALL, "unknown call");
+    expect(system_call(12345, 0, 0, 0, 0), ERROR_UNKNOWN_CALL, "unknown call");
 }
 
 static void test_memory(uint64_t memory)
@@ -62,32 +60,32 @@ static void test_memory(uint64_t memory)
 
 static void test_fewer_rights(uint64_t memory)
 {
-    int64_t weak = give(HANDLE_SELF, memory, RIGHT_READ);
+    int64_t weak = give(HANDLE_SELF, memory, RIGHT_READ, 0);
     expect(weak > 0, 1, "handle with fewer rights");
     expect(map(HANDLE_SELF, (uint64_t)weak, B, MEMORY_WRITE), ERROR_NO_RIGHT, "writing");
     expect(map(HANDLE_SELF, (uint64_t)weak, B, MEMORY_EXECUTE), ERROR_NO_RIGHT, "running");
     expect(map(HANDLE_SELF, (uint64_t)weak, B, MEMORY_READ), 0, "reading");
-    expect(give(HANDLE_SELF, (uint64_t)weak, RIGHT_READ), ERROR_NO_RIGHT, "giving");
-    expect(give(HANDLE_SELF, memory, RIGHT_READ | RIGHT_CONTROL), ERROR_NO_RIGHT,
+    expect(give(HANDLE_SELF, (uint64_t)weak, RIGHT_READ, 0), ERROR_NO_RIGHT, "giving");
+    expect(give(HANDLE_SELF, memory, RIGHT_READ | RIGHT_CONTROL, 0), ERROR_NO_RIGHT,
            "giving more than there is");
-    expect(give(HANDLE_SELF, memory, 1ULL << 40), ERROR_NO_RIGHT, "giving unknown rights");
+    expect(give(HANDLE_SELF, memory, 1ULL << 40, 0), ERROR_NO_RIGHT, "giving unknown rights");
     expect(unmap(HANDLE_SELF, B), 0, "unmapping");
     expect(close((uint64_t)weak), 0, "closing");
 }
 
 static void test_process(uint64_t memory)
 {
-    expect(call(SYSCALL_PROCESS_CREATE, 0xffffffff80000000, 5, 0, 0), ERROR_BAD_ADDRESS,
+    expect(system_call(SYSCALL_PROCESS_CREATE, 0xffffffff80000000, 5, 0, 0), ERROR_BAD_ADDRESS,
            "name in the kernel");
-    expect(call(SYSCALL_PROCESS_CREATE, A, 1000, 0, 0), ERROR_BAD_ARGUMENT, "long name");
+    expect(system_call(SYSCALL_PROCESS_CREATE, A, 1000, 0, 0), ERROR_BAD_ARGUMENT, "long name");
     int64_t result = create_process("child");
     expect(result > 0, 1, "creating a process");
     uint64_t child = (uint64_t)result;
 
     expect(map(HANDLE_SELF, child, B, MEMORY_READ), ERROR_BAD_HANDLE, "process as memory");
     expect(map(memory, memory, B, MEMORY_READ), ERROR_BAD_HANDLE, "memory as process");
-    expect(give(child, child, RIGHT_GIVE), ERROR_WRONG_STATE, "process that keeps itself");
-    expect(give(child, memory, RIGHT_READ), 1, "giving memory");
+    expect(give(child, child, RIGHT_GIVE, 0), ERROR_WRONG_STATE, "process that keeps itself");
+    expect(give(child, memory, RIGHT_READ, 0), 1, "giving memory");
     expect(wait(child), ERROR_WRONG_STATE, "waiting before the start");
     expect(wait(HANDLE_SELF), ERROR_WRONG_STATE, "waiting for itself");
     expect(start_process(child, A, 0, 0), ERROR_BAD_ADDRESS, "start without memory");
@@ -103,7 +101,7 @@ static void test_process(uint64_t memory)
     expect(wait(child), PROCESS_CRASHED, "result of a crash");
     expect(wait(child), PROCESS_CRASHED, "waiting again");
     expect(map(child, memory, A, MEMORY_READ), ERROR_WRONG_STATE, "mapping after the end");
-    expect(give(child, memory, RIGHT_READ), ERROR_WRONG_STATE, "giving after the end");
+    expect(give(child, memory, RIGHT_READ, 0), ERROR_WRONG_STATE, "giving after the end");
     expect(close(child), 0, "closing");
 }
 
@@ -160,7 +158,7 @@ int main(const void *argument)
     test_old_content();
     test_limits();
     if (wrong == 0) {
-        print("rights: everything forbidden was refused\n");
+        PRINT("rights: everything forbidden was refused\n");
     }
 
     // The processor must not remember the old mapping.
@@ -168,6 +166,6 @@ int main(const void *argument)
     a[0] = 1;
     unmap(HANDLE_SELF, A);
     a[0] = 2;
-    print("rights: NOT STOPPED\n");
+    PRINT("rights: NOT STOPPED\n");
     return 1;
 }
