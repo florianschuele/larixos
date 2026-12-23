@@ -73,4 +73,4 @@ The first build downloads the Limine boot loader and checks it against a fixed c
 
 ## Licence
 
-LarixOS is licensed under the [Apache License 2.0](LICENSE). The kernel and base system contain no GPL or LGPL code.
+LarixOS is licensed under the [Apache License 2.0](LICENSE).
