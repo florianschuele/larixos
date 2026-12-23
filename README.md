@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo.svg" alt="LarixOS logo" width="120">
+</picture>
+
 # LarixOS
 
 [![check](https://github.com/florianschuele/larixos/actions/workflows/check.yml/badge.svg)](https://github.com/florianschuele/larixos/actions/workflows/check.yml)
