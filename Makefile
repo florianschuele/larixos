@@ -101,7 +101,7 @@ lint:
 TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
                -fsanitize=address,undefined -fno-sanitize-recover=all
 
-UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test)
+UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test)
 
 unit-test: $(UNIT_TESTS)
 	@for test in $^; do $$test || exit 1; done
@@ -109,6 +109,8 @@ unit-test: $(UNIT_TESTS)
 $(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c
 $(BUILD)/tests/screen_test: tests/screen_test.c kernel/screen.c $(BUILD)/kernel/font.c
 $(BUILD)/tests/welcome_test: tests/welcome_test.c kernel/welcome.c kernel/screen.c $(BUILD)/kernel/font.c $(BUILD)/kernel/logo.c
+$(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c
+$(BUILD)/tests/acpi_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
 
 $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)

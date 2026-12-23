@@ -48,6 +48,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
         kprintf("No usable screen\n");
     }
     print_memory_map(info);
+    arch_interrupts_init(info);
 
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");

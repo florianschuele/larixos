@@ -32,6 +32,16 @@ static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
 };
 
+__attribute__((used, aligned(8)))
+static volatile struct limine_hhdm_request physical_map_request = {
+    .id = LIMINE_HHDM_REQUEST_ID,
+};
+
+__attribute__((used, aligned(8)))
+static volatile struct limine_rsdp_request acpi_request = {
+    .id = LIMINE_RSDP_REQUEST_ID,
+};
+
 enum { MAX_REGIONS = 256 };
 
 static struct memory_region regions[MAX_REGIONS];
@@ -112,6 +122,17 @@ static void translate_screen(void)
     };
 }
 
+static void translate_addresses(void)
+{
+    if (physical_map_request.response == NULL) {
+        fail("the boot loader does not map the physical memory");
+    }
+    boot_info.physical_map = physical_map_request.response->offset;
+    if (acpi_request.response != NULL) {
+        boot_info.acpi = acpi_request.response->address;
+    }
+}
+
 // Entry point of the kernel, named in the linker script. Limine jumps here with
 // a valid stack and interrupts disabled. There is no caller to return to.
 _Noreturn void boot_start(void)
@@ -121,5 +142,6 @@ _Noreturn void boot_start(void)
     }
     translate_screen();
     translate_memory_map();
+    translate_addresses();
     kernel_main(&boot_info);
 }

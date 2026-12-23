@@ -41,6 +41,10 @@ struct boot_info {
     const struct memory_region *memory; // Sorted by start address.
     size_t memory_count;
     struct screen screen;
+    // The boot loader maps all memory a second time, starting at this address.
+    // Physical address N is at physical_map + N.
+    uint64_t physical_map;
+    const void *acpi; // Start of the ACPI tables, or NULL.
 };
 
 // The start of the common kernel code. kernel/boot/ calls it when the

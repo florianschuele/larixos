@@ -99,3 +99,4 @@ docs/decisions/      one file per decision
 | D14 | Reference machine | open |
 | D15 | Updates and packages | open |
 | D16 | Desktop | open |
+| [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |

@@ -1,0 +1,77 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+//
+// The interrupt controllers of a PC. Each CPU core has a local APIC, which
+// delivers interrupts to it and contains a timer. The I/O APIC collects the
+// interrupts of the devices and passes them on to a local APIC.
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "acpi.h"
+#include "arch.h"
+#include "boot.h"
+#include "kprintf.h"
+#include "madt.h"
+#include "paging.h"
+#include "panic.h"
+
+enum {
+    // Registers of the local APIC, as offsets in bytes.
+    LOCAL_VERSION = 0x30,
+
+    // The I/O APIC has two registers in memory. The first selects one of many
+    // internal registers, the second gives access to it.
+    IO_SELECT = 0x00,
+    IO_DATA = 0x10,
+    IO_VERSION = 1,
+};
+
+enum {
+    APIC_BASE_MSR = 0x1b,
+    X2APIC_MODE = 1 << 10,
+    KEYBOARD_IRQ = 1,
+};
+
+static struct interrupt_controllers controllers;
+static volatile uint32_t *local_apic;
+static volatile uint32_t *io_apic;
+
+static uint32_t local_read(size_t offset)
+{
+    return local_apic[offset / sizeof(uint32_t)];
+}
+
+static uint32_t io_read(uint32_t number)
+{
+    io_apic[IO_SELECT / sizeof(uint32_t)] = number;
+    return io_apic[IO_DATA / sizeof(uint32_t)];
+}
+
+static uint64_t read_msr(uint32_t number)
+{
+    uint32_t low;
+    uint32_t high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(number));
+    return (uint64_t)high << 32 | low;
+}
+
+void arch_interrupts_init(const struct boot_info *info)
+{
+    const struct acpi_table *madt = acpi_find(info, "APIC");
+    if (madt == NULL || !madt_read(madt, &controllers)) {
+        panic("the firmware describes no interrupt controller");
+    }
+    // In this mode, the registers are not in memory.
+    if ((read_msr(APIC_BASE_MSR) & X2APIC_MODE) != 0) {
+        panic("the local APIC is in x2APIC mode, which is not supported yet");
+    }
+
+    local_apic = map_device(info, controllers.local_apic);
+    io_apic = map_device(info, controllers.io_apic);
+
+    kprintf("Local APIC: %lx, version %x\n", controllers.local_apic,
+            local_read(LOCAL_VERSION) & 0xff);
+    kprintf("I/O APIC: %lx, %u inputs, keyboard at input %u\n", controllers.io_apic,
+            (io_read(IO_VERSION) >> 16 & 0xff) + 1, controllers.isa[KEYBOARD_IRQ].input);
+}
