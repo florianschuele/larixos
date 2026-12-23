@@ -13,6 +13,12 @@ LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Lar
 
 ![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
+## The name
+
+*Larix* is the Latin and botanical name of the larch, and the origin of its German name, *Lärche*. The larch is a tough tree that drops its needles every autumn and grows new ones in spring. LarixOS is designed to treat its drivers the same way: they can fail and be replaced while the system stands.
+
+The logo shows a tuft of larch needles around a small centre, like the drivers around the kernel. The short golden needle is growing back.
+
 ## Design goals
 
 1. **Drivers that restart.** Each driver is its own process. When one crashes, a supervisor starts it again and the rest of the system keeps running.
