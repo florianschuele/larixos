@@ -1,0 +1,100 @@
+# Architecture
+
+This document describes the intended structure of LarixOS. Nothing described here is implemented yet. Each section links to the decision record that explains the reasons.
+
+## Overview
+
+```text
+Programs   shell, tools, applications                  any language
+Library    turns Unix calls into messages
+Services   files, network, driver supervisor           Rust
+Drivers    keyboard, disk, network card, USB           Rust
+---------- system calls and messages --------------------------------
+Kernel     memory, threads, messages, access rights,   C and a little
+           interrupts, timer                           assembly
+---------------------------------------------------------------------
+Hardware
+```
+
+LarixOS is the whole system. Larix is the kernel.
+
+## Kernel
+
+Larix is a microkernel ([D2](decisions/D02-kernel-structure.md)). Something belongs in the kernel only if it cannot work safely outside. That leaves:
+
+- memory and address spaces
+- threads and scheduling
+- messages and access rights
+- the interrupt controller, and forwarding interrupts to drivers
+- the timer, the IOMMU and early debug output
+
+File systems, network protocols and device drivers are not part of the kernel. The kernel is kept as small as possible. There is no fixed limit, but the automatic checks will report its size so that growth stays visible.
+
+## Languages
+
+The kernel is written in C with a small amount of assembly. Drivers and services are written in Rust ([D3](decisions/D03-language.md)). The two languages meet only at the process boundary: they exchange messages and are never linked into the same program.
+
+Ported C code, such as a C library, may run outside the kernel. It is listed as an exception in [third_party](../third_party/README.md).
+
+## Messaging
+
+Programs, services and drivers communicate through messages. Almost every operation passes through them, so message round-trip time is a central performance figure and will be measured on every commit.
+
+Messages use fixed-size types, so their layout is the same on every CPU. Whether messages are synchronous or asynchronous, how large data is transferred, and how messages are described are open questions (D10).
+
+## Drivers
+
+Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else.
+
+- **Restart:** a supervisor starts a crashed driver again. Requests that were in progress are repeated or reported as failed, depending on the kind of request.
+- **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it.
+- **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
+
+**IOMMU:** a separate process alone does not fully contain a driver. A faulty driver could still tell its device to overwrite kernel memory through DMA. Isolation is complete only once the IOMMU limits which memory each device can reach. This is planned for phase 9.
+
+## CPU support
+
+x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.
+
+## Boot
+
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). The kernel depends on neither. It reads a small start-up structure that contains the memory map, the screen and the location of the first programs.
+
+## Repository layout
+
+Folders are created when they are first needed.
+
+```text
+kernel/              common kernel code, C
+kernel/arch/x86_64/  CPU-specific code, C and assembly
+drivers/             one folder per driver, Rust
+services/            files, network, driver supervisor, Rust
+lib/                 message and hardware access libraries
+programs/            shell and tools
+third_party/         ported code with its licences
+tests/               automatic tests
+tools/               build and helper scripts
+docs/                architecture
+docs/decisions/      one file per decision
+```
+
+## Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| [D1](decisions/D01-design-goals.md) | Design goals | accepted |
+| [D2](decisions/D02-kernel-structure.md) | Kernel structure | accepted |
+| [D3](decisions/D03-language.md) | Languages | accepted |
+| [D4](decisions/D04-cpu-and-portability.md) | CPU and portability | accepted |
+| [D5](decisions/D05-boot-method.md) | Boot method | accepted |
+| D6 | Memory management | open |
+| D7 | Scheduling and multi-core | open |
+| D8 | Unix compatibility | open |
+| D9 | Security model | open |
+| D10 | System calls and messaging | open |
+| D11 | Driver model: restart and version rules | open |
+| D12 | File system | open |
+| D13 | C library and base programs | open |
+| D14 | Reference machine | open |
+| D15 | Updates and packages | open |
+| D16 | Desktop | open |
