@@ -109,8 +109,8 @@ static void map_kernel(uint64_t physical)
     uint64_t code = (uintptr_t)kernel_code;
     uint64_t constants = (uintptr_t)kernel_constants;
     uint64_t data = (uintptr_t)kernel_data;
-    uint64_t guard = (uintptr_t)kernel_stack.guard;
-    uint64_t stack = (uintptr_t)kernel_stack.stack;
+    uint64_t guard = (uintptr_t)first_stack.guard;
+    uint64_t stack = (uintptr_t)first_stack.stack;
     uint64_t end = (uintptr_t)kernel_end;
 
     map(code, physical, constants - code, 0);
@@ -164,4 +164,9 @@ volatile uint32_t *map_device(uint64_t physical)
     // Registers change by themselves, so the CPU must not keep copies of them.
     map(address, physical, PAGE_SIZE, WRITABLE | WRITE_THROUGH | NOT_CACHED | NO_EXECUTE);
     return (volatile uint32_t *)address;
+}
+
+void map_memory(uint64_t address, uint64_t physical, uint64_t size)
+{
+    map(address, physical, size, WRITABLE | NO_EXECUTE);
 }

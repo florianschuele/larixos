@@ -1,0 +1,10 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+KERNEL CRASH: double fault
+Cause: the kernel stack is full
+Thread: deep
+at   [0-9a-f]*  overflow at crash.c
+from [0-9a-f]*  overflow at crash.c
+The system is halted

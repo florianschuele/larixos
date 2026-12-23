@@ -71,10 +71,11 @@ The kernel tracks free memory with a bitmap and maps all memory permanently ([D6
 | `ffff800000000000` | all memory, permanently mapped | read, write. Firmware data and the kernel itself only read |
 | `ffffffff80000000` | kernel code | read, execute |
 | | constants | read |
-| | variables, kernel stack | read, write |
+| | variables, first stack | read, write |
+| `ffffffffa0000000` | stacks of threads | read, write |
 | `ffffffffc0000000` | device registers | read, write, not cached |
 
-The boot loader chooses the first address, so it can differ. No memory is both writable and executable through these mappings. The page below the kernel stack is not mapped, so a stack overflow leads to a crash report.
+The boot loader chooses the first address, so it can differ. No memory is both writable and executable through these mappings. The page below each stack is not mapped, so a stack overflow leads to a crash report.
 
 ## Repository layout
 
@@ -105,7 +106,7 @@ docs/decisions/      one file per decision
 | [D4](decisions/D04-cpu-and-portability.md) | CPU and portability | accepted |
 | [D5](decisions/D05-boot-method.md) | Boot method | accepted |
 | [D6](decisions/D06-memory-management.md) | Memory management | accepted for the kernel, open for programs |
-| D7 | Scheduling and multi-core | open |
+| [D7](decisions/D07-scheduling-and-multi-core.md) | Scheduling and multi-core | accepted |
 | D8 | Unix compatibility | open |
 | D9 | Security model | open |
 | D10 | System calls and messaging | open |

@@ -4,6 +4,7 @@
 // A kernel that crashes on purpose. The build links it in place of
 // kernel/main.c, once for each kind of crash.
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "arch.h"
@@ -11,6 +12,7 @@
 #include "kprintf.h"
 #include "pages.h"
 #include "screen.h"
+#include "thread.h"
 
 #if defined(CRASH_divide)
 __attribute__((noinline)) static void crash(void)
@@ -45,6 +47,21 @@ __attribute__((noinline)) static void crash(void)
         crash();
     }
     depth--; // Keeps the compiler from turning the call into a loop.
+}
+#elif defined(CRASH_thread_overflow)
+__attribute__((noinline)) static void overflow(void *argument)
+{
+    static volatile int depth;
+    depth++;
+    if (depth > 0) {
+        overflow(argument);
+    }
+    depth--;
+}
+
+static void crash(void)
+{
+    thread_create("deep", PRIORITY_HIGH, overflow, NULL);
 }
 #elif defined(CRASH_write_code)
 __attribute__((noinline)) static void crash(void)

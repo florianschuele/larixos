@@ -11,4 +11,7 @@
 // arch_paging_init().
 volatile uint32_t *map_device(uint64_t physical);
 
+// Makes connected pages of memory accessible at another address as well.
+void map_memory(uint64_t address, uint64_t physical, uint64_t size);
+
 #endif

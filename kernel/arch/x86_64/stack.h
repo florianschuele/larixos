@@ -4,6 +4,7 @@
 #ifndef LARIX_X86_64_STACK_H
 #define LARIX_X86_64_STACK_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "pages.h"
@@ -17,6 +18,10 @@ struct kernel_stack {
     uint8_t stack[KERNEL_STACK_SIZE];
 };
 
-extern struct kernel_stack kernel_stack;
+// The stack of the first thread.
+extern struct kernel_stack first_stack;
+
+// Whether an address is in the unmapped page below a stack.
+bool stack_guard_contains(uint64_t address);
 
 #endif

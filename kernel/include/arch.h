@@ -14,6 +14,19 @@
 // Switches to the stack of the kernel and calls kernel_main().
 _Noreturn void arch_start(const struct boot_info *info);
 
+// Creates a stack for a thread and returns its upper end, or NULL if there is not
+// enough memory.
+void *arch_stack_create(void);
+void arch_stack_free(void *stack);
+
+// Prepares a new stack so that switching to it calls a function, which must never
+// return. Returns the position to switch to.
+void *arch_stack_prepare(void *stack, void (*start)(void));
+
+// Stores the position in the current stack and continues at another one. Returns
+// when something switches back.
+void arch_stack_switch(void **old, void *new);
+
 // Stops this CPU for good.
 _Noreturn void arch_halt(void);
 
