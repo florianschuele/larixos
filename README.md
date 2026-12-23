@@ -11,6 +11,8 @@ LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Lar
 
 > **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and halts. A crash leads to a report with the registers and a stack trace.
 
+![The boot screen of LarixOS in QEMU: the logo, the name and the memory map](docs/boot-screen.png)
+
 ## Design goals
 
 1. **Drivers that restart.** Each driver is its own process. When one crashes, a supervisor starts it again and the rest of the system keeps running.

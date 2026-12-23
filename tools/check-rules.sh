@@ -48,7 +48,7 @@ rule "third-party code must be listed in third_party/README.md" \
         while read -r dir; do grep -qF "$dir" third_party/README.md || echo "$dir"; done)"
 
 rule "source files start with a copyright and an SPDX line" \
-    "$(files ':!*.md' ':!LICENSE' ':!NOTICE' ':!.gitignore' ':!third_party/' |
+    "$(files ':!*.md' ':!*.png' ':!LICENSE' ':!NOTICE' ':!.gitignore' ':!third_party/' |
         while read -r file; do
             head -n 4 "$file" | grep -q 'Copyright [0-9]' &&
                 head -n 4 "$file" | grep -q 'SPDX-License-Identifier: Apache-2.0' ||
