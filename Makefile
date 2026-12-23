@@ -10,8 +10,9 @@ LD := ld.lld
 KERNEL        := $(BUILD)/larix.elf
 KERNEL_SCRIPT := kernel/arch/$(ARCH)/kernel.ld
 KERNEL_SRC    := $(wildcard kernel/*.c kernel/boot/*.c kernel/arch/$(ARCH)/*.c)
-KERNEL_OBJ    := $(KERNEL_SRC:%.c=$(BUILD)/%.o) $(BUILD)/kernel/font.o
+KERNEL_OBJ    := $(KERNEL_SRC:%.c=$(BUILD)/%.o) $(BUILD)/kernel/font.o $(BUILD)/kernel/logo.o
 FONT          := third_party/spleen/spleen-8x16.bdf
+LOGO          := docs/logo-dark.svg
 
 WARNINGS := -Wall -Wextra -Wpedantic -Werror \
             -Wconversion -Wshadow -Wundef -Wvla \
@@ -94,13 +95,14 @@ lint:
 TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
                -fsanitize=address,undefined -fno-sanitize-recover=all
 
-UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test)
+UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test)
 
 unit-test: $(UNIT_TESTS)
 	@for test in $^; do $$test || exit 1; done
 
 $(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c
 $(BUILD)/tests/screen_test: tests/screen_test.c kernel/screen.c $(BUILD)/kernel/font.c
+$(BUILD)/tests/welcome_test: tests/welcome_test.c kernel/welcome.c kernel/screen.c $(BUILD)/kernel/font.c $(BUILD)/kernel/logo.c
 
 $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
@@ -137,12 +139,16 @@ $(UEFI_VARS): $(OVMF_VARS)
 	@mkdir -p $(@D)
 	cp $< $@
 
-# The font is converted to C code and then compiled like the rest.
+# The font and the logo are converted to C code and then compiled like the rest.
 $(BUILD)/kernel/font.c: $(FONT) tools/bdf-to-c.awk
 	@mkdir -p $(@D)
 	awk -f tools/bdf-to-c.awk $(FONT) > $@
 
-$(BUILD)/kernel/font.o: %.o: %.c Makefile
+$(BUILD)/kernel/logo.c: $(LOGO) tools/logo-to-c.awk
+	@mkdir -p $(@D)
+	awk -f tools/logo-to-c.awk $(LOGO) > $@
+
+$(BUILD)/kernel/font.o $(BUILD)/kernel/logo.o: %.o: %.c Makefile
 	$(CC) $(KERNEL_CFLAGS) -MMD -MP -c -o $@ $<
 
 clean:

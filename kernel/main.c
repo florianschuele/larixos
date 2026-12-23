@@ -8,6 +8,7 @@
 #include "boot.h"
 #include "kprintf.h"
 #include "screen.h"
+#include "welcome.h"
 
 static const char *const memory_type_names[] = {
     [MEMORY_FREE] = "free",
@@ -39,6 +40,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
 {
     arch_serial_init();
     screen_init(&info->screen);
+    welcome_show(&info->screen);
     if (info->screen.pixels != NULL) {
         kprintf("Screen: %zu x %zu pixels\n", info->screen.width, info->screen.height);
     } else {
