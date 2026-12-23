@@ -1,7 +1,7 @@
 /* Copyright 2026 Florian Schuele
    SPDX-License-Identifier: Apache-2.0 */
 
-ENTRY(kernel_main)
+ENTRY(boot_start)
 
 /* Each segment starts on its own page, so that it can have its own access
    rights: no memory is both writable and executable. */

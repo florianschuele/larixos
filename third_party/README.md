@@ -5,6 +5,7 @@ This file lists all code from other projects that is part of LarixOS or its disk
 | Component | Version | Licence | Location | Changes |
 |---|---|---|---|---|
 | [Limine](https://github.com/Limine-Bootloader/Limine) boot loader | 12.12.0 | BSD-2-Clause, parts under 0BSD and MIT | Downloaded by the build, not in this repository | none |
+| [Limine boot protocol](https://github.com/Limine-Bootloader/limine-protocol) header | commit `877c2d4c`, as used by Limine 12.12.0 | 0BSD | `third_party/limine/` | none |
 
 ## Rules
 

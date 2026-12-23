@@ -7,5 +7,5 @@ target remote 127.0.0.1:1234
 
 # A normal breakpoint writes into the code, but the kernel is not in memory
 # yet. A hardware breakpoint only gives the CPU an address to watch.
-hbreak kernel_main
+hbreak boot_start
 continue

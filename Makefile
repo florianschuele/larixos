@@ -32,6 +32,10 @@ KERNEL_CFLAGS += -mgeneral-regs-only
 # These need support code that the kernel does not have.
 KERNEL_CFLAGS += -fno-stack-protector -fno-asynchronous-unwind-tables
 
+# Only the hand-over from the boot loader may use the header of Limine.
+LIMINE_INCLUDE := -isystem third_party/limine
+$(BUILD)/kernel/boot/limine.o: KERNEL_CFLAGS += $(LIMINE_INCLUDE)
+
 KERNEL_LDFLAGS := -static -nostdlib --fatal-warnings \
                   -z max-page-size=4096 -z noexecstack -T $(KERNEL_SCRIPT)
 
@@ -81,7 +85,7 @@ rules:
 	@tools/check-rules.sh
 
 lint:
-	@clang-tidy --quiet $(KERNEL_SRC) -- $(KERNEL_CFLAGS)
+	@clang-tidy --quiet $(KERNEL_SRC) -- $(KERNEL_CFLAGS) $(LIMINE_INCLUDE)
 	@echo "static analysis: passed"
 
 # Kernel code that needs no hardware is tested as a normal program, with checks
@@ -97,7 +101,7 @@ $(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c $(wildcard ke
 	$(CC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 boot-test: $(IMAGE) $(UEFI_VARS)
-	@tests/boot.sh $(KERNEL) $(QEMU) $(QEMU_FLAGS)
+	@tests/boot.sh $(QEMU) $(QEMU_FLAGS)
 
 size: $(KERNEL)
 	@tools/kernel-size.sh $(KERNEL)

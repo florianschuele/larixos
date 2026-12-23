@@ -58,7 +58,7 @@ x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portab
 
 ## Boot
 
-The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. The rest of the kernel will read a small start-up structure that contains the memory map, the screen and the location of the first programs.
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map. The screen and the location of the first programs will follow.
 
 ## Repository layout
 

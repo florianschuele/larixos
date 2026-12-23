@@ -43,6 +43,12 @@ void arch_serial_init(void)
     outb(LINE_CONTROL, EIGHT_BITS_NO_PARITY);
     outb(FIFO_CONTROL, FIFO_ENABLE_AND_CLEAR);
     outb(MODEM_CONTROL, READY_FOR_DATA);
+
+    // The firmware uses the port as well and may leave the cursor on top of
+    // old text. This sequence clears the terminal from the cursor onwards.
+    for (const char *c = "\033[J"; *c != '\0'; c++) {
+        arch_serial_put(*c);
+    }
 }
 
 void arch_serial_put(char c)
