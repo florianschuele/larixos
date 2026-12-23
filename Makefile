@@ -59,8 +59,10 @@ OVMF_CODE := /usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_VARS := /usr/share/OVMF/OVMF_VARS_4M.fd
 UEFI_VARS := $(BUILD)/uefi-vars.fd
 
+# With -snapshot, QEMU only reads the files and forgets everything that is written.
+# Several virtual machines can therefore use them at the same time.
 QEMU       := qemu-system-x86_64
-QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
+QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=

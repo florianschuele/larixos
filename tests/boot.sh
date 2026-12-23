@@ -30,12 +30,10 @@ grep -v '^#' "$expected" >"$dir/patterns"
 last=$(tail -n 1 "$dir/patterns")
 keys=$(sed -n 's/^# Keys: //p' "$expected")
 
-# -snapshot discards everything that is written to the disk or the firmware
-# settings.
 : >"$dir/serial.log"
 mkfifo "$dir/monitor"
 exec 3<>"$dir/monitor" # Reading and writing, so that neither side has to wait.
-"$@" -snapshot -display none -serial "file:$dir/serial.log" -monitor stdio \
+"$@" -display none -serial "file:$dir/serial.log" -monitor stdio \
     <"$dir/monitor" >/dev/null 2>"$dir/qemu.log" &
 qemu=$!
 
