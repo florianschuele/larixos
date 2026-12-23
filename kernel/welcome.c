@@ -25,6 +25,8 @@ enum {
     HEADER_WIDTH = LOGO_SIZE + GAP + TITLE_WIDTH,
 };
 
+static size_t uptime_right; // Where the uptime ends, or 0 if it is not shown.
+
 static void draw_logo(size_t left, size_t top)
 {
     for (size_t y = 0; y < LOGO_SIZE; y++) {
@@ -59,6 +61,7 @@ static void draw_large(char c, size_t left, size_t top)
 
 void welcome_show(const struct screen *screen)
 {
+    uptime_right = 0;
     // At least two thirds of the screen stay free for text.
     if (screen->pixels == NULL || screen->width < HEADER_WIDTH ||
         screen->height < (size_t)3 * HEADER_HEIGHT) {
@@ -73,4 +76,35 @@ void welcome_show(const struct screen *screen)
         draw_large(title[i], x, MARGIN + SCALE);
     }
     screen_reserve_top(HEADER_HEIGHT);
+    uptime_right = screen->width - MARGIN;
+}
+
+void welcome_show_uptime(uint64_t seconds)
+{
+    if (uptime_right == 0) {
+        return;
+    }
+
+    // From right to left, for example "Uptime 1:02:03". The hours have as many
+    // digits as they need.
+    enum { FIXED_DIGITS = 5 };
+    size_t x = uptime_right;
+    uint64_t rest = seconds;
+    for (int i = 0; i < FIXED_DIGITS || rest != 0; i++) {
+        if (i == 2 || i == 4) {
+            x -= FONT_WIDTH;
+            screen_draw_char(x, MARGIN, ':');
+        }
+        // The tens of seconds and minutes only go up to 5.
+        unsigned base = i == 1 || i == 3 ? 6 : 10;
+        x -= FONT_WIDTH;
+        screen_draw_char(x, MARGIN, (char)('0' + rest % base));
+        rest /= base;
+    }
+
+    static const char label[] = "Uptime ";
+    for (size_t i = sizeof(label) - 1; i > 0; i--) {
+        x -= FONT_WIDTH;
+        screen_draw_char(x, MARGIN, label[i - 1]);
+    }
 }

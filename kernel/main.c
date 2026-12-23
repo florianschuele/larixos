@@ -36,6 +36,24 @@ static void print_memory_map(const struct boot_info *info)
     kprintf("%lu MiB free\n", free / (1024UL * 1024));
 }
 
+// Shows the uptime and sleeps in between.
+_Noreturn static void run_clock(void)
+{
+    uint64_t shown = 0;
+    welcome_show_uptime(shown);
+    for (;;) {
+        arch_wait_for_interrupt();
+        uint64_t seconds = arch_uptime_ms() / 1000;
+        if (seconds != shown) {
+            if (shown == 0) {
+                kprintf("The clock is running\n");
+            }
+            shown = seconds;
+            welcome_show_uptime(shown);
+        }
+    }
+}
+
 _Noreturn void kernel_main(const struct boot_info *info)
 {
     arch_serial_init();
@@ -52,7 +70,5 @@ _Noreturn void kernel_main(const struct boot_info *info)
 
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");
-
-    kprintf("Nothing left to do, halting\n");
-    arch_halt();
+    run_clock();
 }

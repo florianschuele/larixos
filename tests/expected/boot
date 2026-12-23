@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Read by boot.sh. The last line ends the test.
-# The virtual machine has 256 MiB, and most of it must be free.
+# The virtual machine has 256 MiB, and most of it must be free. The timer of its
+# local APIC runs at 1000 MHz. On a busy computer, the kernel measures too much,
+# but never too little.
 Screen: [0-9]* x [0-9]* pixels
 2[0-9][0-9] MiB free
 Local APIC: fee00000, version [0-9a-f]*
 I/O APIC: fec00000, 24 inputs, keyboard at input 1
+Timer: 1[0-9][0-9][0-9] MHz
 Larix kernel started
-Nothing left to do, halting
+The clock is running

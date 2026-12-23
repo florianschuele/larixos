@@ -10,6 +10,7 @@
 
 #include "acpi.h"
 #include "boot.h"
+#include "fadt.h"
 #include "madt.h"
 
 enum { MEMORY_SIZE = 4096, RSDP = 16, RSDT = 100, XSDT = 200, OTHER = 300, MADT = 401 };
@@ -166,6 +167,47 @@ static void test_madt(void)
           "64-bit address of the local APIC");
 }
 
+static void test_fadt(void)
+{
+    enum { AT = 1000, OLD_LENGTH = 116, NEW_LENGTH = 244 };
+    const struct acpi_table *fadt = (const struct acpi_table *)(memory + AT);
+    uint16_t port = 0;
+
+    memset(memory, 0, MEMORY_SIZE);
+    put(AT + 76, 0x608, 4);
+    memory[AT + 91] = 4;
+    table(AT, "FACP", OLD_LENGTH);
+    check(fadt_timer_port(fadt, &port) && port == 0x608, "timer in an old table");
+
+    table(AT, "FACP", NEW_LENGTH);
+    check(fadt_timer_port(fadt, &port) && port == 0x608, "timer without new address");
+
+    memory[AT + 208] = 1;
+    put(AT + 212, 0x1808, 8);
+    check(fadt_timer_port(fadt, &port) && port == 0x1808, "new address of the timer");
+    memory[AT + 208] = 0;
+    check(!fadt_timer_port(fadt, &port), "timer in memory");
+    memory[AT + 208] = 1;
+    put(AT + 212, 0x10000, 8);
+    check(!fadt_timer_port(fadt, &port), "impossible port");
+
+    memory[AT + 91] = 0;
+    check(!fadt_timer_port(fadt, &port), "no timer");
+
+    // Exactly the size of the table, as above.
+    for (uint32_t length = 36; length < NEW_LENGTH; length++) {
+        memory[AT + 91] = 4;
+        table(AT, "FACP", length);
+        void *copy = malloc(length);
+        if (copy == NULL) {
+            abort();
+        }
+        memcpy(copy, memory + AT, length);
+        fadt_timer_port(copy, &port);
+        free(copy);
+    }
+}
+
 int main(void)
 {
     memory = calloc(1, MEMORY_SIZE);
@@ -174,6 +216,7 @@ int main(void)
     }
     test_find();
     test_madt();
+    test_fadt();
     free(memory);
 
     if (failures == 0) {

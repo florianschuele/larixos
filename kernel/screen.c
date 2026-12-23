@@ -37,18 +37,16 @@ static uint32_t color(unsigned red, unsigned green, unsigned blue)
            blue << screen.blue_shift;
 }
 
-static void draw(size_t r, size_t c)
+static void draw(size_t left, size_t upper, char c)
 {
-    char shown = text[r][c];
-    if (shown < FONT_FIRST || shown >= FONT_FIRST + FONT_COUNT) {
-        shown = '?';
+    if (c < FONT_FIRST || c >= FONT_FIRST + FONT_COUNT) {
+        c = '?';
     }
-    const uint8_t *glyph = font_glyphs[shown - FONT_FIRST];
+    const uint8_t *glyph = font_glyphs[c - FONT_FIRST];
 
     uint32_t white = color(255, 255, 255);
 
-    volatile uint32_t *line =
-        screen.pixels + (top + r * FONT_HEIGHT) * screen.stride + c * FONT_WIDTH;
+    volatile uint32_t *line = screen.pixels + upper * screen.stride + left;
     for (size_t y = 0; y < FONT_HEIGHT; y++) {
         for (size_t x = 0; x < FONT_WIDTH; x++) {
             line[x] = (glyph[y] & (0x80U >> x)) != 0 ? white : 0;
@@ -61,7 +59,7 @@ static void set(size_t r, size_t c, char new)
 {
     if (text[r][c] != new) {
         text[r][c] = new;
-        draw(r, c);
+        draw(c * FONT_WIDTH, top + r * FONT_HEIGHT, new);
     }
 }
 
@@ -126,6 +124,14 @@ void screen_set_pixel(size_t x, size_t y, unsigned red, unsigned green, unsigned
 {
     if (columns != 0 && x < screen.width && y < screen.height) {
         screen.pixels[y * screen.stride + x] = color(red, green, blue);
+    }
+}
+
+void screen_draw_char(size_t x, size_t y, char c)
+{
+    if (columns != 0 && x + FONT_WIDTH <= screen.width &&
+        y + FONT_HEIGHT <= screen.height) {
+        draw(x, y, c);
     }
 }
 

@@ -9,9 +9,9 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and halts. A crash leads to a report with the registers and a stack trace.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and shows a running clock. A crash leads to a report with the registers and a stack trace.
 
-![The boot screen of LarixOS in QEMU: the logo, the name and the memory map](docs/boot-screen.png)
+![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
 ## Design goals
 
@@ -53,7 +53,7 @@ sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-syst
 | `make run` | Starts the image in QEMU, with the serial port in the terminal |
 | `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, boot and crash tests in QEMU, and a size report |
+| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, test kernels in QEMU, and a size report |
 | `make clean` | Removes everything that was built |
 
 The first build downloads the Limine boot loader and checks it against a fixed checksum.

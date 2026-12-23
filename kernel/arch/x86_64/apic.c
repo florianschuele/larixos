@@ -5,20 +5,30 @@
 // delivers interrupts to it and contains a timer. The I/O APIC collects the
 // interrupts of the devices and passes them on to a local APIC.
 
+#include "apic.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
 #include "acpi.h"
 #include "arch.h"
 #include "boot.h"
+#include "interrupt.h"
 #include "kprintf.h"
 #include "madt.h"
 #include "paging.h"
 #include "panic.h"
+#include "timer.h"
 
 enum {
     // Registers of the local APIC, as offsets in bytes.
     LOCAL_VERSION = 0x30,
+    LOCAL_END_INTERRUPT = 0xb0,
+    LOCAL_SPURIOUS = 0xf0, // Also turns the local APIC on.
+    LOCAL_TIMER = 0x320,
+    LOCAL_TIMER_START = 0x380,
+    LOCAL_TIMER_COUNT = 0x390,
+    LOCAL_TIMER_DIVIDER = 0x3e0,
 
     // The I/O APIC has two registers in memory. The first selects one of many
     // internal registers, the second gives access to it.
@@ -33,6 +43,14 @@ enum {
     KEYBOARD_IRQ = 1,
 };
 
+// Values for the registers of the local APIC.
+enum {
+    LOCAL_ON = 1 << 8,
+    TIMER_BLOCKED = 1 << 16,
+    TIMER_REPEAT = 1 << 17,
+    DIVIDE_BY_1 = 0xb,
+};
+
 static struct interrupt_controllers controllers;
 static volatile uint32_t *local_apic;
 static volatile uint32_t *io_apic;
@@ -40,6 +58,11 @@ static volatile uint32_t *io_apic;
 static uint32_t local_read(size_t offset)
 {
     return local_apic[offset / sizeof(uint32_t)];
+}
+
+static void local_write(size_t offset, uint32_t value)
+{
+    local_apic[offset / sizeof(uint32_t)] = value;
 }
 
 static uint32_t io_read(uint32_t number)
@@ -56,7 +79,7 @@ static uint64_t read_msr(uint32_t number)
     return (uint64_t)high << 32 | low;
 }
 
-void arch_interrupts_init(const struct boot_info *info)
+void apic_init(const struct boot_info *info)
 {
     const struct acpi_table *madt = acpi_find(info, "APIC");
     if (madt == NULL || !madt_read(madt, &controllers)) {
@@ -74,4 +97,37 @@ void arch_interrupts_init(const struct boot_info *info)
             local_read(LOCAL_VERSION) & 0xff);
     kprintf("I/O APIC: %lx, %u inputs, keyboard at input %u\n", controllers.io_apic,
             (io_read(IO_VERSION) >> 16 & 0xff) + 1, controllers.isa[KEYBOARD_IRQ].input);
+
+    // The boot loader has blocked all other interrupts, including those of the
+    // older controller, the PIC.
+    local_write(LOCAL_SPURIOUS, LOCAL_ON | SPURIOUS_VECTOR);
+}
+
+void arch_interrupts_init(const struct boot_info *info)
+{
+    apic_init(info);
+    timer_init(info);
+}
+
+void apic_end_interrupt(void)
+{
+    local_write(LOCAL_END_INTERRUPT, 0);
+}
+
+void apic_timer_measure(void)
+{
+    local_write(LOCAL_TIMER_DIVIDER, DIVIDE_BY_1);
+    local_write(LOCAL_TIMER, TIMER_BLOCKED | TIMER_VECTOR);
+    local_write(LOCAL_TIMER_START, UINT32_MAX);
+}
+
+uint32_t apic_timer_passed(void)
+{
+    return UINT32_MAX - local_read(LOCAL_TIMER_COUNT);
+}
+
+void apic_timer_repeat(uint32_t count)
+{
+    local_write(LOCAL_TIMER, TIMER_REPEAT | TIMER_VECTOR);
+    local_write(LOCAL_TIMER_START, count);
 }

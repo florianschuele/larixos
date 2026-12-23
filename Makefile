@@ -65,7 +65,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test boot-test crash-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test boot-test kernel-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -75,7 +75,7 @@ run: $(IMAGE) $(UEFI_VARS)
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE) -serial stdio
 
 # Shows a crash report: starts a kernel that crashes on purpose.
-crash: $(BUILD)/crash/page-fault.img $(UEFI_VARS)
+crash: $(BUILD)/test-kernels/page-fault.img $(UEFI_VARS)
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$< -serial stdio
 
 # Starts QEMU paused and lets the debugger stop at the first kernel line.
@@ -87,7 +87,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test crash-test size
+check: rules lint unit-test boot-test kernel-test size
 
 rules:
 	@tools/check-rules.sh
@@ -109,7 +109,7 @@ unit-test: $(UNIT_TESTS)
 $(BUILD)/tests/kprintf_test: tests/kprintf_test.c kernel/kprintf.c
 $(BUILD)/tests/screen_test: tests/screen_test.c kernel/screen.c $(BUILD)/kernel/font.c
 $(BUILD)/tests/welcome_test: tests/welcome_test.c kernel/welcome.c kernel/screen.c $(BUILD)/kernel/font.c $(BUILD)/kernel/logo.c
-$(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c
+$(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c kernel/arch/$(ARCH)/fadt.c
 $(BUILD)/tests/acpi_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
 
 $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
@@ -119,26 +119,31 @@ $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 boot-test: $(IMAGE) $(UEFI_VARS)
 	@tests/boot.sh tests/expected/boot $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE)
 
-# Kernels that crash on purpose, with tests/crash.c in place of kernel/main.c.
-CRASHES     := divide page-fault twice broken-stack
-CRASH_TESTS := $(CRASHES:%=crash-test-%)
+# Kernels with another file in place of kernel/main.c. Most of them crash on
+# purpose, one for each kind of crash in tests/crash.c.
+CRASHES      := divide page-fault twice broken-stack
+TEST_KERNELS := $(CRASHES) registers
+KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
-.PHONY: $(CRASH_TESTS)
-.SECONDARY: $(CRASHES:%=$(BUILD)/crash/%.o) $(CRASHES:%=$(BUILD)/crash/%.elf)
+.PHONY: $(KERNEL_TESTS)
+.SECONDARY: $(TEST_KERNELS:%=$(BUILD)/test-kernels/%.o) $(TEST_KERNELS:%=$(BUILD)/test-kernels/%.elf)
 
-crash-test: $(CRASH_TESTS)
+kernel-test: $(KERNEL_TESTS)
 
-$(CRASH_TESTS): crash-test-%: $(BUILD)/crash/%.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/$* $(BUILD)/crash/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+$(KERNEL_TESTS): kernel-test-%: $(BUILD)/test-kernels/%.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/$* $(BUILD)/test-kernels/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
-$(BUILD)/crash/%.o: tests/crash.c $(wildcard kernel/include/*.h) Makefile
+$(CRASHES:%=$(BUILD)/test-kernels/%.o): $(BUILD)/test-kernels/%.o: tests/crash.c
+$(BUILD)/test-kernels/registers.o: tests/registers.c
+
+$(BUILD)/test-kernels/%.o: $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
-	$(CC) $(KERNEL_CFLAGS) -DCRASH_$(subst -,_,$*) -c -o $@ $<
+	$(CC) $(KERNEL_CFLAGS) -DCRASH_$(subst -,_,$*) -c -o $@ $(filter %.c,$^)
 
-$(BUILD)/crash/%.elf: $(BUILD)/crash/%.o $(filter-out $(BUILD)/kernel/main.o,$(KERNEL_OBJ)) $(KERNEL_SCRIPT)
+$(BUILD)/test-kernels/%.elf: $(BUILD)/test-kernels/%.o $(filter-out $(BUILD)/kernel/main.o,$(KERNEL_OBJ)) $(KERNEL_SCRIPT)
 	$(LD) $(KERNEL_LDFLAGS) -o $@ $(filter %.o,$^)
 
-$(BUILD)/crash/%.img: $(BUILD)/crash/%.elf $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
+$(BUILD)/test-kernels/%.img: $(BUILD)/test-kernels/%.elf $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
 	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF)
 
 size: $(KERNEL)

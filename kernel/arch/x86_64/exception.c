@@ -9,23 +9,12 @@
 #include <stdint.h>
 
 #include "arch.h"
-#include "gdt.h"
+#include "interrupt.h"
 #include "kprintf.h"
 
-// What exception_stubs.S leaves on the stack, lowest address first.
-struct registers {
-    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
-    uint64_t rbp, rdi, rsi, rdx, rcx, rbx, rax;
-    uint64_t number, error_code;
-    uint64_t rip, cs, rflags, rsp, ss;
-};
-
 enum {
-    EXCEPTIONS = 32,
-    STUB_SIZE = 16,
     DOUBLE_FAULT = 8,
     PAGE_FAULT = 14,
-    PRESENT_INTERRUPT_GATE = 0x8e,
 };
 
 // Bits in the error code of a page fault.
@@ -34,21 +23,6 @@ enum {
     FAULT_WRITE = 1 << 1,
     FAULT_EXECUTE = 1 << 4,
 };
-
-// One entry of the interrupt descriptor table (IDT). It tells the CPU where to
-// jump. For historical reasons, the address is split into three parts.
-struct idt_entry {
-    uint16_t address_low;
-    uint16_t segment;
-    uint8_t stack;
-    uint8_t type;
-    uint16_t address_middle;
-    uint32_t address_high;
-    uint32_t reserved;
-};
-_Static_assert(sizeof(struct idt_entry) == 16, "wrong size of an IDT entry");
-
-static struct idt_entry idt[EXCEPTIONS];
 
 static const char *const names[EXCEPTIONS] = {
     [0] = "division error",
@@ -75,33 +49,6 @@ static const char *const names[EXCEPTIONS] = {
     [29] = "hypervisor communication",
     [30] = "security error",
 };
-
-extern const char exception_stubs[];
-_Noreturn void exception_report(const struct registers *r);
-
-void arch_exceptions_init(void)
-{
-    gdt_load();
-
-    for (size_t i = 0; i < EXCEPTIONS; i++) {
-        uint64_t address = (uintptr_t)exception_stubs + i * STUB_SIZE;
-        idt[i] = (struct idt_entry){
-            .address_low = (uint16_t)address,
-            .segment = KERNEL_CODE,
-            // A double fault often means that the normal stack is broken.
-            .stack = i == DOUBLE_FAULT ? EMERGENCY_STACK : 0,
-            .type = PRESENT_INTERRUPT_GATE,
-            .address_middle = (uint16_t)(address >> 16),
-            .address_high = (uint32_t)(address >> 32),
-        };
-    }
-
-    const struct __attribute__((packed)) {
-        uint16_t last_byte;
-        const struct idt_entry *table;
-    } pointer = {sizeof(idt) - 1, idt};
-    __asm__ volatile("lidt %0" : : "m"(pointer));
-}
 
 // The address whose access caused the last page fault.
 static uint64_t fault_address(void)
@@ -143,7 +90,6 @@ static void print_stack_trace(uint64_t rip, uint64_t rbp)
     }
 }
 
-// Called by exception_stubs.S.
 _Noreturn void exception_report(const struct registers *r)
 {
     // The report can crash as well, for example if rbp is damaged.

@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "boot.h"
 #include "font.h"
@@ -39,6 +40,25 @@ static size_t count(const uint32_t *pixels, size_t length, uint32_t color)
     return found;
 }
 
+// Checks the text that ends in the upper right corner.
+static int shows_uptime(const uint32_t *pixels, size_t width, const char *expected)
+{
+    enum { MARGIN = 16 };
+    size_t left = width - MARGIN - strlen(expected) * FONT_WIDTH;
+    for (size_t i = 0; expected[i] != '\0'; i++) {
+        for (size_t y = 0; y < FONT_HEIGHT; y++) {
+            for (size_t x = 0; x < FONT_WIDTH; x++) {
+                int set = (font_glyphs[expected[i] - FONT_FIRST][y] & (0x80U >> x)) != 0;
+                size_t at = (MARGIN + y) * width + left + i * FONT_WIDTH + x;
+                if (pixels[at] != (set ? 0xffffffU : 0)) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
 static int save(const char *name, const uint32_t *pixels, size_t width, size_t height)
 {
     FILE *file = fopen(name, "wb");
@@ -61,6 +81,7 @@ int main(int argc, char **argv)
 
     uint32_t *pixels = draw(WIDTH, HEIGHT);
     if (argc > 1) {
+        welcome_show_uptime(5);
         return save(argv[1], pixels, WIDTH, HEIGHT);
     }
 
@@ -87,6 +108,23 @@ int main(int argc, char **argv)
         printf("welcome test: wrong: the text area is not empty\n");
         failures++;
     }
+
+    static const struct {
+        uint64_t seconds;
+        const char *text;
+    } times[] = {
+        {0, "Uptime 0:00:00"},       {59, "Uptime 0:00:59"},
+        {60, "Uptime 0:01:00"},      {3599, "Uptime 0:59:59"},
+        {3600, "Uptime 1:00:00"},    {36000, "Uptime 10:00:00"},
+        {86399, "Uptime 23:59:59"},  {360000 + 3723, "Uptime 101:02:03"},
+    };
+    for (size_t i = 0; i < sizeof(times) / sizeof(times[0]); i++) {
+        welcome_show_uptime(times[i].seconds);
+        if (!shows_uptime(pixels, WIDTH, times[i].text)) {
+            printf("welcome test: wrong: %s\n", times[i].text);
+            failures++;
+        }
+    }
     free(pixels);
 
     // Too small in one direction: nothing appears.
@@ -94,6 +132,7 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
         size_t length = sizes[i][0] * sizes[i][1];
         pixels = draw(sizes[i][0], sizes[i][1]);
+        welcome_show_uptime(1);
         if (sizes[i][0] >= FONT_WIDTH && count(pixels, length, 0) != length) {
             printf("welcome test: wrong: small screen %zu\n", i);
             failures++;

@@ -19,4 +19,8 @@ void screen_reserve_top(size_t height);
 // Sets one pixel. Each colour goes from 0 to 255.
 void screen_set_pixel(size_t x, size_t y, unsigned red, unsigned green, unsigned blue);
 
+// Draws one character at any position, given in pixels. Meant for the reserved
+// area: text elsewhere does not scroll and can be overwritten.
+void screen_draw_char(size_t x, size_t y, char c);
+
 #endif

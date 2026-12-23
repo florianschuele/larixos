@@ -1,0 +1,29 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef LARIX_X86_64_INTERRUPT_H
+#define LARIX_X86_64_INTERRUPT_H
+
+#include <stdint.h>
+
+// Every exception and interrupt has a number, called vector. The CPU uses the
+// first 32 for exceptions, the rest is free for interrupts.
+enum {
+    EXCEPTIONS = 32,
+    TIMER_VECTOR = 32,
+    SPURIOUS_VECTOR = 47, // On old CPUs, the last four bits must be ones.
+    VECTORS = 48,         // As in interrupt_stubs.S.
+};
+
+// What interrupt_stubs.S leaves on the stack, lowest address first.
+struct registers {
+    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64_t rbp, rdi, rsi, rdx, rcx, rbx, rax;
+    uint64_t number, error_code;
+    uint64_t rip, cs, rflags, rsp, ss;
+};
+
+// Prints a crash report and stops.
+_Noreturn void exception_report(const struct registers *r);
+
+#endif

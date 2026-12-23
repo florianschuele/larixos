@@ -1,0 +1,98 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+//
+// Two timers work together. The one in the local APIC interrupts regularly, but
+// its speed is unknown. The ACPI timer cannot interrupt usefully, but it counts
+// at the same, exact speed on every PC. So it measures the first one at start-up
+// and is the only source for the time.
+
+#include "timer.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "acpi.h"
+#include "apic.h"
+#include "arch.h"
+#include "boot.h"
+#include "fadt.h"
+#include "io.h"
+#include "kprintf.h"
+#include "panic.h"
+
+enum {
+    INTERRUPTS_PER_SECOND = 100,
+    ACPI_TIMER_FREQUENCY = 3579545, // Counts per second.
+    // Some machines have 32 bits, but 24 always work. They start again at 0
+    // after 4.6 seconds.
+    ACPI_TIMER_MASK = 0xffffff,
+};
+
+static uint16_t acpi_timer_port;
+static uint32_t last_count;
+static uint64_t total_count; // Since the start, never starts again at 0.
+
+static uint32_t acpi_timer_since(uint32_t start)
+{
+    return (inl(acpi_timer_port) - start) & ACPI_TIMER_MASK;
+}
+
+// Returns how far the APIC timer counts between two interrupts.
+static uint32_t measure_once(void)
+{
+    enum { MAX_TRIES = 10 * 1000 * 1000 };
+
+    apic_timer_measure();
+    uint32_t start = inl(acpi_timer_port);
+    int tries = 0;
+    while (acpi_timer_since(start) < ACPI_TIMER_FREQUENCY / INTERRUPTS_PER_SECOND) {
+        if (++tries == MAX_TRIES) {
+            panic("the ACPI timer does not run");
+        }
+    }
+    return apic_timer_passed();
+}
+
+// A virtual machine can lose the CPU for a moment. That only ever makes a
+// result too large, so the smallest one is the best.
+static uint32_t measure(void)
+{
+    uint32_t smallest = UINT32_MAX;
+    for (int i = 0; i < 3; i++) {
+        uint32_t count = measure_once();
+        if (count < smallest) {
+            smallest = count;
+        }
+    }
+    return smallest;
+}
+
+void timer_init(const struct boot_info *info)
+{
+    const struct acpi_table *fadt = acpi_find(info, "FACP");
+    if (fadt == NULL || !fadt_timer_port(fadt, &acpi_timer_port)) {
+        panic("the firmware describes no ACPI timer");
+    }
+
+    uint32_t count = measure();
+    uint32_t khz = count / (1000 / INTERRUPTS_PER_SECOND);
+    kprintf("Timer: %u MHz, %d interrupts per second\n", (khz + 500) / 1000,
+            INTERRUPTS_PER_SECOND);
+
+    last_count = inl(acpi_timer_port);
+    apic_timer_repeat(count);
+}
+
+void timer_interrupt(void)
+{
+    // Adding up what really passed keeps the time exact, even if the kernel was
+    // busy and missed some interrupts.
+    uint32_t passed = acpi_timer_since(last_count);
+    total_count += passed;
+    last_count += passed;
+}
+
+uint64_t arch_uptime_ms(void)
+{
+    return total_count * 1000 / ACPI_TIMER_FREQUENCY;
+}
