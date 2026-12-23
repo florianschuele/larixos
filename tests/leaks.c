@@ -16,6 +16,25 @@
 #include "program.h"
 #include "thread.h"
 
+static void do_nothing(void *argument)
+{
+    (void)argument;
+}
+
+// The kernel keeps the stacks of ended threads for new ones. Creates more than the
+// programs can ever need at the same time, so that none is added later. That would
+// look like lost memory.
+static void create_stacks(void)
+{
+    enum { STACKS = 40 };
+    for (int i = 0; i < STACKS; i++) {
+        if (!thread_create("stack", PRIORITY_NORMAL, do_nothing, NULL)) {
+            panic("not enough memory for a thread");
+        }
+    }
+    thread_yield();
+}
+
 static void run_all(const struct boot_info *info)
 {
     struct process *first = program_start_first(info);
@@ -36,7 +55,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     threads_init();
     arch_interrupts_init(info);
 
-    // The first round leaves stacks behind that are used again in the second one.
+    create_stacks();
     run_all(info);
     size_t before = pages_available();
     run_all(info);
