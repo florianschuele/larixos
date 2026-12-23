@@ -1,0 +1,57 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+#include "memory.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "heap.h"
+#include "object.h"
+#include "pages.h"
+
+static struct memory *create(uint64_t physical, size_t pages, bool allocated)
+{
+    struct memory *memory = heap_allocate(sizeof(*memory));
+    if (memory != NULL) {
+        *memory = (struct memory){
+            .object = {.type = OBJECT_MEMORY, .references = 1},
+            .physical = physical,
+            .pages = pages,
+            .allocated = allocated,
+        };
+    }
+    return memory;
+}
+
+struct memory *memory_create(size_t pages)
+{
+    uint64_t physical = pages_allocate(pages);
+    if (physical == 0) {
+        return NULL;
+    }
+    // Otherwise, a program could read what another one has left behind.
+    uint64_t *words = memory_at(physical);
+    for (size_t i = 0; i < pages * PAGE_SIZE / sizeof(*words); i++) {
+        words[i] = 0;
+    }
+    struct memory *memory = create(physical, pages, true);
+    if (memory == NULL) {
+        pages_free(physical, pages);
+    }
+    return memory;
+}
+
+struct memory *memory_from(uint64_t physical, size_t pages)
+{
+    return create(physical, pages, false);
+}
+
+void memory_destroy(struct memory *memory)
+{
+    if (memory->allocated) {
+        pages_free(memory->physical, memory->pages);
+    }
+    heap_free(memory);
+}

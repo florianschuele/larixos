@@ -5,8 +5,9 @@
 
 #include "larix.h"
 
-int main(void)
+int main(const void *argument)
 {
+    (void)argument;
     print("spy: reading the memory of the kernel\n");
     int stolen = *(volatile int *)0xffffffff80000000;
     print(stolen != 0 ? "NOT STOPPED\n" : "NOT STOPPED, but it is 0\n");

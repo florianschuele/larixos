@@ -92,7 +92,13 @@ Each process has its own address space. Programs run in the unprivileged mode of
 
 A program calls the kernel with the instruction `syscall`. The calls are listed in [syscall.h](../kernel/include/syscall.h). The kernel never uses an address from a program directly. It looks up in the page tables of the process where the memory is, so a wrong address only leads to an error.
 
-Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel reads them in the ELF format. It accepts only programs with fixed addresses and without shared libraries.
+Programs refer to processes and memory by numbers, called handles. Each process has its own table, which also says what the process may do with each object. A program can use only what is in its table, and can pass a handle on with the same or fewer rights.
+
+A program starts another one from building blocks: it creates an empty process and memory, fills the memory, maps it into the process, gives it handles and starts it. Memory that is mapped in several processes is shared.
+
+Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, and gives it handles for the files of all others. Programs are in the ELF format, with fixed addresses and without shared libraries.
+
+There are no limits yet for how much memory a single program can use.
 
 ## Repository layout
 

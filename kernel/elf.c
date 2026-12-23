@@ -10,6 +10,7 @@
 #include "arch.h"
 #include "pages.h"
 #include "process.h"
+#include "syscall.h"
 
 struct __attribute__((packed)) header {
     uint8_t mark[4];

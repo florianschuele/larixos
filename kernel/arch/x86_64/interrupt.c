@@ -16,7 +16,9 @@
 #include "kprintf.h"
 #include "lock.h"
 #include "panic.h"
+#include "process.h"
 #include "syscall.h"
+#include "syscall_run.h"
 #include "thread.h"
 #include "timer.h"
 #include "user.h"
@@ -76,14 +78,15 @@ void interrupt_handle(struct registers *r)
 {
     if (r->number == SYSCALL_VECTOR) {
         kernel_lock_in_interrupt();
-        r->rax = (uint64_t)syscall_run(r->rax, r->rdi, r->rsi);
+        const uint64_t arguments[] = {r->rdi, r->rsi, r->rdx, r->r10};
+        r->rax = (uint64_t)syscall_run(r->rax, arguments);
         kernel_unlock_in_interrupt();
         return;
     }
     if (r->number < EXCEPTIONS) {
         exception_report(r);
         kernel_lock_in_interrupt();
-        thread_exit();
+        process_exit(PROCESS_CRASHED);
     }
 
     // The reason disappeared before the CPU could ask for it. The local APIC does

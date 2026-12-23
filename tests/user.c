@@ -10,6 +10,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "object.h"
 #include "pages.h"
 #include "panic.h"
 #include "process.h"
@@ -18,6 +19,21 @@
 
 #define TEXT_(x) #x
 #define TEXT(x) TEXT_(x)
+
+// Assembly code needs the numbers themselves.
+#define NUMBER_EXIT 0
+#define NUMBER_PRINT 1
+#define NUMBER_SLEEP 2
+#define NUMBER_UNKNOWN_CALL -1
+#define NUMBER_BAD_ADDRESS -2
+#define NUMBER_BAD_ARGUMENT -3
+_Static_assert(NUMBER_EXIT == SYSCALL_EXIT && NUMBER_PRINT == SYSCALL_PRINT &&
+                   NUMBER_SLEEP == SYSCALL_SLEEP,
+               "wrong number of a system call");
+_Static_assert(NUMBER_UNKNOWN_CALL == ERROR_UNKNOWN_CALL &&
+                   NUMBER_BAD_ADDRESS == ERROR_BAD_ADDRESS &&
+                   NUMBER_BAD_ARGUMENT == ERROR_BAD_ARGUMENT,
+               "wrong number of an error");
 
 // Each program fits into one page. It starts with its data page in rsp - 4096.
 #define PROGRAM(name, code) \
@@ -28,9 +44,9 @@
 
 #define CALL(number) "movl $" TEXT(number) ", %eax\n syscall\n"
 #define PRINT(text) \
-    "leaq 7f(%rip), %rdi\n movl $(8f - 7f), %esi\n" CALL(SYSCALL_PRINT) \
+    "leaq 7f(%rip), %rdi\n movl $(8f - 7f), %esi\n" CALL(NUMBER_PRINT) \
     "jmp 9f\n 7: .ascii \"" text "\"\n 8:\n 9:\n"
-#define EXIT CALL(SYSCALL_EXIT)
+#define EXIT CALL(NUMBER_EXIT)
 
 // Counts in its own memory and in registers, with pauses in between.
 PROGRAM(counter,
@@ -39,8 +55,8 @@ PROGRAM(counter,
         "movabsq $0x123456789abcdef0, %r15\n"
         "1: incl (%rbx)\n"
         PRINT("Counter: ")
-        "movq %rbx, %rdi\n movl $2, %esi\n" CALL(SYSCALL_PRINT)
-        "movl $20, %edi\n" CALL(SYSCALL_SLEEP)
+        "movq %rbx, %rdi\n movl $2, %esi\n" CALL(NUMBER_PRINT)
+        "movl $20, %edi\n" CALL(NUMBER_SLEEP)
         "movabsq $0x123456789abcdef0, %rax\n"
         "cmpq %rax, %r15\n jne 2f\n"
         "cmpb $'5', (%rbx)\n jb 1b\n"
@@ -63,43 +79,44 @@ PROGRAM(use_port, "movl $0x3f8, %edx\n movb $'X', %al\n outb %al, %dx\n"
         PRINT("NOT STOPPED\\n") EXIT);
 
 // Must not come back at once because of an overflow.
-PROGRAM(sleep_forever, "movq $-1, %rdi\n" CALL(SYSCALL_SLEEP) PRINT("WOKE UP\n") EXIT);
+PROGRAM(sleep_forever, "movq $-1, %rdi\n" CALL(NUMBER_SLEEP) PRINT("WOKE UP\n") EXIT);
 
 // Passes wrong addresses to the kernel. Each call must return an error.
 #define EXPECT(error) "cmpq $" TEXT(error) ", %rax\n jne 2f\n"
 PROGRAM(wrong_arguments,
         "movq $0xffffffff80000000, %rdi\n movl $8, %esi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_BAD_ADDRESS)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ADDRESS)
         "movq $0xffff800000100000, %rdi\n movl $8, %esi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_BAD_ADDRESS)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ADDRESS)
         "xorl %edi, %edi\n movl $8, %esi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_BAD_ADDRESS)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ADDRESS)
         // Starts in memory of the program and ends behind it.
         "leaq -4(%rsp), %rdi\n movl $8, %esi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_BAD_ADDRESS)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ADDRESS)
         "movabsq $0x8000000000000000, %rdi\n movl $8, %esi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_BAD_ADDRESS)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ADDRESS)
         "movq %rsp, %rdi\n movq $-1, %rsi\n"
-        CALL(SYSCALL_PRINT) EXPECT(ERROR_TOO_LARGE)
-        "movl $12345, %eax\n syscall\n" EXPECT(ERROR_UNKNOWN_CALL)
+        CALL(NUMBER_PRINT) EXPECT(NUMBER_BAD_ARGUMENT)
+        "movl $12345, %eax\n syscall\n" EXPECT(NUMBER_UNKNOWN_CALL)
         PRINT("All wrong arguments refused\\n") EXIT
         "2:" PRINT("WRONG RESULT\\n") EXIT);
 
 enum { CODE = 0x400000, DATA = 0x800000 };
 
-static void start(const char *name, const char *code, const char *end)
+static void start(const char *name, size_t name_length, const char *code, const char *end)
 {
-    struct process *process = process_create(name);
+    struct process *process = process_create(name, name_length);
     if (process == NULL ||
         !process_add_memory(process, CODE, PAGE_SIZE, MEMORY_EXECUTE) ||
         !process_add_memory(process, DATA, PAGE_SIZE, MEMORY_WRITE) ||
         !process_fill(process, CODE, code, (size_t)(end - code)) ||
-        !process_start(process, CODE, DATA + PAGE_SIZE)) {
+        process_start(process, CODE, DATA + PAGE_SIZE, 0) != 0) {
         panic("a program could not be started");
     }
+    object_release((struct object *)process);
 }
 
-#define START(name) start(#name, name, name##_end)
+#define START(name) start(#name, sizeof(#name) - 1, name, name##_end)
 
 static void start_all(void)
 {
@@ -116,7 +133,7 @@ static void start_all(void)
 
 static void check_mapping_limits(void)
 {
-    struct process *p = process_create("limits");
+    struct process *p = process_create("limits", 6);
     int accepted = 0;
     if (p == NULL) {
         panic("a process could not be created");
@@ -129,11 +146,9 @@ static void check_mapping_limits(void)
     accepted += process_add_memory(p, CODE, 0ULL - PAGE_SIZE, MEMORY_READ);
     process_add_memory(p, CODE, PAGE_SIZE, MEMORY_READ);
     accepted += process_add_memory(p, CODE, PAGE_SIZE, MEMORY_WRITE);
+    accepted += process_add_memory(p, DATA, 1ULL << 40, MEMORY_READ);
     kprintf("%d wrong mappings accepted\n", accepted);
-    // More than the machine has.
-    kprintf("Too much memory: %s\n",
-            process_add_memory(p, DATA, 1ULL << 30, MEMORY_READ) ? "accepted" : "refused");
-    process_discard(p);
+    object_release((struct object *)p);
 }
 
 _Noreturn void kernel_main(const struct boot_info *info)

@@ -5,9 +5,11 @@
 #define LARIX_PROGRAM_H
 
 #include "boot.h"
+#include "process.h"
 
-// Starts a program that the boot loader has loaded. Prints a message if this is
-// not possible.
-void program_start(const struct boot_file *file);
+// Starts the first file that the boot loader has loaded as a program, and gives it
+// all the others. Returns the process with a reference for the caller, or NULL if
+// there is no file or an error, which is printed.
+struct process *program_start_first(const struct boot_info *info);
 
 #endif

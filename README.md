@@ -38,7 +38,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 3 | Memory management | done |
 | 4 | Threads and scheduling | done |
 | 5a | User space, system calls, processes | done |
-| 5b | Messaging, first Rust program | planned |
+| 5b | Messaging, first Rust program | in progress |
 | 6 | Driver processes and supervisor, storage, files | planned |
 | 7 | C library, shell, basic tools | planned |
 | 8 | Multi-core | planned |

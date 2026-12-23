@@ -16,7 +16,7 @@
 #include "boot.h"
 #include "pages.h"
 #include "panic.h"
-#include "process.h"
+#include "syscall.h"
 #include "stack.h"
 
 enum {
@@ -264,39 +264,51 @@ bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
     return true;
 }
 
-uint64_t arch_space_find(uint64_t space, uint64_t address)
+// Returns the last entry for an address of a program, or NULL if nothing is mapped.
+static uint64_t *existing_entry(uint64_t space, uint64_t address)
 {
     if (address >= ARCH_USER_END) {
-        return 0;
+        return NULL;
     }
-    const uint64_t *table = memory_at(space);
+    uint64_t *table = memory_at(space);
     for (int level = TOP_LEVEL;; level--) {
-        uint64_t entry = table[address >> (12 + 9 * level) & (ENTRIES - 1)];
-        if ((entry & PRESENT) == 0) {
-            return 0;
+        uint64_t *entry = &table[address >> (12 + 9 * level) & (ENTRIES - 1)];
+        if ((*entry & PRESENT) == 0) {
+            return NULL;
         }
         if (level == 0) {
-            return (entry & ADDRESS_MASK) + address % PAGE_SIZE;
+            return entry;
         }
-        table = memory_at(entry & ADDRESS_MASK);
+        table = memory_at(*entry & ADDRESS_MASK);
     }
 }
 
-// Frees everything that the first entries of a table lead to, and the table. The
-// calls are at most four levels deep.
+void arch_space_unmap(uint64_t space, uint64_t address)
+{
+    uint64_t *entry = existing_entry(space, address);
+    if (entry != NULL) {
+        *entry = 0;
+        // The CPU remembers translations. Switching to another address space makes it
+        // forget them, but this one can be in use at the moment.
+        __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+    }
+}
+
+uint64_t arch_space_find(uint64_t space, uint64_t address)
+{
+    const uint64_t *entry = existing_entry(space, address);
+    return entry != NULL ? (*entry & ADDRESS_MASK) + address % PAGE_SIZE : 0;
+}
+
+// Frees a table and the ones that its first entries lead to. The calls are at most
+// four levels deep.
 // NOLINTNEXTLINE(misc-no-recursion)
 static void free_table(uint64_t physical, int level, size_t entries)
 {
     const uint64_t *table = memory_at(physical);
     for (size_t i = 0; i < entries; i++) {
-        uint64_t next = table[i] & ADDRESS_MASK;
-        if ((table[i] & PRESENT) == 0) {
-            continue;
-        }
-        if (level == 0) {
-            pages_free(next, 1);
-        } else {
-            free_table(next, level - 1, ENTRIES);
+        if (level > 0 && (table[i] & PRESENT) != 0) {
+            free_table(table[i] & ADDRESS_MASK, level - 1, ENTRIES);
         }
     }
     pages_free(physical, 1);

@@ -80,10 +80,10 @@ void arch_user_set_stack(void *stack)
     gdt_set_kernel_stack((uintptr_t)stack);
 }
 
-_Noreturn void arch_user_enter(uint64_t address, uint64_t stack)
+_Noreturn void arch_user_enter(uint64_t address, uint64_t stack, uint64_t argument)
 {
-    // Looks like the return from an interrupt. All other registers are cleared, so
-    // that the program sees nothing of the kernel.
+    // Looks like the return from an interrupt. All registers except for
+    // the argument are cleared, so that the program sees nothing of the kernel.
     kernel_unlock_in_interrupt();
     __asm__ volatile(
         "pushq %0\n"
@@ -91,12 +91,12 @@ _Noreturn void arch_user_enter(uint64_t address, uint64_t stack)
         "pushq %2\n"
         "pushq %3\n"
         "pushq %4\n"
-        ".irp name, eax, ebx, ecx, edx, esi, edi, ebp, r8d, r9d, r10d, r11d, r12d, r13d, r14d, r15d\n"
+        ".irp name, eax, ebx, ecx, edx, esi, ebp, r8d, r9d, r10d, r11d, r12d, r13d, r14d, r15d\n"
         "    xorl %%\\name, %%\\name\n"
         ".endr\n"
         "iretq\n"
         :
         : "i"(USER_DATA), "r"(stack), "i"(FLAG_INTERRUPTS | FLAG_ALWAYS_SET),
-          "i"(USER_CODE), "r"(address));
+          "i"(USER_CODE), "r"(address), "D"(argument));
     __builtin_unreachable();
 }

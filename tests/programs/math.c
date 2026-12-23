@@ -51,8 +51,9 @@ static int sum_wrong(void)
     return missing <= 0 || missing > 0.0001L;
 }
 
-int main(void)
+int main(const void *argument)
 {
+    (void)argument;
     int errors = 0;
     for (uint64_t i = 0; i < ROUNDS; i++) {
         errors += registers_changed((i + 1) * SEED * 0x0123456789abcdef);

@@ -1,8 +1,9 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 //
-// A process is an address space with threads that run in it, without access to
-// the kernel or to other processes. All functions need the kernel lock.
+// A process is an address space with a thread that runs in it, without access to
+// the kernel or to other processes. All functions need the kernel lock. Those that
+// return a number return 0 or an error from syscall.h.
 
 #ifndef LARIX_PROCESS_H
 #define LARIX_PROCESS_H
@@ -11,23 +12,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// What a program may do with its memory, in addition to reading it. Both at once
-// is not possible.
-enum memory_rights {
-    MEMORY_READ,
-    MEMORY_WRITE,
-    MEMORY_EXECUTE,
-};
+#include "syscall.h"
 
+struct handle_table;
+struct memory;
+struct object;
 struct process;
 
-// Creates an empty process. The name must stay valid. Returns NULL if there is not
-// enough memory.
-struct process *process_create(const char *name);
+// Creates an empty process with one reference. The name is copied, and cut off if it
+// is too long. Returns NULL if there is not enough memory.
+struct process *process_create(const char *name, size_t length);
 
-// Adds empty memory. The address and the size must be multiples of the page size.
-// Returns false if they are not, if something else is already there or if there is
-// not enough memory. In the last case, a part can already have been added.
+// Makes memory accessible at an address and keeps a reference until it is unmapped.
+int64_t process_map(struct process *process, struct memory *memory, uint64_t address,
+                    enum memory_rights rights);
+int64_t process_unmap(struct process *process, uint64_t address);
+
+// Creates memory and maps it. The address and the size must be multiples of the page
+// size. Returns false if this is not possible.
 bool process_add_memory(struct process *process, uint64_t address, uint64_t size,
                         enum memory_rights rights);
 
@@ -40,21 +42,31 @@ bool process_fill(struct process *process, uint64_t address, const void *data,
 // access to a part of it.
 bool process_read(struct process *process, uint64_t address, void *data, size_t size);
 
-// Starts a thread in the process. The process is freed when its last thread ends.
-// Returns false if the process has no memory at the address, or if there is not
-// enough memory for the thread.
-bool process_start(struct process *process, uint64_t address, uint64_t stack);
+// Adds a handle to the table of the process. Returns its number or an error.
+int64_t process_give(struct process *process, struct object *object, uint32_t rights);
 
-// Frees a process that was never started.
-void process_discard(struct process *process);
+// Starts the process, which is possible only once. It finds the argument in rdi.
+int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
+                      uint64_t argument);
+
+// Waits until the process has ended. Returns its result or an error.
+int64_t process_wait(struct process *process);
+
+// Ends the current process.
+_Noreturn void process_exit(int64_t result);
 
 // The process of the current thread, or NULL for a thread of the kernel.
 struct process *process_current(void);
 
-// Called when a thread of the process has ended.
-void process_thread_ended(struct process *process);
+struct handle_table *process_handles(struct process *process);
 
 // The address space of a process. For NULL, it is the one of the kernel.
 uint64_t process_space(const struct process *process);
+
+// Called when the thread of the process no longer runs.
+void process_thread_ended(struct process *process);
+
+// Called when nothing refers to the process any more.
+void process_destroy(struct process *process);
 
 #endif

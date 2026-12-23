@@ -18,6 +18,5 @@ Cause: reading from 0000000000000000, but no memory is mapped there
 ^Program: use_port
 ^All wrong arguments refused
 ^0 wrong mappings accepted
-^Too much memory: refused
 ^0 pages lost
 The system is halted

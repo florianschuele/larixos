@@ -136,7 +136,7 @@ boot-test: $(IMAGE) $(UEFI_VARS)
 # purpose, one for each kind of crash in tests/crash.c.
 CRASHES      := divide page-fault twice broken-stack stack-overflow thread-overflow write-code \
                 run-data
-TEST_KERNELS := $(CRASHES) registers memory threads preemption waiting user
+TEST_KERNELS := $(CRASHES) registers memory threads preemption waiting user leaks
 KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
 .PHONY: $(KERNEL_TESTS)
@@ -158,6 +158,7 @@ $(BUILD)/test-kernels/threads.o: tests/threads.c
 $(BUILD)/test-kernels/preemption.o: tests/preemption.c
 $(BUILD)/test-kernels/waiting.o: tests/waiting.c
 $(BUILD)/test-kernels/user.o: tests/user.c
+$(BUILD)/test-kernels/leaks.o: tests/leaks.c
 $(BUILD)/test-kernels/memory.o $(BUILD)/test-kernels/memory-hour.o: tests/memory.c
 $(BUILD)/test-kernels/memory.o: KERNEL_CFLAGS += -DSECONDS=3
 $(BUILD)/test-kernels/memory-hour.o: KERNEL_CFLAGS += -DSECONDS=3600
@@ -172,9 +173,10 @@ $(BUILD)/test-kernels/%.elf: $(BUILD)/test-kernels/%.o $(filter-out $(BUILD)/ker
 $(BUILD)/test-kernels/%.img: $(BUILD)/test-kernels/%.elf $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
 	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF)
 
-# Programs for tests. They run on the normal kernel. The last two cannot start: one
-# has an impossible start address, the other is no program at all.
-PROGRAMS := $(addprefix $(BUILD)/programs/,math1 math2 count spy nowhere broken)
+# Programs for tests. They run on the normal kernel, which starts only the first one.
+# That one starts the others. The last two cannot start: one has an impossible start
+# address, the other is no program at all.
+PROGRAMS := $(addprefix $(BUILD)/programs/,starter math1 math2 count spy rights nowhere broken)
 
 PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -g \
                   $(WARNINGS) -fno-pic -fno-stack-protector \
@@ -183,17 +185,21 @@ PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -
 program-test: $(BUILD)/programs.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
+$(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
+
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(BUILD)/programs/count $(BUILD)/programs/spy: $(BUILD)/programs/%: tests/programs/%.c
+$(addprefix $(BUILD)/programs/,starter count spy rights): $(BUILD)/programs/%: tests/programs/%.c
+$(BUILD)/programs/starter: kernel/elf.c
 $(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c
 $(BUILD)/programs/nowhere: tests/programs/count.c
 $(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
 $(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
 $(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
 
-$(filter-out %/broken,$(PROGRAMS)): tests/programs/start.c tests/programs/larix.h kernel/include/syscall.h Makefile
+$(filter-out %/broken,$(PROGRAMS)): tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
 

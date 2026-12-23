@@ -32,8 +32,8 @@ void arch_float_save(void *state);
 void arch_float_load(const void *state);
 
 // The address space of a process is identified by a number other than 0.
-// Creating one returns 0 if there is not enough memory. Destroying one also frees
-// all memory in it.
+// Creating one returns 0 if there is not enough memory. Destroying one frees its page
+// tables, but not the memory that is mapped.
 uint64_t arch_space_create(void);
 void arch_space_destroy(uint64_t space);
 
@@ -45,12 +45,15 @@ void arch_space_use(uint64_t space);
 bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
                     enum memory_rights rights);
 
+// Removes a page if there is one.
+void arch_space_unmap(uint64_t space, uint64_t address);
+
 // Returns the physical address of memory that a program can access, or 0.
 uint64_t arch_space_find(uint64_t space, uint64_t address);
 
-// Continues as a program, at this address and with this stack. Releases the kernel
-// lock.
-_Noreturn void arch_user_enter(uint64_t address, uint64_t stack);
+// Continues as a program, at this address and with this stack. The program finds the
+// argument in its first register for arguments. Releases the kernel lock.
+_Noreturn void arch_user_enter(uint64_t address, uint64_t stack, uint64_t argument);
 
 // Sets the stack for everything that leads from the program back into the kernel.
 void arch_user_set_stack(void *stack);

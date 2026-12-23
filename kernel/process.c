@@ -9,24 +9,44 @@
 
 #include "arch.h"
 #include "heap.h"
+#include "memory.h"
+#include "object.h"
 #include "pages.h"
+#include "syscall.h"
 #include "thread.h"
 
-struct process {
-    const char *name;
-    uint64_t space;
-    size_t threads;
-    uint64_t start_address;
-    uint64_t start_stack;
+struct mapping {
+    struct mapping *next;
+    struct memory *memory;
+    uint64_t address;
 };
 
-struct process *process_create(const char *name)
+struct process {
+    struct object object;
+    enum { NEW, RUNNING, ENDED } state;
+    char name[LONGEST_NAME + 1];
+    uint64_t space;
+    struct mapping *mappings;
+    int64_t result; // After its end.
+    struct wait_queue waiting_for_end;
+    uint64_t start_address;
+    uint64_t start_stack;
+    uint64_t start_argument;
+    struct handle_table handles;
+};
+_Static_assert(sizeof(struct process) <= HEAP_LARGEST, "a process is too large");
+
+struct process *process_create(const char *name, size_t length)
 {
     struct process *process = heap_allocate(sizeof(*process));
     if (process == NULL) {
         return NULL;
     }
-    process->name = name;
+    process->object = (struct object){.type = OBJECT_PROCESS, .references = 1};
+    process->state = NEW;
+    for (size_t i = 0; i < length && i < LONGEST_NAME; i++) {
+        process->name[i] = name[i];
+    }
     process->space = arch_space_create();
     if (process->space == 0) {
         heap_free(process);
@@ -35,43 +55,80 @@ struct process *process_create(const char *name)
     return process;
 }
 
-void process_discard(struct process *process)
+static void unmap_pages(struct process *process, uint64_t address, size_t count)
 {
-    arch_space_destroy(process->space);
-    heap_free(process);
+    for (size_t i = 0; i < count; i++) {
+        arch_space_unmap(process->space, address + i * PAGE_SIZE);
+    }
 }
 
-static uint64_t empty_page(void)
+int64_t process_map(struct process *process, struct memory *memory, uint64_t address,
+                    enum memory_rights rights)
 {
-    uint64_t physical = pages_allocate(1);
-    if (physical != 0) {
-        uint64_t *words = memory_at(physical);
-        for (size_t i = 0; i < PAGE_SIZE / sizeof(*words); i++) {
-            words[i] = 0;
+    if (process->state == ENDED) {
+        return ERROR_WRONG_STATE;
+    }
+    if (address % PAGE_SIZE != 0 || address < ARCH_USER_START || address > ARCH_USER_END ||
+        memory->pages > (ARCH_USER_END - address) / PAGE_SIZE) {
+        return ERROR_BAD_ADDRESS;
+    }
+    for (size_t i = 0; i < memory->pages; i++) {
+        if (arch_space_find(process->space, address + i * PAGE_SIZE) != 0) {
+            return ERROR_BAD_ADDRESS;
         }
     }
-    return physical;
+
+    struct mapping *mapping = heap_allocate(sizeof(*mapping));
+    if (mapping == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    for (size_t i = 0; i < memory->pages; i++) {
+        if (!arch_space_map(process->space, address + i * PAGE_SIZE,
+                            memory->physical + i * PAGE_SIZE, rights)) {
+            unmap_pages(process, address, i);
+            heap_free(mapping);
+            return ERROR_NO_MEMORY;
+        }
+    }
+    object_keep(&memory->object);
+    *mapping = (struct mapping){
+        .next = process->mappings, .memory = memory, .address = address,
+    };
+    process->mappings = mapping;
+    return 0;
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): see object_release().
+int64_t process_unmap(struct process *process, uint64_t address)
+{
+    struct mapping **place = &process->mappings;
+    while (*place != NULL && (*place)->address != address) {
+        place = &(*place)->next;
+    }
+    struct mapping *mapping = *place;
+    if (mapping == NULL) {
+        return ERROR_BAD_ADDRESS;
+    }
+    *place = mapping->next;
+    unmap_pages(process, address, mapping->memory->pages);
+    object_release(&mapping->memory->object);
+    heap_free(mapping);
+    return 0;
 }
 
 bool process_add_memory(struct process *process, uint64_t address, uint64_t size,
                         enum memory_rights rights)
 {
-    if (address % PAGE_SIZE != 0 || size % PAGE_SIZE != 0 || address < ARCH_USER_START ||
-        address > ARCH_USER_END || size > ARCH_USER_END - address ||
-        size / PAGE_SIZE > pages_available()) {
+    if (size == 0 || size % PAGE_SIZE != 0 || size > LARGEST_MEMORY) {
         return false;
     }
-    for (uint64_t end = address + size; address < end; address += PAGE_SIZE) {
-        uint64_t physical = empty_page();
-        if (physical == 0) {
-            return false;
-        }
-        if (!arch_space_map(process->space, address, physical, rights)) {
-            pages_free(physical, 1);
-            return false;
-        }
+    struct memory *memory = memory_create(size / PAGE_SIZE);
+    if (memory == NULL) {
+        return false;
     }
-    return true;
+    int64_t result = process_map(process, memory, address, rights);
+    object_release(&memory->object);
+    return result == 0;
 }
 
 static void copy(uint8_t *to, const uint8_t *from, size_t size)
@@ -126,38 +183,105 @@ bool process_read(struct process *process, uint64_t address, void *data, size_t 
     return true;
 }
 
+int64_t process_give(struct process *process, struct object *object, uint32_t rights)
+{
+    if (process->state == ENDED) {
+        return ERROR_WRONG_STATE;
+    }
+    // Otherwise, two processes could keep each other alive without ever running.
+    if (process->state == NEW && object->type == OBJECT_PROCESS &&
+        ((struct process *)object)->state == NEW) {
+        return ERROR_WRONG_STATE;
+    }
+    return handle_add(&process->handles, object, rights);
+}
+
 static void enter(void *argument)
 {
     const struct process *process = argument;
-    arch_user_enter(process->start_address, process->start_stack);
+    arch_user_enter(process->start_address, process->start_stack, process->start_argument);
 }
 
-bool process_start(struct process *process, uint64_t address, uint64_t stack)
+int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
+                      uint64_t argument)
 {
+    if (process->state != NEW) {
+        return ERROR_WRONG_STATE;
+    }
     // Jumping to an address that cannot exist would crash the kernel, not the program.
     if (arch_space_find(process->space, address) == 0) {
-        return false;
+        return ERROR_BAD_ADDRESS;
     }
     process->start_address = address;
     process->start_stack = stack;
+    process->start_argument = argument;
     if (!thread_create_in(process, process->name, PRIORITY_NORMAL, enter, process)) {
-        return false;
+        return ERROR_NO_MEMORY;
     }
-    process->threads++;
-    return true;
+    process->state = RUNNING;
+    // If something else ends the program, for example an exception, this remains.
+    process->result = PROCESS_CRASHED;
+    object_keep(&process->object); // For the thread.
+    return 0;
+}
+
+int64_t process_wait(struct process *process)
+{
+    if (process->state == NEW || process == process_current()) {
+        return ERROR_WRONG_STATE;
+    }
+    object_keep(&process->object);
+    while (process->state != ENDED) {
+        thread_wait(&process->waiting_for_end);
+    }
+    int64_t result = process->result;
+    object_release(&process->object);
+    return result;
+}
+
+_Noreturn void process_exit(int64_t result)
+{
+    process_current()->result = result;
+    thread_exit();
+}
+
+// Gives back everything that the process has used, except for the structure itself.
+// NOLINTNEXTLINE(misc-no-recursion): see object_release().
+static void clean_up(struct process *process)
+{
+    process->state = ENDED;
+    while (process->mappings != NULL) {
+        process_unmap(process, process->mappings->address);
+    }
+    handle_remove_all(&process->handles);
+    arch_space_destroy(process->space);
+    process->space = 0;
 }
 
 void process_thread_ended(struct process *process)
 {
-    process->threads--;
-    if (process->threads == 0) {
-        process_discard(process);
+    clean_up(process);
+    thread_wake(&process->waiting_for_end);
+    object_release(&process->object);
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): see object_release().
+void process_destroy(struct process *process)
+{
+    if (process->state == NEW) {
+        clean_up(process);
     }
+    heap_free(process);
 }
 
 struct process *process_current(void)
 {
     return thread_process();
+}
+
+struct handle_table *process_handles(struct process *process)
+{
+    return &process->handles;
 }
 
 uint64_t process_space(const struct process *process)

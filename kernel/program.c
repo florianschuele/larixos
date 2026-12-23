@@ -10,37 +10,93 @@
 #include "boot.h"
 #include "elf.h"
 #include "kprintf.h"
+#include "memory.h"
+#include "object.h"
+#include "pages.h"
 #include "process.h"
+#include "syscall.h"
 
 enum { STACK_SIZE = 64 * 1024 };
 
-static const char *load_and_start(struct process *process, const struct boot_file *file)
+#define STACK_ADDRESS (ARCH_USER_END - STACK_SIZE)
+#define LIST_ADDRESS (STACK_ADDRESS - 2ULL * PAGE_SIZE) // One page stays free.
+
+static size_t text_length(const char *text)
+{
+    size_t length = 0;
+    while (text[length] != '\0') {
+        length++;
+    }
+    return length;
+}
+
+// Adds handles for all files except the first one, and a list of them.
+static const char *give_files(struct process *process, const struct boot_info *info)
+{
+    struct memory *memory = memory_create((sizeof(struct file_list) + PAGE_SIZE - 1) /
+                                          PAGE_SIZE);
+    if (memory == NULL) {
+        return "there is not enough memory";
+    }
+    struct file_list *list = memory_at(memory->physical);
+    int64_t error = process_map(process, memory, LIST_ADDRESS, MEMORY_READ);
+
+    for (size_t i = 1; i < info->file_count && error >= 0 && list->count < MOST_FILES; i++) {
+        const struct boot_file *file = &info->files[i];
+        struct memory *content = memory_from(memory_address(file->data),
+                                             (file->size + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (content == NULL) {
+            error = ERROR_NO_MEMORY;
+            break;
+        }
+        error = process_give(process, &content->object, RIGHT_READ | RIGHT_GIVE);
+        object_release(&content->object);
+
+        for (size_t c = 0; c < LONGEST_NAME && file->name[c] != '\0'; c++) {
+            list->files[list->count].name[c] = file->name[c];
+        }
+        list->files[list->count].size = file->size;
+        list->files[list->count].memory = (uint64_t)error;
+        list->count++;
+    }
+    object_release(&memory->object);
+    return error < 0 ? "it cannot get the other files" : NULL;
+}
+
+static const char *load_and_start(struct process *process, const struct boot_info *info)
 {
     uint64_t start;
-    const char *error = elf_load(process, file->data, file->size, &start);
+    const char *error = elf_load(process, info->files[0].data, info->files[0].size, &start);
+    if (error == NULL) {
+        error = give_files(process, info);
+    }
     if (error != NULL) {
         return error;
     }
-    if (!process_add_memory(process, ARCH_USER_END - STACK_SIZE, STACK_SIZE,
-                            MEMORY_WRITE)) {
+    if (!process_add_memory(process, STACK_ADDRESS, STACK_SIZE, MEMORY_WRITE)) {
         return "there is no memory for its stack";
     }
-    if (!process_start(process, start, ARCH_USER_END)) {
+    if (process_start(process, start, ARCH_USER_END, LIST_ADDRESS) != 0) {
         return "it cannot run at its start address, or there is not enough memory";
     }
     return NULL;
 }
 
-void program_start(const struct boot_file *file)
+struct process *program_start_first(const struct boot_info *info)
 {
-    const char *error = "there is not enough memory";
-    struct process *process = process_create(file->name);
-    if (process != NULL) {
-        error = load_and_start(process, file);
-        if (error == NULL) {
-            return;
-        }
-        process_discard(process);
+    if (info->file_count == 0) {
+        return NULL;
     }
-    kprintf("Cannot start %s: %s\n", file->name, error);
+    const char *name = info->files[0].name;
+    const char *error = "there is not enough memory";
+    struct process *process = process_create(name, text_length(name));
+    if (process != NULL) {
+        error = load_and_start(process, info);
+        if (error == NULL) {
+            return process;
+        }
+        object_release((struct object *)process);
+    }
+    kprintf("Cannot start %s: %s\n", name, error);
+    return NULL;
 }

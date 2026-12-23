@@ -7,8 +7,10 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "object.h"
 #include "pages.h"
 #include "panic.h"
+#include "process.h"
 #include "program.h"
 #include "screen.h"
 #include "thread.h"
@@ -96,8 +98,9 @@ _Noreturn void kernel_main(const struct boot_info *info)
         !thread_create("keyboard", PRIORITY_NORMAL, run_keyboard, NULL)) {
         panic("not enough memory for the first threads");
     }
-    for (size_t i = 0; i < info->file_count; i++) {
-        program_start(&info->files[i]);
+    struct process *first = program_start_first(info);
+    if (first != NULL) {
+        object_release((struct object *)first);
     }
     thread_exit();
 }

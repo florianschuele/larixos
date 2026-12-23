@@ -5,8 +5,9 @@
 
 #include "larix.h"
 
-int main(void)
+int main(const void *argument)
 {
+    (void)argument;
     static char line[] = "count: 0\n";
     for (int i = 0; i < 5; i++) {
         line[sizeof("count: ") - 1]++;

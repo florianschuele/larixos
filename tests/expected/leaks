@@ -1,0 +1,9 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^rights: everything forbidden was refused
+^math2: all results right
+^The first program returned 0
+^0 pages lost
+The system is halted

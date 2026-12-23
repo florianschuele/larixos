@@ -12,6 +12,7 @@
 #include "boot.h"
 #include "kprintf.h"
 #include "screen.h"
+#include "syscall.h"
 
 // Limine searches the loaded kernel for the magic numbers in these objects and
 // writes its answers into them before the kernel starts. The compiler does not
@@ -52,7 +53,7 @@ static volatile struct limine_module_request files_request = {
     .id = LIMINE_MODULE_REQUEST_ID,
 };
 
-enum { MAX_REGIONS = 256, MAX_FILES = 16, LONGEST_NAME = 31 };
+enum { MAX_REGIONS = 256, MAX_FILES = MOST_FILES };
 
 static struct memory_region regions[MAX_REGIONS];
 static struct boot_file files[MAX_FILES];

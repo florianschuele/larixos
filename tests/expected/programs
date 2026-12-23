@@ -6,9 +6,18 @@
 ^PROGRAM CRASH: page fault
 Cause: reading from ffffffff80000000, but the access rights forbid it
 ^Program: spy
-^Cannot start broken: this is not a program for this system
-^Cannot start nowhere: it cannot run at its start address
+^starter: broken cannot start, because
+^  this is not a program for this system
+^starter: nowhere cannot start, because
+^  it cannot run at its start address
 ^count: 1
 ^count: 5
 ^math1: all results right
 ^math2: all results right
+^rights: everything forbidden was refused
+Cause: writing to 0000000020000000, but no memory is mapped there
+^Program: rights
+^starter: count ended
+^starter: spy crashed
+^starter: rights crashed
+^starter: all programs have ended

@@ -1,19 +1,56 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-#include "syscall.h"
+#include "syscall_run.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "kprintf.h"
+#include "memory.h"
+#include "object.h"
+#include "pages.h"
 #include "process.h"
+#include "syscall.h"
 #include "thread.h"
+
+enum { ALL_MEMORY_RIGHTS = RIGHT_READ | RIGHT_WRITE | RIGHT_EXECUTE | RIGHT_GIVE };
+
+// Finds the object of a handle. Every call goes through here, so this is the place
+// where the kernel decides what a program may do.
+static int64_t find(uint64_t number, enum object_type type, uint32_t rights,
+                    struct object **object)
+{
+    const struct handle *handle = handle_find(process_handles(process_current()), number);
+    if (handle == NULL || handle->object->type != type) {
+        return ERROR_BAD_HANDLE;
+    }
+    if ((handle->rights & rights) != rights) {
+        return ERROR_NO_RIGHT;
+    }
+    *object = handle->object;
+    return 0;
+}
+
+static int64_t find_process(uint64_t number, struct process **process)
+{
+    if (number == HANDLE_SELF) {
+        *process = process_current();
+        return 0;
+    }
+    struct object *object;
+    int64_t error = find(number, OBJECT_PROCESS, RIGHT_CONTROL, &object);
+    if (error == 0) {
+        *process = (struct process *)object;
+    }
+    return error;
+}
 
 static int64_t print(uint64_t address, uint64_t length)
 {
-    char text[SYSCALL_PRINT_LONGEST];
+    char text[LONGEST_PRINT];
     if (length > sizeof(text)) {
-        return ERROR_TOO_LARGE;
+        return ERROR_BAD_ARGUMENT;
     }
     if (!process_read(process_current(), address, text, length)) {
         return ERROR_BAD_ADDRESS;
@@ -24,16 +61,134 @@ static int64_t print(uint64_t address, uint64_t length)
     return 0;
 }
 
-int64_t syscall_run(uint64_t number, uint64_t argument_1, uint64_t argument_2)
+// Adds a new object to the table of the current process. Afterwards, the table has
+// the only reference.
+static int64_t add_new(struct object *object, uint32_t rights)
 {
+    int64_t number = handle_add(process_handles(process_current()), object, rights);
+    object_release(object);
+    return number;
+}
+
+static int64_t create_memory(uint64_t size)
+{
+    if (size == 0 || size > LARGEST_MEMORY) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    struct memory *memory = memory_create((size + PAGE_SIZE - 1) / PAGE_SIZE);
+    if (memory == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    return add_new(&memory->object, ALL_MEMORY_RIGHTS);
+}
+
+static int64_t map_memory(uint64_t process_number, uint64_t memory_number,
+                          uint64_t address, uint64_t rights)
+{
+    uint32_t needed = RIGHT_READ;
+    if (rights == MEMORY_WRITE) {
+        needed |= RIGHT_WRITE;
+    } else if (rights == MEMORY_EXECUTE) {
+        needed |= RIGHT_EXECUTE;
+    } else if (rights != MEMORY_READ) {
+        return ERROR_BAD_ARGUMENT;
+    }
+
+    struct process *process;
+    struct object *memory;
+    int64_t error = find_process(process_number, &process);
+    if (error == 0) {
+        error = find(memory_number, OBJECT_MEMORY, needed, &memory);
+    }
+    if (error != 0) {
+        return error;
+    }
+    return process_map(process, (struct memory *)memory, address,
+                       (enum memory_rights)rights);
+}
+
+static int64_t unmap_memory(uint64_t process_number, uint64_t address)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    return error != 0 ? error : process_unmap(process, address);
+}
+
+static int64_t create_process(uint64_t name_address, uint64_t name_length)
+{
+    char name[LONGEST_NAME];
+    if (name_length > sizeof(name)) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    if (!process_read(process_current(), name_address, name, name_length)) {
+        return ERROR_BAD_ADDRESS;
+    }
+    struct process *process = process_create(name, name_length);
+    if (process == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    return add_new((struct object *)process, RIGHT_CONTROL | RIGHT_GIVE);
+}
+
+static int64_t give(uint64_t process_number, uint64_t number, uint64_t rights)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    if (error != 0) {
+        return error;
+    }
+    const struct handle *handle = handle_find(process_handles(process_current()), number);
+    if (handle == NULL) {
+        return ERROR_BAD_HANDLE;
+    }
+    if ((handle->rights & RIGHT_GIVE) == 0 || (rights & ~(uint64_t)handle->rights) != 0) {
+        return ERROR_NO_RIGHT;
+    }
+    return process_give(process, handle->object, (uint32_t)rights);
+}
+
+static int64_t start(uint64_t process_number, uint64_t address, uint64_t stack,
+                     uint64_t argument)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    return error != 0 ? error : process_start(process, address, stack, argument);
+}
+
+static int64_t wait(uint64_t process_number)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    return error != 0 ? error : process_wait(process);
+}
+
+int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
+{
+    const uint64_t *a = arguments;
     switch (number) {
     case SYSCALL_EXIT:
-        thread_exit();
+        process_exit((int64_t)(a[0] & 0xff));
     case SYSCALL_PRINT:
-        return print(argument_1, argument_2);
+        return print(a[0], a[1]);
     case SYSCALL_SLEEP:
-        thread_sleep(argument_1);
+        thread_sleep(a[0]);
         return 0;
+    case SYSCALL_CLOSE:
+        return handle_remove(process_handles(process_current()), a[0]);
+    case SYSCALL_MEMORY_CREATE:
+        return create_memory(a[0]);
+    case SYSCALL_MEMORY_MAP:
+        return map_memory(a[0], a[1], a[2], a[3]);
+    case SYSCALL_MEMORY_UNMAP:
+        return unmap_memory(a[0], a[1]);
+    case SYSCALL_PROCESS_CREATE:
+        return create_process(a[0], a[1]);
+    case SYSCALL_PROCESS_GIVE:
+        return give(a[0], a[1], a[2]);
+    case SYSCALL_PROCESS_START:
+        return start(a[0], a[1], a[2], a[3]);
+    case SYSCALL_PROCESS_WAIT:
+        return wait(a[0]);
     default:
         return ERROR_UNKNOWN_CALL;
     }
