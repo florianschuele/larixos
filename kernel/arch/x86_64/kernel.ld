@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright 2026 Florian Schuele
+   SPDX-License-Identifier: Apache-2.0 */
 
 ENTRY(kernel_main)
 

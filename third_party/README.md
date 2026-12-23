@@ -1,10 +1,10 @@
 # Third-party code
 
-This file lists all code in LarixOS that comes from other projects.
+This file lists all code from other projects that is part of LarixOS or its disk image.
 
 | Component | Version | Licence | Location | Changes |
 |---|---|---|---|---|
-| *none yet* | | | | |
+| [Limine](https://github.com/Limine-Bootloader/Limine) boot loader | 12.12.0 | BSD-2-Clause, parts under 0BSD and MIT | Downloaded by the build, not in this repository | none |
 
 ## Rules
 
@@ -12,6 +12,7 @@ This file lists all code in LarixOS that comes from other projects.
 - MPL-2.0 needs a decision for each case. The affected files stay under MPL-2.0.
 - GPL and LGPL code is not copied or translated into the kernel or the base system.
 - Every component keeps its original copyright and licence notices.
+- A disk image that is passed on must come with the `LICENSE` and `3RDPARTY.md` files of the Limine release.
 - Every component is added to this table in the same commit that adds the code.
 
 Build and test tools such as QEMU and GDB are not part of LarixOS and are not listed here.

@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the intended structure of LarixOS. Nothing described here is implemented yet. Each section links to the decision record that explains the reasons.
+This document describes the intended structure of LarixOS. Most of it is not implemented yet. Each section links to the decision record that explains the reasons.
 
 ## Overview
 
@@ -58,7 +58,7 @@ x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portab
 
 ## Boot
 
-The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). The kernel depends on neither. It reads a small start-up structure that contains the memory map, the screen and the location of the first programs.
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. The rest of the kernel will read a small start-up structure that contains the memory map, the screen and the location of the first programs.
 
 ## Repository layout
 
@@ -67,6 +67,7 @@ Folders are created when they are first needed.
 ```text
 kernel/              common kernel code, C
 kernel/arch/x86_64/  CPU-specific code, C and assembly
+kernel/boot/         hand-over from the boot loader, C
 drivers/             one folder per driver, Rust
 services/            files, network, driver supervisor, Rust
 lib/                 message and hardware access libraries

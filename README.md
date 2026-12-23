@@ -2,7 +2,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. A first kernel image can be built, but it only halts the CPU and does not boot yet.
+> **Status: early development.** The basic architecture is decided. A first kernel boots in QEMU, but it only halts the CPU and prints nothing yet.
 
 ## Design goals
 
@@ -32,7 +32,20 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 
 ## Building
 
-`make` builds the kernel image `build/larix.elf`. It needs Clang, LLD and GNU Make. There is no bootable disk image yet.
+On Ubuntu 24.04, install the tools:
+
+```bash
+sudo apt install make clang lld gdb qemu-system-x86 ovmf mtools fdisk curl xz-utils
+```
+
+| Command | Result |
+|---|---|
+| `make` | Builds the disk image `build/larixos.img` |
+| `make run` | Starts the image in QEMU. The screen stays black for now |
+| `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
+| `make clean` | Removes everything that was built |
+
+The first build downloads the Limine boot loader and checks it against a fixed checksum.
 
 ## Documentation
 

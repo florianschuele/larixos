@@ -1,3 +1,4 @@
+# Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 
 ARCH  := x86_64
@@ -8,7 +9,7 @@ LD := ld.lld
 
 KERNEL        := $(BUILD)/larix.elf
 KERNEL_SCRIPT := kernel/arch/$(ARCH)/kernel.ld
-KERNEL_SRC    := $(wildcard kernel/*.c kernel/arch/$(ARCH)/*.c)
+KERNEL_SRC    := $(wildcard kernel/*.c kernel/boot/*.c kernel/arch/$(ARCH)/*.c)
 KERNEL_OBJ    := $(KERNEL_SRC:%.c=$(BUILD)/%.o)
 
 WARNINGS := -Wall -Wextra -Wpedantic -Werror \
@@ -34,8 +35,43 @@ KERNEL_CFLAGS += -fno-stack-protector -fno-asynchronous-unwind-tables
 KERNEL_LDFLAGS := -static -nostdlib --fatal-warnings \
                   -z max-page-size=4096 -z noexecstack -T $(KERNEL_SCRIPT)
 
-.PHONY: all clean
-all: $(KERNEL)
+# The boot loader is downloaded once and checked against this checksum.
+LIMINE_VERSION := 12.12.0
+LIMINE_SHA256  := 112c67884dcd7c9d3c2305fa039776915ac1bd7d3eb971cb3e744ebb9218ad30
+LIMINE_URL     := https://github.com/Limine-Bootloader/Limine/releases/download/v$(LIMINE_VERSION)/limine-binary.tar.xz
+LIMINE_ARCHIVE := downloads/limine-$(LIMINE_VERSION).tar.xz
+LIMINE_EFI     := $(BUILD)/limine/BOOTX64.EFI
+LIMINE_CONF    := kernel/boot/limine.conf
+
+IMAGE := $(BUILD)/larixos.img
+
+# UEFI firmware for QEMU. It stores its settings in the second file, so each
+# build uses its own copy.
+OVMF_CODE := /usr/share/OVMF/OVMF_CODE_4M.fd
+OVMF_VARS := /usr/share/OVMF/OVMF_VARS_4M.fd
+UEFI_VARS := $(BUILD)/uefi-vars.fd
+
+QEMU       := qemu-system-x86_64
+QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot \
+              -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
+              -drive if=pflash,format=raw,file=$(UEFI_VARS) \
+              -drive format=raw,file=$(IMAGE)
+
+.PHONY: all run debug clean distclean
+.DELETE_ON_ERROR:
+
+all: $(IMAGE)
+
+# Starts the image in QEMU.
+run: $(IMAGE) $(UEFI_VARS)
+	$(QEMU) $(QEMU_FLAGS)
+
+# Starts QEMU paused and lets the debugger stop at the first kernel line.
+# setsid keeps Ctrl+C in the debugger from ending QEMU.
+debug: $(IMAGE) $(UEFI_VARS)
+	@setsid $(QEMU) $(QEMU_FLAGS) -S -gdb tcp:127.0.0.1:1234 & \
+	gdb -q -x tools/debug.gdb $(KERNEL); \
+	kill $$! 2>/dev/null || true
 
 $(KERNEL): $(KERNEL_OBJ) $(KERNEL_SCRIPT) Makefile
 	$(LD) $(KERNEL_LDFLAGS) -o $@ $(KERNEL_OBJ)
@@ -46,7 +82,27 @@ $(BUILD)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(KERNEL_CFLAGS) -MMD -MP -c -o $@ $<
 
+$(LIMINE_ARCHIVE):
+	@mkdir -p $(@D)
+	curl -fsSL -o $@ $(LIMINE_URL)
+	echo "$(LIMINE_SHA256)  $@" | sha256sum -c -
+
+$(LIMINE_EFI): $(LIMINE_ARCHIVE)
+	@mkdir -p $(@D)
+	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
+
+$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF)
+
+$(UEFI_VARS): $(OVMF_VARS)
+	@mkdir -p $(@D)
+	cp $< $@
+
 clean:
 	rm -rf $(BUILD)
+
+# Also removes the downloaded boot loader.
+distclean: clean
+	rm -rf downloads
 
 -include $(KERNEL_OBJ:.o=.d)

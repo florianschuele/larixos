@@ -1,3 +1,4 @@
+// Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 //
 // The functions that every CPU-specific part of the kernel provides. Common
