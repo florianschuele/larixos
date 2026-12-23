@@ -9,11 +9,12 @@
 
 set -eu
 
-if [ $# -ne 4 ]; then
-    echo "usage: $0 IMAGE KERNEL LIMINE_EFI LIMINE_CONF" >&2
+if [ $# -lt 4 ]; then
+    echo "usage: $0 IMAGE KERNEL LIMINE_EFI LIMINE_CONF [PROGRAM...]" >&2
     exit 2
 fi
 image=$1 kernel=$2 limine_efi=$3 limine_conf=$4
+shift 4
 
 # sfdisk is outside the search path of normal users on some systems.
 PATH=$PATH:/usr/sbin:/sbin
@@ -32,7 +33,17 @@ printf 'label: gpt\nstart=%d, size=%d, type=uefi\n' "$start" "$size" |
 # mtools addresses a partition inside an image as FILE@@OFFSET.
 partition=$image@@$((start * 512))
 mformat -i "$partition" -F -c 1 -T "$size" -H "$start" -v LARIXOS ::
-mmd -i "$partition" ::/EFI ::/EFI/BOOT
+mmd -i "$partition" ::/EFI ::/EFI/BOOT ::/programs
 mcopy -i "$partition" "$limine_efi" ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i "$partition" "$limine_conf" ::/EFI/BOOT/limine.conf
 mcopy -i "$partition" "$kernel" ::/larix.elf
+
+# The boot loader loads every program that its settings list.
+{
+    cat "$limine_conf"
+    for program in "$@"; do
+        echo "    module_path: boot():/programs/$(basename "$program")"
+    done
+} | mcopy -i "$partition" - ::/EFI/BOOT/limine.conf
+for program in "$@"; do
+    mcopy -i "$partition" "$program" ::/programs/
+done

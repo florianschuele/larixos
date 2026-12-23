@@ -21,6 +21,16 @@ _Noreturn void arch_start(const struct boot_info *info);
 #define ARCH_USER_START 0x10000ULL
 #define ARCH_USER_END 0x00007ffffffff000ULL
 
+// How the ELF format names this CPU.
+enum { ARCH_ELF_CPU = 62 };
+
+// The floating-point registers. The kernel itself never uses them, so they are
+// saved only when another program runs. A new state is all zeros at first.
+enum { ARCH_FLOAT_STATE_SIZE = 512 };
+void arch_float_prepare(void *state);
+void arch_float_save(void *state);
+void arch_float_load(const void *state);
+
 // The address space of a process is identified by a number other than 0.
 // Creating one returns 0 if there is not enough memory. Destroying one also frees
 // all memory in it.

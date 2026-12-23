@@ -9,6 +9,7 @@
 #include "kprintf.h"
 #include "pages.h"
 #include "panic.h"
+#include "program.h"
 #include "screen.h"
 #include "thread.h"
 #include "welcome.h"
@@ -94,6 +95,9 @@ _Noreturn void kernel_main(const struct boot_info *info)
     if (!thread_create("clock", PRIORITY_NORMAL, run_clock, NULL) ||
         !thread_create("keyboard", PRIORITY_NORMAL, run_keyboard, NULL)) {
         panic("not enough memory for the first threads");
+    }
+    for (size_t i = 0; i < info->file_count; i++) {
+        program_start(&info->files[i]);
     }
     thread_exit();
 }

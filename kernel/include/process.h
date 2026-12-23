@@ -41,7 +41,8 @@ bool process_fill(struct process *process, uint64_t address, const void *data,
 bool process_read(struct process *process, uint64_t address, void *data, size_t size);
 
 // Starts a thread in the process. The process is freed when its last thread ends.
-// Returns false if there is not enough memory.
+// Returns false if the process has no memory at the address, or if there is not
+// enough memory for the thread.
 bool process_start(struct process *process, uint64_t address, uint64_t stack);
 
 // Frees a process that was never started.

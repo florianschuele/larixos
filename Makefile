@@ -67,7 +67,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test boot-test kernel-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -80,6 +80,10 @@ run: $(IMAGE) $(UEFI_VARS)
 crash: $(BUILD)/test-kernels/page-fault.img $(UEFI_VARS)
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$< -serial stdio
 
+# Shows several programs at once, one of which does something forbidden.
+demo: $(BUILD)/programs.img $(UEFI_VARS)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$< -serial stdio
+
 # Starts QEMU paused and lets the debugger stop at the first kernel line.
 # setsid keeps Ctrl+C in the debugger from ending QEMU. Serial output appears
 # between the output of the debugger.
@@ -89,7 +93,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test kernel-test size
+check: rules lint unit-test boot-test kernel-test program-test size
 
 rules:
 	@tools/check-rules.sh
@@ -106,7 +110,7 @@ lint:
 TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
                -fsanitize=address,undefined -fno-sanitize-recover=all
 
-UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test scancode_test pages_test heap_test)
+UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test scancode_test pages_test heap_test elf_test)
 
 unit-test: $(UNIT_TESTS)
 	@for test in $^; do $$test || exit 1; done
@@ -116,6 +120,7 @@ $(BUILD)/tests/screen_test: tests/screen_test.c kernel/screen.c $(BUILD)/kernel/
 $(BUILD)/tests/welcome_test: tests/welcome_test.c kernel/welcome.c kernel/screen.c $(BUILD)/kernel/font.c $(BUILD)/kernel/logo.c
 $(BUILD)/tests/pages_test: tests/pages_test.c kernel/pages.c
 $(BUILD)/tests/heap_test: tests/heap_test.c kernel/heap.c kernel/pages.c
+$(BUILD)/tests/elf_test: tests/elf_test.c kernel/elf.c
 $(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c kernel/arch/$(ARCH)/fadt.c
 $(BUILD)/tests/scancode_test: tests/scancode_test.c kernel/arch/$(ARCH)/scancode.c
 $(BUILD)/tests/acpi_test $(BUILD)/tests/scancode_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
@@ -166,6 +171,35 @@ $(BUILD)/test-kernels/%.elf: $(BUILD)/test-kernels/%.o $(filter-out $(BUILD)/ker
 
 $(BUILD)/test-kernels/%.img: $(BUILD)/test-kernels/%.elf $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
 	tools/make-image.sh $@ $< $(LIMINE_EFI) $(LIMINE_CONF)
+
+# Programs for tests. They run on the normal kernel. The last two cannot start: one
+# has an impossible start address, the other is no program at all.
+PROGRAMS := $(addprefix $(BUILD)/programs/,math1 math2 count spy nowhere broken)
+
+PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -g \
+                  $(WARNINGS) -fno-pic -fno-stack-protector \
+                  -fno-asynchronous-unwind-tables -Ikernel/include
+
+program-test: $(BUILD)/programs.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
+
+$(BUILD)/programs/count $(BUILD)/programs/spy: $(BUILD)/programs/%: tests/programs/%.c
+$(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c
+$(BUILD)/programs/nowhere: tests/programs/count.c
+$(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
+$(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
+$(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
+
+$(filter-out %/broken,$(PROGRAMS)): tests/programs/start.c tests/programs/larix.h kernel/include/syscall.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
+
+$(BUILD)/programs/broken: Makefile
+	@mkdir -p $(@D)
+	echo "This is only text." > $@
 
 size: $(KERNEL)
 	@tools/kernel-size.sh $(KERNEL)

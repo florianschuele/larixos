@@ -38,6 +38,13 @@ struct screen {
     unsigned blue_shift;
 };
 
+// A file that the boot loader has loaded together with the kernel.
+struct boot_file {
+    const char *name;
+    const void *data;
+    size_t size;
+};
+
 struct boot_info {
     const struct memory_region *memory; // Sorted by start address.
     size_t memory_count;
@@ -47,6 +54,8 @@ struct boot_info {
     uint64_t physical_map;
     uint64_t kernel;  // Physical address of the kernel, which is in one piece.
     const void *acpi; // Start of the ACPI tables, or NULL.
+    const struct boot_file *files; // The first programs.
+    size_t file_count;
 };
 
 // The start of the common kernel code. kernel/boot/ calls arch_start() when the

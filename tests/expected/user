@@ -16,8 +16,6 @@ Cause: reading from 0000000000000000, but no memory is mapped there
 ^PROGRAM CRASH: general protection fault
 ^Program: block_interrupts
 ^Program: use_port
-^PROGRAM CRASH: floating-point unit not available
-^Program: floating_point
 ^All wrong arguments refused
 ^0 wrong mappings accepted
 ^Too much memory: refused

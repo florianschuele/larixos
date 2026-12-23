@@ -62,7 +62,7 @@ x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portab
 
 ## Boot
 
-The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map, the screen, and the locations of the kernel and the ACPI tables. The location of the first programs will follow.
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map, the screen, the first programs, and the locations of the kernel and the ACPI tables.
 
 ## Memory
 
@@ -92,7 +92,7 @@ Each process has its own address space. Programs run in the unprivileged mode of
 
 A program calls the kernel with the instruction `syscall`. The calls are listed in [syscall.h](../kernel/include/syscall.h). The kernel never uses an address from a program directly. It looks up in the page tables of the process where the memory is, so a wrong address only leads to an error.
 
-Programs cannot use floating-point registers yet, because the kernel does not save them.
+Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel reads them in the ELF format. It accepts only programs with fixed addresses and without shared libraries.
 
 ## Repository layout
 

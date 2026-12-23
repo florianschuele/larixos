@@ -1,0 +1,14 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^spy: reading the memory of the kernel
+^PROGRAM CRASH: page fault
+Cause: reading from ffffffff80000000, but the access rights forbid it
+^Program: spy
+^Cannot start broken: this is not a program for this system
+^Cannot start nowhere: it cannot run at its start address
+^count: 1
+^count: 5
+^math1: all results right
+^math2: all results right

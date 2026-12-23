@@ -47,10 +47,17 @@ static volatile struct limine_executable_address_request kernel_request = {
     .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST_ID,
 };
 
-enum { MAX_REGIONS = 256 };
+__attribute__((used, aligned(8)))
+static volatile struct limine_module_request files_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+};
+
+enum { MAX_REGIONS = 256, MAX_FILES = 16, LONGEST_NAME = 31 };
 
 static struct memory_region regions[MAX_REGIONS];
-static struct boot_info boot_info = {.memory = regions};
+static struct boot_file files[MAX_FILES];
+static char file_names[MAX_FILES][LONGEST_NAME + 1];
+static struct boot_info boot_info = {.memory = regions, .files = files};
 
 _Noreturn void boot_start(void);
 
@@ -142,6 +149,40 @@ static void translate_addresses(void)
     }
 }
 
+// The path is in memory that the kernel uses for other things later, so the name of
+// the file is copied.
+static void copy_name(char *name, const char *path)
+{
+    size_t length = 0;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/') {
+            length = 0;
+        } else if (length < LONGEST_NAME) {
+            name[length++] = *p;
+        }
+    }
+    name[length] = '\0';
+}
+
+static void translate_files(void)
+{
+    const struct limine_module_response *response = files_request.response;
+    if (response == NULL) {
+        return;
+    }
+    if (response->module_count > MAX_FILES) {
+        fail("too many programs");
+    }
+    for (size_t i = 0; i < response->module_count; i++) {
+        const struct limine_file *file = response->modules[i];
+        copy_name(file_names[i], file->path);
+        files[i] = (struct boot_file){
+            .name = file_names[i], .data = file->address, .size = file->size,
+        };
+    }
+    boot_info.file_count = response->module_count;
+}
+
 // Entry point of the kernel, named in the linker script. Limine jumps here with
 // a valid stack and interrupts disabled. There is no caller to return to.
 _Noreturn void boot_start(void)
@@ -152,5 +193,6 @@ _Noreturn void boot_start(void)
     translate_screen();
     translate_memory_map();
     translate_addresses();
+    translate_files();
     arch_start(&boot_info);
 }

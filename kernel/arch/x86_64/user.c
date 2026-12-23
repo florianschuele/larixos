@@ -44,11 +44,34 @@ void user_init(void)
     write_msr(SFMASK, FLAG_TRAP | FLAG_INTERRUPTS | FLAG_DIRECTION | FLAG_ACCESS);
     write_msr(KERNEL_GS_BASE, (uintptr_t)&core);
 
-    // The floating-point registers are not saved when threads switch, so programs
-    // must not use them. Bit 2 makes the CPU report every attempt.
+    // Allows floating-point instructions, both the older ones and SSE.
+    enum { CR0_WAIT = 1 << 1, CR0_REPORT_ERRORS = 1 << 5 };
+    enum { CR4_SSE = 1 << 9, CR4_REPORT_SSE_ERRORS = 1 << 10 };
     uint64_t cr0;
     __asm__ volatile("movq %%cr0, %0" : "=r"(cr0));
-    __asm__ volatile("movq %0, %%cr0" : : "r"(cr0 | 1 << 2));
+    __asm__ volatile("movq %0, %%cr0" : : "r"(cr0 | CR0_WAIT | CR0_REPORT_ERRORS));
+    uint64_t cr4;
+    __asm__ volatile("movq %%cr4, %0" : "=r"(cr4));
+    __asm__ volatile("movq %0, %%cr4" : : "r"(cr4 | CR4_SSE | CR4_REPORT_SSE_ERRORS));
+}
+
+void arch_float_prepare(void *state)
+{
+    // The usual settings: normal precision, and errors lead to special results
+    // instead of exceptions.
+    uint8_t *bytes = state;
+    *(uint16_t *)bytes = 0x37f;
+    *(uint32_t *)(bytes + 24) = 0x1f80;
+}
+
+void arch_float_save(void *state)
+{
+    __asm__ volatile("fxsave64 (%0)" : : "r"(state) : "memory");
+}
+
+void arch_float_load(const void *state)
+{
+    __asm__ volatile("fxrstor64 (%0)" : : "r"(state) : "memory");
 }
 
 void arch_user_set_stack(void *stack)

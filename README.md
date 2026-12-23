@@ -9,7 +9,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, shows a running clock, and repeats what is typed on the keyboard. A crash leads to a report with the registers and a stack trace.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, shows a running clock, and repeats what is typed on the keyboard. It runs several programs at once, each in its own address space, and stops only the one that does something forbidden. There are no drivers, files or messages between programs yet.
 
 ![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
@@ -37,7 +37,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 2 | Interrupts, timer, keyboard | done |
 | 3 | Memory management | done |
 | 4 | Threads and scheduling | done |
-| 5a | User space, system calls, processes | in progress |
+| 5a | User space, system calls, processes | done |
 | 5b | Messaging, first Rust program | planned |
 | 6 | Driver processes and supervisor, storage, files | planned |
 | 7 | C library, shell, basic tools | planned |
@@ -57,6 +57,7 @@ sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-syst
 |---|---|
 | `make` | Builds the disk image `build/larixos.img` |
 | `make run` | Starts the image in QEMU, with the serial port in the terminal |
+| `make demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
 | `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
 | `make check` | Runs all automatic checks: source rules, static analysis, unit tests, test kernels in QEMU, and a size report |

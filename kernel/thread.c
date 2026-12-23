@@ -21,6 +21,7 @@ struct thread {
     uint64_t wake_at;    // For sleeping threads, in milliseconds.
     void *stack;         // NULL for the first thread, which uses the initial one.
     void *position;      // In its stack, while it is not running.
+    void *float_state;   // While it is not running. NULL for a thread of the kernel.
     thread_function *function;
     void *argument;
 };
@@ -89,6 +90,7 @@ static void free_ended(void)
         if (thread->process != NULL) {
             process_thread_ended(thread->process);
         }
+        heap_free(thread->float_state);
         heap_free(thread);
     }
 }
@@ -103,6 +105,12 @@ static void switch_to_next(void)
     cpu.current = next;
     arch_space_use(process_space(next->process));
     arch_user_set_stack(next->stack);
+    if (previous->float_state != NULL) {
+        arch_float_save(previous->float_state);
+    }
+    if (next->float_state != NULL) {
+        arch_float_load(next->float_state);
+    }
     arch_stack_switch(&previous->position, next->position);
     // Some time later, another thread has switched back to this one.
     free_ended();
@@ -148,9 +156,17 @@ bool thread_create_in(struct process *process, const char *name, unsigned priori
         return false;
     }
     void *stack = arch_stack_create();
-    if (stack == NULL) {
+    void *float_state = process != NULL ? heap_allocate(ARCH_FLOAT_STATE_SIZE) : NULL;
+    if (stack == NULL || (process != NULL && float_state == NULL)) {
+        if (stack != NULL) {
+            arch_stack_free(stack);
+        }
+        heap_free(float_state);
         heap_free(thread);
         return false;
+    }
+    if (float_state != NULL) {
+        arch_float_prepare(float_state);
     }
 
     *thread = (struct thread){
@@ -159,6 +175,7 @@ bool thread_create_in(struct process *process, const char *name, unsigned priori
         .priority = priority,
         .stack = stack,
         .position = arch_stack_prepare(stack, start),
+        .float_state = float_state,
         .function = function,
         .argument = argument,
     };

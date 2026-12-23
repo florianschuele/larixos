@@ -57,7 +57,8 @@ bool process_add_memory(struct process *process, uint64_t address, uint64_t size
                         enum memory_rights rights)
 {
     if (address % PAGE_SIZE != 0 || size % PAGE_SIZE != 0 || address < ARCH_USER_START ||
-        address > ARCH_USER_END || size > ARCH_USER_END - address) {
+        address > ARCH_USER_END || size > ARCH_USER_END - address ||
+        size / PAGE_SIZE > pages_available()) {
         return false;
     }
     for (uint64_t end = address + size; address < end; address += PAGE_SIZE) {
@@ -133,6 +134,10 @@ static void enter(void *argument)
 
 bool process_start(struct process *process, uint64_t address, uint64_t stack)
 {
+    // Jumping to an address that cannot exist would crash the kernel, not the program.
+    if (arch_space_find(process->space, address) == 0) {
+        return false;
+    }
     process->start_address = address;
     process->start_stack = stack;
     if (!thread_create_in(process, process->name, PRIORITY_NORMAL, enter, process)) {

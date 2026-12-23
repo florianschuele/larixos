@@ -61,7 +61,6 @@ PROGRAM(null_pointer, "xorl %eax, %eax\n movl (%rax), %ebx\n"
 PROGRAM(block_interrupts, "cli\n" PRINT("NOT STOPPED\\n") EXIT);
 PROGRAM(use_port, "movl $0x3f8, %edx\n movb $'X', %al\n outb %al, %dx\n"
         PRINT("NOT STOPPED\\n") EXIT);
-PROGRAM(floating_point, "fld1\n" PRINT("NOT STOPPED\\n") EXIT);
 
 // Must not come back at once because of an overflow.
 PROGRAM(sleep_forever, "movq $-1, %rdi\n" CALL(SYSCALL_SLEEP) PRINT("WOKE UP\n") EXIT);
@@ -111,7 +110,6 @@ static void start_all(void)
     START(null_pointer);
     START(block_interrupts);
     START(use_port);
-    START(floating_point);
     START(wrong_arguments);
     thread_sleep(1000);
 }

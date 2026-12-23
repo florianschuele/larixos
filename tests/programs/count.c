@@ -1,0 +1,17 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+//
+// Counts slowly, to show that it keeps running whatever other programs do.
+
+#include "larix.h"
+
+int main(void)
+{
+    static char line[] = "count: 0\n";
+    for (int i = 0; i < 5; i++) {
+        line[sizeof("count: ") - 1]++;
+        print(line);
+        sleep(20);
+    }
+    return 0;
+}
