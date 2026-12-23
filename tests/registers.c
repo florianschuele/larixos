@@ -9,6 +9,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "pages.h"
 
 #define ALL_REGISTERS \
     "rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15"
@@ -46,6 +47,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
 {
     arch_serial_init();
     arch_exceptions_init();
+    pages_init(info);
     arch_interrupts_init(info);
 
     uint64_t before = arch_uptime_ms();

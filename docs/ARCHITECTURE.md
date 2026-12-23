@@ -90,7 +90,7 @@ docs/decisions/      one file per decision
 | [D3](decisions/D03-language.md) | Languages | accepted |
 | [D4](decisions/D04-cpu-and-portability.md) | CPU and portability | accepted |
 | [D5](decisions/D05-boot-method.md) | Boot method | accepted |
-| D6 | Memory management | open |
+| [D6](decisions/D06-memory-management.md) | Memory management | accepted for the kernel, open for programs |
 | D7 | Scheduling and multi-core | open |
 | D8 | Unix compatibility | open |
 | D9 | Security model | open |

@@ -6,10 +6,8 @@
 
 #include <stdint.h>
 
-#include "boot.h"
-
 // Makes one page (4 KiB) of device registers accessible and returns its
 // address. The physical address must be the start of a page.
-volatile uint32_t *map_device(const struct boot_info *info, uint64_t physical);
+volatile uint32_t *map_device(uint64_t physical);
 
 #endif

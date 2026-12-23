@@ -7,6 +7,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "pages.h"
 #include "screen.h"
 #include "welcome.h"
 
@@ -21,19 +22,13 @@ static const char *const memory_type_names[] = {
 
 static void print_memory_map(const struct boot_info *info)
 {
-    uint64_t free = 0;
-
     kprintf("Memory map:\n");
     for (size_t i = 0; i < info->memory_count; i++) {
         const struct memory_region *region = &info->memory[i];
         kprintf("  %016lx - %016lx  %8lu KiB  %s\n", region->start,
                 region->start + region->size - 1, region->size / 1024,
                 memory_type_names[region->type]);
-        if (region->type == MEMORY_FREE) {
-            free += region->size;
-        }
     }
-    kprintf("%lu MiB free\n", free / (1024UL * 1024));
 }
 
 // Shows a typed character. Backspace never goes back further than the start of
@@ -88,6 +83,8 @@ _Noreturn void kernel_main(const struct boot_info *info)
         kprintf("No usable screen\n");
     }
     print_memory_map(info);
+    pages_init(info);
+    kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     arch_interrupts_init(info);
     while (arch_uptime_ms() == 0) {
         arch_wait_for_interrupt();

@@ -104,8 +104,8 @@ void apic_init(const struct boot_info *info)
         panic("the local APIC is in x2APIC mode, which is not supported yet");
     }
 
-    local_apic = map_device(info, controllers.local_apic);
-    io_apic = map_device(info, controllers.io_apic);
+    local_apic = map_device(controllers.local_apic);
+    io_apic = map_device(controllers.io_apic);
 
     kprintf("Local APIC: %lx, version %x\n", controllers.local_apic,
             local_read(LOCAL_VERSION) & 0xff);

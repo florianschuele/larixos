@@ -18,7 +18,8 @@ _Noreturn void arch_halt(void);
 // restart the machine.
 void arch_exceptions_init(void);
 
-// Finds the interrupt controllers and starts the timer and the keyboard.
+// Finds the interrupt controllers and starts the timer and the keyboard. Needs
+// pages_init().
 void arch_interrupts_init(const struct boot_info *info);
 
 // Sleeps until an interrupt has been handled. Interrupts are blocked everywhere

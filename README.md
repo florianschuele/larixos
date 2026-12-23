@@ -29,7 +29,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 0 | Build system, QEMU image, debugging, automatic checks | done |
 | 1 | Boot, serial and screen output, crash reports | done |
 | 2 | Interrupts, timer, keyboard | done |
-| 3 | Memory management | planned |
+| 3 | Memory management | in progress |
 | 4 | Threads and scheduling | planned |
 | 5a | User space, system calls, processes | planned |
 | 5b | Messaging, first Rust program | planned |
