@@ -48,6 +48,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_serial_init();
     arch_exceptions_init();
     pages_init(info);
+    arch_paging_init(info);
     arch_interrupts_init(info);
 
     uint64_t before = arch_uptime_ms();

@@ -17,6 +17,7 @@ static const char *const memory_type_names[] = {
     [MEMORY_KERNEL] = "kernel",
     [MEMORY_SCREEN] = "screen",
     [MEMORY_ACPI_TABLES] = "ACPI tables",
+    [MEMORY_FIRMWARE] = "firmware",
     [MEMORY_RESERVED] = "reserved",
 };
 
@@ -84,6 +85,8 @@ _Noreturn void kernel_main(const struct boot_info *info)
     }
     print_memory_map(info);
     pages_init(info);
+    arch_paging_init(info);
+    pages_add_boot_data(info);
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     arch_interrupts_init(info);
     while (arch_uptime_ms() == 0) {

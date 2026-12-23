@@ -1,0 +1,7 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+KERNEL CRASH: page fault
+Cause: running code at ffffffff80[0-9a-f]*, but the access rights forbid it
+The system is halted

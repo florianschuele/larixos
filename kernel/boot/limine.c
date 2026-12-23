@@ -42,6 +42,11 @@ static volatile struct limine_rsdp_request acpi_request = {
     .id = LIMINE_RSDP_REQUEST_ID,
 };
 
+__attribute__((used, aligned(8)))
+static volatile struct limine_executable_address_request kernel_request = {
+    .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST_ID,
+};
+
 enum { MAX_REGIONS = 256 };
 
 static struct memory_region regions[MAX_REGIONS];
@@ -70,6 +75,9 @@ static enum memory_type translate_type(uint64_t type)
         return MEMORY_SCREEN;
     case LIMINE_MEMMAP_ACPI_RECLAIMABLE:
         return MEMORY_ACPI_TABLES;
+    case LIMINE_MEMMAP_ACPI_NVS:
+    case LIMINE_MEMMAP_RESERVED_MAPPED:
+        return MEMORY_FIRMWARE;
     default:
         // Reserved or broken memory, and all types added in the future.
         return MEMORY_RESERVED;
@@ -124,10 +132,11 @@ static void translate_screen(void)
 
 static void translate_addresses(void)
 {
-    if (physical_map_request.response == NULL) {
-        fail("the boot loader does not map the physical memory");
+    if (physical_map_request.response == NULL || kernel_request.response == NULL) {
+        fail("the boot loader does not say where the memory is mapped");
     }
     boot_info.physical_map = physical_map_request.response->offset;
+    boot_info.kernel = kernel_request.response->physical_base;
     if (acpi_request.response != NULL) {
         boot_info.acpi = acpi_request.response->address;
     }
@@ -143,5 +152,5 @@ _Noreturn void boot_start(void)
     translate_screen();
     translate_memory_map();
     translate_addresses();
-    kernel_main(&boot_info);
+    arch_start(&boot_info);
 }

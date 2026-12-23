@@ -9,6 +9,7 @@
 #include "arch.h"
 #include "boot.h"
 #include "kprintf.h"
+#include "pages.h"
 #include "screen.h"
 
 #if defined(CRASH_divide)
@@ -35,6 +36,27 @@ __attribute__((noinline)) static void crash(void)
 {
     __asm__ volatile("movq %0, %%rsp\n pushq $0" : : "r"(0xdead0000UL));
 }
+#elif defined(CRASH_stack_overflow)
+__attribute__((noinline)) static void crash(void)
+{
+    static volatile int depth;
+    depth++;
+    if (depth > 0) {
+        crash();
+    }
+    depth--; // Keeps the compiler from turning the call into a loop.
+}
+#elif defined(CRASH_write_code)
+__attribute__((noinline)) static void crash(void)
+{
+    *(volatile uint8_t *)(uintptr_t)kprintf = 0;
+}
+#elif defined(CRASH_run_data)
+__attribute__((noinline)) static void crash(void)
+{
+    static uint8_t return_instruction[] = {0xc3};
+    __asm__ volatile("call *%0" : : "r"(return_instruction));
+}
 #endif
 
 _Noreturn void kernel_main(const struct boot_info *info)
@@ -42,6 +64,8 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_serial_init();
     arch_exceptions_init();
     screen_init(&info->screen);
+    pages_init(info);
+    arch_paging_init(info);
     kprintf("Crashing on purpose\n");
     crash();
 #if defined(CRASH_twice)

@@ -17,6 +17,7 @@ enum memory_type {
     MEMORY_KERNEL,      // The kernel and files loaded with it.
     MEMORY_SCREEN,
     MEMORY_ACPI_TABLES, // Hardware description. Free once it has been read.
+    MEMORY_FIRMWARE,    // In use by the firmware. Can also contain ACPI tables.
     MEMORY_RESERVED,    // Must not be touched.
 };
 
@@ -44,11 +45,12 @@ struct boot_info {
     // The boot loader maps all memory a second time, starting at this address.
     // Physical address N is at physical_map + N.
     uint64_t physical_map;
+    uint64_t kernel;  // Physical address of the kernel, which is in one piece.
     const void *acpi; // Start of the ACPI tables, or NULL.
 };
 
-// The start of the common kernel code. kernel/boot/ calls it when the
-// structure is complete.
+// The start of the common kernel code. kernel/boot/ calls arch_start() when the
+// structure is complete, which leads here.
 _Noreturn void kernel_main(const struct boot_info *info);
 
 #endif

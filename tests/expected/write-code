@@ -1,0 +1,8 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+KERNEL CRASH: page fault
+Cause: writing to ffffffff80[0-9a-f]*, but the access rights forbid it
+at   [0-9a-f]*  crash at crash.c
+The system is halted

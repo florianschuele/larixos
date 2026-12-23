@@ -18,14 +18,19 @@ SECTIONS
        it, and -mcmodel=kernel relies on it. */
     . = 0xffffffff80000000;
 
+    kernel_code = .;
     .text : { *(.text .text.*) } :text
 
     . = ALIGN(4096);
+    kernel_constants = .;
     .rodata : { *(.rodata .rodata.*) } :rodata
 
     . = ALIGN(4096);
+    kernel_data = .;
     .data : { *(.data .data.*) } :data
     .bss : { *(.bss .bss.*) } :data
+    . = ALIGN(4096);
+    kernel_end = .;
 
     /DISCARD/ : { *(.comment) *(.note .note.*) *(.eh_frame .eh_frame.*) }
 }

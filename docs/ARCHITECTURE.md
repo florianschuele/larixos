@@ -60,7 +60,21 @@ x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portab
 
 ## Boot
 
-The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map, the screen and the location of the ACPI tables. The location of the first programs will follow.
+The kernel is started by the Limine boot loader, which will later be replaced by a UEFI loader of our own ([D5](decisions/D05-boot-method.md)). Only the code in `kernel/boot/` knows the boot loader. It fills in a small start-up structure, defined in `kernel/include/boot.h`, and the rest of the kernel reads only that. So far it contains the memory map, the screen, and the locations of the kernel and the ACPI tables. The location of the first programs will follow.
+
+## Memory
+
+The kernel tracks free memory with a bitmap and maps all memory permanently ([D6](decisions/D06-memory-management.md)). It sets up its own page tables early during start-up. The upper half of the address space belongs to the kernel, the lower half is reserved for programs.
+
+| Address | Content | Access |
+|---|---|---|
+| `ffff800000000000` | all memory, permanently mapped | read, write. Firmware data and the kernel itself only read |
+| `ffffffff80000000` | kernel code | read, execute |
+| | constants | read |
+| | variables, kernel stack | read, write |
+| `ffffffffc0000000` | device registers | read, write, not cached |
+
+The boot loader chooses the first address, so it can differ. No memory is both writable and executable through these mappings. The page below the kernel stack is not mapped, so a stack overflow leads to a crash report.
 
 ## Repository layout
 

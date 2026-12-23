@@ -7,7 +7,8 @@
 #include <stdint.h>
 
 // Makes one page (4 KiB) of device registers accessible and returns its
-// address. The physical address must be the start of a page.
+// address. The physical address must be the start of a page. Needs
+// arch_paging_init().
 volatile uint32_t *map_device(uint64_t physical);
 
 #endif

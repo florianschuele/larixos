@@ -5,12 +5,14 @@
 // instruction. The kernel cannot repair any of them yet, so it prints what is
 // known and stops.
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "arch.h"
 #include "interrupt.h"
 #include "kprintf.h"
+#include "stack.h"
 
 enum {
     DOUBLE_FAULT = 8,
@@ -56,6 +58,12 @@ static uint64_t fault_address(void)
     uint64_t address;
     __asm__ volatile("movq %%cr2, %0" : "=r"(address));
     return address;
+}
+
+static bool in_stack_guard(uint64_t address)
+{
+    uint64_t guard = (uintptr_t)kernel_stack.guard;
+    return address >= guard && address < guard + sizeof(kernel_stack.guard);
 }
 
 static void print_page_fault(uint64_t error_code)
@@ -108,6 +116,8 @@ _Noreturn void exception_report(const struct registers *r)
     kprintf("Exception %lu, error code %lx\n", r->number, r->error_code);
     if (r->number == PAGE_FAULT) {
         print_page_fault(r->error_code);
+    } else if (r->number == DOUBLE_FAULT && in_stack_guard(fault_address())) {
+        kprintf("Cause: the kernel stack is full\n");
     } else if (r->number == DOUBLE_FAULT) {
         kprintf("Cause: the CPU could not report an earlier error, probably because the\n"
                 "stack is broken. The last page fault was at %016lx\n",

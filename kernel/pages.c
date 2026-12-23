@@ -84,6 +84,16 @@ static size_t place_for_bitmap(const struct boot_info *info, size_t count)
     panic("not enough free memory");
 }
 
+static void add_regions(const struct boot_info *info, enum memory_type type)
+{
+    for (size_t i = 0; i < info->memory_count; i++) {
+        if (info->memory[i].type == type) {
+            struct range range = pages_of(&info->memory[i]);
+            mark_free(range.first, range.end - range.first);
+        }
+    }
+}
+
 void pages_init(const struct boot_info *info)
 {
     physical_map = info->physical_map;
@@ -105,13 +115,13 @@ void pages_init(const struct boot_info *info)
     }
     available = 0;
     first_free = page_count;
-    for (size_t i = 0; i < info->memory_count; i++) {
-        if (info->memory[i].type == MEMORY_FREE) {
-            struct range range = pages_of(&info->memory[i]);
-            mark_free(range.first, range.end - range.first);
-        }
-    }
+    add_regions(info, MEMORY_FREE);
     mark_used(bitmap_page, bitmap_pages);
+}
+
+void pages_add_boot_data(const struct boot_info *info)
+{
+    add_regions(info, MEMORY_BOOT_DATA);
 }
 
 uint64_t pages_allocate(size_t count)

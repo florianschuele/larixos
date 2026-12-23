@@ -100,6 +100,15 @@ static void test_all_pages(void)
     check(pages_allocate(1) == 300 * PAGE_SIZE, "a freed page is found again");
 }
 
+static void test_boot_data(void)
+{
+    start();
+    struct boot_info info = {.memory = regions, .memory_count = 7};
+    pages_add_boot_data(&info);
+    check(pages_available() == FREE_AT_START + 100, "memory of the boot loader");
+    check(pages_allocate(800) == 200 * PAGE_SIZE, "connected with its neighbour");
+}
+
 static void test_connected(void)
 {
     start();
@@ -190,6 +199,7 @@ int main(void)
         abort();
     }
     test_all_pages();
+    test_boot_data();
     test_connected();
     test_mistakes();
     test_random();

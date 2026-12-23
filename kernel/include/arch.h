@@ -11,6 +11,9 @@
 
 #include "boot.h"
 
+// Switches to the stack of the kernel and calls kernel_main().
+_Noreturn void arch_start(const struct boot_info *info);
+
 // Stops this CPU for good.
 _Noreturn void arch_halt(void);
 
@@ -18,8 +21,13 @@ _Noreturn void arch_halt(void);
 // restart the machine.
 void arch_exceptions_init(void);
 
-// Finds the interrupt controllers and starts the timer and the keyboard. Needs
+// Replaces the page tables of the boot loader. From here on, only memory that the
+// kernel needs is mapped, each part with as few access rights as possible. Needs
 // pages_init().
+void arch_paging_init(const struct boot_info *info);
+
+// Finds the interrupt controllers and starts the timer and the keyboard. Needs
+// arch_paging_init().
 void arch_interrupts_init(const struct boot_info *info);
 
 // Sleeps until an interrupt has been handled. Interrupts are blocked everywhere

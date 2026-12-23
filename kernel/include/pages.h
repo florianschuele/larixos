@@ -17,6 +17,10 @@ enum { PAGE_SIZE = 4096 };
 // Collects the free memory of the machine.
 void pages_init(const struct boot_info *info);
 
+// Adds the memory that the boot loader has used. Nothing in it may be in use any
+// more, in particular its page tables and its stack.
+void pages_add_boot_data(const struct boot_info *info);
+
 // Returns the physical address of connected pages, or 0 if there are not enough.
 // Their content is left over from earlier use.
 uint64_t pages_allocate(size_t count);

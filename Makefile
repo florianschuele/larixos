@@ -123,7 +123,7 @@ boot-test: $(IMAGE) $(UEFI_VARS)
 
 # Kernels with another file in place of kernel/main.c. Most of them crash on
 # purpose, one for each kind of crash in tests/crash.c.
-CRASHES      := divide page-fault twice broken-stack
+CRASHES      := divide page-fault twice broken-stack stack-overflow write-code run-data
 TEST_KERNELS := $(CRASHES) registers
 KERNEL_TESTS := $(TEST_KERNELS:%=kernel-test-%)
 
