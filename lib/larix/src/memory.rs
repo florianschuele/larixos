@@ -1,0 +1,110 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::interface::{self, MEMORY_READ, MEMORY_WRITE};
+use crate::{Error, Handle};
+
+const PAGE_SIZE: u64 = 4096;
+
+/// Where the next mapping goes. Every address is used only once, so two mappings can
+/// never overlap. There is enough room for 64 TiB.
+static NEXT_ADDRESS: AtomicU64 = AtomicU64::new(0x1000_0000_0000);
+
+/// Memory that can be shared with other processes.
+#[derive(Debug)]
+pub struct Memory(Handle);
+
+impl Memory {
+    /// Creates memory that contains only zeros.
+    pub fn create(size: usize) -> Result<Memory, Error> {
+        interface::create_memory(size as u64).map(|number| Memory(Handle::from_start(number)))
+    }
+
+    /// The handle, for example to make a copy.
+    pub fn handle(&self) -> &Handle {
+        &self.0
+    }
+
+    /// Makes the first bytes of the memory accessible, only for reading.
+    pub fn map(&self, size: usize) -> Result<Mapping, Error> {
+        Mapping::new(self, size, MEMORY_READ)
+    }
+
+    /// Makes the first bytes of the memory accessible, also for writing.
+    pub fn map_writable(&self, size: usize) -> Result<Mapping, Error> {
+        Mapping::new(self, size, MEMORY_WRITE)
+    }
+}
+
+/// Turns it back into a plain handle, to pass it on.
+impl From<Memory> for Handle {
+    fn from(object: Memory) -> Handle {
+        object.0
+    }
+}
+
+impl From<Handle> for Memory {
+    fn from(handle: Handle) -> Memory {
+        Memory(handle)
+    }
+}
+
+/// Memory at an address of this program. It disappears as soon as this value goes out of
+/// scope.
+///
+/// Another process can change shared memory at any time. So there are no references into
+/// it, only functions that copy single values. If the memory is smaller than expected,
+/// using the missing part ends the program, like every other wrong address.
+#[derive(Debug)]
+pub struct Mapping {
+    address: u64,
+    size: usize,
+    writable: bool,
+}
+
+impl Mapping {
+    fn new(memory: &Memory, size: usize, access: u64) -> Result<Mapping, Error> {
+        // One page between two mappings stays free.
+        let room = (size as u64).next_multiple_of(PAGE_SIZE) + PAGE_SIZE;
+        let address = NEXT_ADDRESS.fetch_add(room, Ordering::Relaxed);
+        // SAFETY: Nothing else in the program uses addresses in this area, and this one
+        // is new.
+        unsafe { interface::map(memory.0.number(), address, access) }?;
+        Ok(Mapping {
+            address,
+            size,
+            writable: access == MEMORY_WRITE,
+        })
+    }
+
+    /// The address of a number, after checking that it is inside.
+    fn place(&self, index: usize) -> *mut u32 {
+        assert!(
+            index < self.size / size_of::<u32>(),
+            "outside of the memory"
+        );
+        (self.address as usize + index * size_of::<u32>()) as *mut u32
+    }
+
+    /// Reads the number at this position, counted in numbers of 32 bits.
+    pub fn read(&self, index: usize) -> u32 {
+        // SAFETY: The address is inside the mapping and a multiple of four.
+        unsafe { self.place(index).read_volatile() }
+    }
+
+    /// Writes a number to this position.
+    pub fn write(&mut self, index: usize, value: u32) {
+        assert!(self.writable, "the memory is only for reading");
+        // SAFETY: As for read().
+        unsafe { self.place(index).write_volatile(value) }
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: There are no references into the mapping, and it ends here.
+        unsafe { interface::unmap(self.address) }
+    }
+}

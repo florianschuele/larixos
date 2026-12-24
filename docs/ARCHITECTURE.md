@@ -119,6 +119,8 @@ Until there is a file system, the boot loader loads the first programs together 
 
 There are no limits yet for how much memory a single program can use.
 
+Programs in Rust use the library `lib/larix`. It is the only place for `unsafe` code outside the kernel, and programs forbid it with `#![forbid(unsafe_code)]`. A handle closes itself when it goes out of scope, a caller can get only one reply, and a handle that was passed on cannot be used any more. The compiler checks all of this. The numbers of the system calls exist in C and in Rust, and an automatic test compares both.
+
 ## Repository layout
 
 Folders are created when they are first needed.

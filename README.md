@@ -9,7 +9,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, shows a running clock, and repeats what is typed on the keyboard. It runs several programs at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. There are no drivers and no files yet.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, shows a running clock, and repeats what is typed on the keyboard. It runs several programs in C and Rust at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. There are no drivers and no files yet.
 
 ![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
@@ -38,7 +38,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 3 | Memory management | done |
 | 4 | Threads and scheduling | done |
 | 5a | User space, system calls, processes | done |
-| 5b | Messaging, times in nanoseconds, first Rust program | in progress |
+| 5b | Messaging, times in nanoseconds, first Rust program | done |
 | 6 | Driver processes and supervisor, priorities for programs, storage, files | planned |
 | 7 | C library, shell, basic tools | planned |
 | 8 | Multi-core | planned |
@@ -55,6 +55,8 @@ On Ubuntu 24.04, install the tools:
 sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk curl xz-utils
 ```
 
+Rust comes from [rustup](https://rustup.rs). It installs the right version by itself during the first build.
+
 | Command | Result |
 |---|---|
 | `make` | Builds the disk image `build/larixos.img` |
@@ -62,7 +64,7 @@ sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-syst
 | `make demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
 | `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `make check` | Runs all automatic checks: source rules, static analysis, unit tests, test kernels in QEMU, and a size report |
+| `make check` | Runs all automatic checks: source rules, static analysis of C and Rust, unit tests, test kernels in QEMU, and a size report |
 | `make endurance-test` | Allocates and frees memory at random for one hour |
 | `make clean` | Removes everything that was built |
 

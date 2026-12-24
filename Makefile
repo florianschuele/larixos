@@ -7,6 +7,9 @@ BUILD := build
 CC := clang
 LD := ld.lld
 
+# The installer of Rust puts it here, but only new terminals find it on their own.
+CARGO := $(or $(shell command -v cargo),$(HOME)/.cargo/bin/cargo)
+
 KERNEL        := $(BUILD)/larix.elf
 KERNEL_SCRIPT := kernel/arch/$(ARCH)/kernel.ld
 KERNEL_SRC    := $(wildcard kernel/*.c kernel/boot/*.c kernel/arch/$(ARCH)/*.c)
@@ -67,10 +70,22 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint unit-test demo boot-test kernel-test program-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
+
+# Programs in Rust. Cargo itself knows which files have changed. The + lets it share
+# the parallel jobs of make.
+RUST_PROGRAMS := hello echo
+RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
+                 $(shell find lib programs tests/programs -name '*.rs' -o -name Cargo.toml)
+
+$(RUST_PROGRAMS:%=$(BUILD)/programs/%) &: $(RUST_FILES)
+	@mkdir -p $(BUILD)/programs
+	+$(CARGO) build --release --locked --quiet
+	cp $(RUST_PROGRAMS:%=$(BUILD)/cargo/x86_64-unknown-none/release/%) $(BUILD)/programs/
+	@touch $(RUST_PROGRAMS:%=$(BUILD)/programs/%)
 
 # Starts the image in QEMU. The serial port is connected to the terminal.
 run: $(IMAGE) $(UEFI_VARS)
@@ -93,7 +108,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint unit-test boot-test kernel-test program-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -104,6 +119,17 @@ lint:
 	@printf '%s\n' $(KERNEL_SRC) | xargs -P "$$(nproc)" -I FILE \
 	    clang-tidy --quiet FILE -- $(KERNEL_CFLAGS) $(LIMINE_INCLUDE)
 	@echo "static analysis: passed"
+
+rust-lint:
+	+@$(CARGO) fmt --check
+	+@$(CARGO) clippy --release --locked --quiet -- -D warnings
+	@echo "static analysis of Rust: passed"
+
+# Runs on this computer, not on LarixOS.
+rust-test:
+	+@$(CARGO) test --package larix --target $(shell uname -m)-unknown-linux-gnu --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
+	    { cat $(BUILD)/rust-test.log; exit 1; }
+	@echo "Rust interface test: passed"
 
 # Kernel code that needs no hardware is tested as a normal program, with checks
 # for memory errors and undefined behaviour.
@@ -209,8 +235,7 @@ $(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(addprefix $(BUILD)/programs/,starter count spy rights ping echo speed blocked): $(BUILD)/programs/%: tests/programs/%.c
-$(BUILD)/programs/victim: tests/programs/echo.c
+$(addprefix $(BUILD)/programs/,starter count spy rights ping victim speed blocked): $(BUILD)/programs/%: tests/programs/%.c
 $(addprefix $(BUILD)/programs/crowd,1 2 3): tests/programs/crowd.c
 $(BUILD)/programs/starter: kernel/elf.c
 $(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c
@@ -219,7 +244,7 @@ $(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
 $(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
 $(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
 
-$(filter-out %/broken,$(PROGRAMS)) $(BUILD)/programs/speed $(BUILD)/programs/blocked: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
+$(filter-out %/broken %/echo,$(PROGRAMS)) $(BUILD)/programs/speed $(BUILD)/programs/blocked: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
 
@@ -252,8 +277,8 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) tools/make-image.sh
-	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF)
+$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/hello tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/hello
 
 $(UEFI_VARS): $(OVMF_VARS)
 	@mkdir -p $(@D)

@@ -23,6 +23,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             make clang libclang-rt-18-dev lld llvm clang-tidy qemu-system-x86 ovmf mtools fdisk
 
+      # The version is in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install
+
       - name: Build
         run: make
 

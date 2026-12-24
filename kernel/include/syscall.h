@@ -147,6 +147,8 @@ struct message {
     } handles[MOST_PASSED_HANDLES];
     uint8_t data[LARGEST_MESSAGE];
 };
+// Programs in other languages rely on it.
+_Static_assert(sizeof(struct message) == 1160, "the layout of messages has changed");
 
 enum { PROCESS_CRASHED = 256 };
 

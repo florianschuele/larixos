@@ -1,0 +1,32 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[workspace]
+resolver = "3"
+members = ["lib/larix", "programs/hello", "tests/programs/echo"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+larix = { path = "lib/larix" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+# An error ends the program at once, because nothing can clean up after it yet.
+[profile.dev]
+panic = "abort"
+
+# Numbers that become too large stay an error, also in the finished programs.
+[profile.release]
+panic = "abort"
+overflow-checks = true
+strip = "debuginfo"
