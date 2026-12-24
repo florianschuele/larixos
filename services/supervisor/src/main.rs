@@ -7,6 +7,10 @@
 //! A program that ends with the result 0 has finished. Every other end is a failure:
 //! the program starts again, after a pause that grows with each failure. After too many
 //! failures in a short time, it stays off, and the rest of the system keeps running.
+//!
+//! A program that offers an interface to others gets its channel from the supervisor,
+//! which keeps it across restarts. The supervisor asks such a program regularly
+//! whether it still answers, and ends it if it does not.
 
 #![no_std]
 #![no_main]
@@ -44,7 +48,7 @@ struct Plan {
     calls: Option<&'static str>,
 }
 
-const PLANS: [Plan; 2] = [
+const PLANS: [Plan; 4] = [
     Plan {
         name: "keyboard",
         ports: Some((0x60, 5)),
@@ -59,10 +63,27 @@ const PLANS: [Plan; 2] = [
         serves: None,
         calls: Some("keyboard"),
     },
+    // Two programs that only tests use.
+    Plan {
+        name: "fragile",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::fragile::MAJOR),
+        calls: None,
+    },
+    Plan {
+        name: "tester",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some("fragile"),
+    },
 ];
 
-/// How long a program that offers an interface has to answer after its start.
+/// How long a program that offers an interface has to answer when the supervisor
+/// asks it, and how often the supervisor asks.
 const ANSWER_TIME: Duration = Duration::from_secs(1);
+const TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
 
 /// What the supervisor needs to start a program.
 struct System {
@@ -112,8 +133,10 @@ impl System {
         Ok(())
     }
 
-    /// Asks a program that has just started for the version of its interface.
-    /// Returns false if it offers another major version than its callers expect.
+    /// Asks a program for the version of its interface: after its start, and then
+    /// again and again to see whether it still answers. A program that does not is
+    /// ended. Returns false if it offers another major version than its callers
+    /// expect.
     fn right_version(&self, name: &str, process: &Process) -> Result<bool, Error> {
         let (Some((_, plan)), Some(channel)) = (Self::plan(name), self.channel(name)) else {
             return Ok(true);
@@ -230,6 +253,14 @@ impl Child {
         }
     }
 
+    /// Ends the program if it offers an interface and does not answer any more.
+    fn check(&self, system: &System) -> Result<(), Error> {
+        if let State::Running(process) = &self.state {
+            system.right_version(self.file.name(), process)?;
+        }
+        Ok(())
+    }
+
     /// How long its pause still lasts, if it has one.
     fn pause_left(&self) -> Option<Duration> {
         match self.state {
@@ -267,14 +298,18 @@ fn run() -> Result<(), Error> {
     }
 
     let mut message = Message::new();
+    let mut next_check = larix::now() + TIME_BETWEEN_CHECKS;
     while children.iter().any(Option::is_some) {
-        // Waits for the end of a program, but not longer than the shortest pause.
+        // Waits for the end of a program, but not longer than the shortest pause, and
+        // not longer than until the next check.
+        let until_check = next_check.saturating_sub(larix::now());
         let shortest_pause = children
             .iter()
             .flatten()
             .filter_map(Child::pause_left)
             .min();
-        let bits = match system.events.receive(&mut message, shortest_pause) {
+        let limit = shortest_pause.map_or(until_check, |pause| pause.min(until_check));
+        let bits = match system.events.receive(&mut message, Some(limit)) {
             Ok(Received::Notification(bits)) => bits,
             // Nobody else has this channel, so nobody can call.
             Ok(Received::Call(_)) => 0,
@@ -296,6 +331,14 @@ fn run() -> Result<(), Error> {
                 system.give_up(child.file.name());
                 *place = None;
             }
+        }
+        // A program that hangs is ended here. It then counts as failed, like after a
+        // crash, when the kernel reports its end.
+        if larix::now() >= next_check {
+            for child in children.iter().flatten() {
+                child.check(&system)?;
+            }
+            next_check = larix::now() + TIME_BETWEEN_CHECKS;
         }
     }
     println!("supervisor: all programs have ended");

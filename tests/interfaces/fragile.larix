@@ -1,0 +1,21 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# A service that fails when it is asked to, for tests of the supervisor.
+
+interface fragile 1.0
+
+# Returns a number that is different each time the service has started again. If the
+# service is prepared for it, it crashes instead.
+request 1 life repeatable
+    reply
+        number: u64
+
+# Crashes at once.
+request 2 crash
+
+# Prepares the service to crash at the next request for its life.
+request 3 prepare
+
+# Never answers, and does nothing else any more.
+request 4 hang

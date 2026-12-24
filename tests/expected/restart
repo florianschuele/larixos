@@ -1,0 +1,13 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^supervisor: fragile has ended with the result 101
+^supervisor: fragile starts again at once
+^supervisor: fragile starts again in 100 ms
+^supervisor: fragile does not answer: the time is over
+^supervisor: fragile was ended
+^supervisor: fragile starts again in 200 ms
+^tester: the service came back each time
+!^supervisor: fragile has failed
+^supervisor: tester has ended with the result 0

@@ -562,7 +562,7 @@ flowchart TB
     events -- "receive" --> supervisor
     client -- "call" --> channel
     supervisor -- "call: which version?" --> channel
-    supervisor -. "call: still alive?" .-> channel
+    supervisor -- "call: still alive?" --> channel
     channel -- "receive" --> driver
     interrupt -- "notification" --> driver
     driver -- "registers of its own device only" --> device

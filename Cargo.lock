@@ -26,6 +26,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fragile"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "hello"
 version = "0.1.0"
 dependencies = [
@@ -66,6 +74,14 @@ version = "0.1.0"
 
 [[package]]
 name = "supervisor"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "tester"
 version = "0.1.0"
 dependencies = [
  "interfaces",

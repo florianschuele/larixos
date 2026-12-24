@@ -70,7 +70,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test interface-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -78,7 +78,7 @@ all: $(IMAGE)
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
 HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
-RUST_PROGRAMS := hello keys echo supervisor keyboard calculator asker
+RUST_PROGRAMS := hello keys echo supervisor keyboard calculator asker fragile tester
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
                  $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
                  $(wildcard interfaces/*.larix tests/interfaces/*.larix)
@@ -110,7 +110,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test interface-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -223,6 +223,15 @@ supervisor-test: $(BUILD)/supervisor.img $(UEFI_VARS)
 
 $(BUILD)/supervisor.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS)
+
+# A service that crashes and hangs on request, and a program that keeps using it.
+RESTART_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor fragile tester)
+
+restart-test: $(BUILD)/restart.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/restart $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/restart.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(RESTART_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(RESTART_PROGRAMS)
 
 # A service and a program that talk through code generated from a description.
 INTERFACE_PROGRAMS := $(addprefix $(BUILD)/programs/,starter calculator asker)

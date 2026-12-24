@@ -13,6 +13,8 @@ members = [
     "tests/programs/asker",
     "tests/programs/calculator",
     "tests/programs/echo",
+    "tests/programs/fragile",
+    "tests/programs/tester",
     "tools/interface",
 ]
 # The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
@@ -26,6 +28,8 @@ default-members = [
     "tests/programs/asker",
     "tests/programs/calculator",
     "tests/programs/echo",
+    "tests/programs/fragile",
+    "tests/programs/tester",
 ]
 
 [workspace.package]
