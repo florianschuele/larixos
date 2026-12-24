@@ -11,7 +11,6 @@
 enum {
     EXCEPTIONS = 32,
     TIMER_VECTOR = 32,
-    KEYBOARD_VECTOR = 33,
     SPURIOUS_VECTOR = 47, // On old CPUs, the last four bits must be ones.
     DEVICE_VECTOR = 48,   // The first of 16, one for each line that programs can use.
     VECTORS = 64,         // As in interrupt_stubs.S.

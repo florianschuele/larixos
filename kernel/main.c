@@ -38,29 +38,6 @@ static void print_memory_map(const struct boot_info *info)
     }
 }
 
-// Shows everything that is typed. Backspace never goes back further than the
-// start of the line.
-static _Noreturn void run_keyboard(void *argument)
-{
-    (void)argument;
-    size_t length = 0;
-    for (;;) {
-        char c = arch_read_key();
-        if (c == '\n') {
-            kprintf("\n");
-            length = 0;
-        } else if (c == '\b') {
-            if (length > 0) {
-                kprintf("\b \b");
-                length--;
-            }
-        } else if (c >= ' ') {
-            kprintf("%c", c);
-            length++;
-        }
-    }
-}
-
 static _Noreturn void run_clock(void *argument)
 {
     (void)argument;
@@ -95,8 +72,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");
 
-    if (!thread_create("clock", PRIORITY_NORMAL, run_clock, NULL) ||
-        !thread_create("keyboard", PRIORITY_NORMAL, run_keyboard, NULL)) {
+    if (!thread_create("clock", PRIORITY_NORMAL, run_clock, NULL)) {
         panic("not enough memory for the first threads");
     }
     struct process *first = program_start_first(info);

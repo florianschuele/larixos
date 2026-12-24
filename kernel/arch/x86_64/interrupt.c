@@ -13,7 +13,6 @@
 #include "arch.h"
 #include "device.h"
 #include "gdt.h"
-#include "keyboard.h"
 #include "kprintf.h"
 #include "lock.h"
 #include "panic.h"
@@ -106,9 +105,6 @@ void interrupt_handle(struct registers *r)
     switch (r->number) {
     case TIMER_VECTOR:
         timer_interrupt();
-        break;
-    case KEYBOARD_VECTOR:
-        keyboard_interrupt();
         break;
     default:
         if (r->number < DEVICE_VECTOR || r->number >= DEVICE_VECTOR + ARCH_INTERRUPT_LINES) {

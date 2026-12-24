@@ -77,9 +77,9 @@ all: $(IMAGE)
 
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
-RUST_PROGRAMS := hello echo supervisor
+RUST_PROGRAMS := hello echo supervisor keyboard
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
-                 $(shell find lib programs services tests/programs -name '*.rs' -o -name Cargo.toml)
+                 $(shell find drivers lib programs services tests/programs -name '*.rs' -o -name Cargo.toml)
 
 $(RUST_PROGRAMS:%=$(BUILD)/programs/%) &: $(RUST_FILES)
 	@mkdir -p $(BUILD)/programs
@@ -127,16 +127,16 @@ rust-lint:
 
 # Runs on this computer, not on LarixOS.
 rust-test:
-	+@$(CARGO) test --package larix --target $(shell uname -m)-unknown-linux-gnu --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
+	+@$(CARGO) test --package larix --package keyboard --lib --target $(shell uname -m)-unknown-linux-gnu --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
 	    { cat $(BUILD)/rust-test.log; exit 1; }
-	@echo "Rust interface test: passed"
+	@echo "Rust tests: passed"
 
 # Kernel code that needs no hardware is tested as a normal program, with checks
 # for memory errors and undefined behaviour.
 TEST_CFLAGS := -std=c17 -g $(WARNINGS) -Ikernel/include \
                -fsanitize=address,undefined -fno-sanitize-recover=all
 
-UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test scancode_test pages_test heap_test elf_test)
+UNIT_TESTS := $(addprefix $(BUILD)/tests/,kprintf_test screen_test welcome_test acpi_test pages_test heap_test elf_test)
 
 unit-test: $(UNIT_TESTS)
 	@for test in $^; do $$test || exit 1; done
@@ -148,8 +148,7 @@ $(BUILD)/tests/pages_test: tests/pages_test.c kernel/pages.c
 $(BUILD)/tests/heap_test: tests/heap_test.c kernel/heap.c kernel/pages.c
 $(BUILD)/tests/elf_test: tests/elf_test.c kernel/elf.c
 $(BUILD)/tests/acpi_test: tests/acpi_test.c kernel/acpi.c kernel/arch/$(ARCH)/madt.c kernel/arch/$(ARCH)/fadt.c
-$(BUILD)/tests/scancode_test: tests/scancode_test.c kernel/arch/$(ARCH)/scancode.c
-$(BUILD)/tests/acpi_test $(BUILD)/tests/scancode_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
+$(BUILD)/tests/acpi_test: TEST_CFLAGS += -Ikernel/arch/$(ARCH)
 
 $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
@@ -287,8 +286,10 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/supervisor $(BUILD)/programs/hello tools/make-image.sh
-	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/supervisor $(BUILD)/programs/hello
+IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard hello)
+
+$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS)
 
 $(UEFI_VARS): $(OVMF_VARS)
 	@mkdir -p $(@D)

@@ -1,0 +1,90 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+//! Access to devices for drivers. A driver can use only the ports and the interrupt
+//! line that it was given.
+
+use crate::interface::{self, HANDLE_ALL_INTERRUPTS, HANDLE_ALL_PORTS};
+use crate::{Channel, Error, Handle};
+
+/// Some ports of devices in a row.
+#[derive(Debug)]
+pub struct Ports(Handle);
+
+impl Ports {
+    /// All ports. Only the first program of the system has them, and it can ask for
+    /// them once.
+    pub fn all() -> Ports {
+        Ports(Handle::from_start(HANDLE_ALL_PORTS))
+    }
+
+    /// The handle, for example to give it to a driver.
+    pub fn handle(&self) -> &Handle {
+        &self.0
+    }
+
+    /// A part of these ports, with the same rights.
+    pub fn part(&self, first: u16, count: u16) -> Result<Ports, Error> {
+        interface::ports_part(self.0.number(), first.into(), count.into())
+            .map(|number| Ports(Handle::from_start(number)))
+    }
+
+    /// Reads a byte from a port.
+    pub fn read(&self, port: u16) -> Result<u8, Error> {
+        // A value of one byte always fits.
+        interface::port_read(self.0.number(), port.into(), 1).map(|value| value as u8)
+    }
+
+    /// Writes a byte to a port.
+    pub fn write(&self, port: u16, value: u8) -> Result<(), Error> {
+        interface::port_write(self.0.number(), port.into(), 1, value.into())
+    }
+}
+
+impl From<Handle> for Ports {
+    fn from(handle: Handle) -> Ports {
+        Ports(handle)
+    }
+}
+
+/// One or more interrupt lines of devices.
+#[derive(Debug)]
+pub struct Interrupts(Handle);
+
+impl Interrupts {
+    /// All lines. Only the first program of the system has them, and it can ask for
+    /// them once.
+    pub fn all() -> Interrupts {
+        Interrupts(Handle::from_start(HANDLE_ALL_INTERRUPTS))
+    }
+
+    /// The handle, for example to give it to a driver.
+    pub fn handle(&self) -> &Handle {
+        &self.0
+    }
+
+    /// A single line out of these, with the same rights.
+    pub fn line(&self, line: u8) -> Result<Interrupts, Error> {
+        interface::interrupt_part(self.0.number(), line.into())
+            .map(|number| Interrupts(Handle::from_start(number)))
+    }
+
+    /// From now on, each interrupt of the line sends these bits into the channel as a
+    /// notification. Only possible for a single line. After each interrupt, the line
+    /// is blocked until [`allow`](Interrupts::allow).
+    pub fn bind(&self, channel: &Channel, bits: u64) -> Result<(), Error> {
+        interface::interrupt_bind(self.0.number(), channel.handle().number(), bits)
+    }
+
+    /// Allows the interrupts of the line again. A driver does this first and asks its
+    /// device afterwards what has happened. Otherwise it can miss an interrupt.
+    pub fn allow(&self) -> Result<(), Error> {
+        interface::interrupt_allow(self.0.number())
+    }
+}
+
+impl From<Handle> for Interrupts {
+    fn from(handle: Handle) -> Interrupts {
+        Interrupts(handle)
+    }
+}

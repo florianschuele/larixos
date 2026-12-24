@@ -7,7 +7,6 @@
 
 #include "apic.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,7 +14,6 @@
 #include "arch.h"
 #include "boot.h"
 #include "interrupt.h"
-#include "keyboard.h"
 #include "kprintf.h"
 #include "madt.h"
 #include "msr.h"
@@ -64,8 +62,7 @@ enum {
 
 static struct interrupt_controllers controllers;
 
-// What the first register of each input contains while its line is allowed. 0 if
-// nothing uses the line.
+// What the first register of each input contains while its line is allowed.
 static uint32_t line_settings[ISA_IRQS];
 _Static_assert(ISA_IRQS == ARCH_INTERRUPT_LINES, "the number of lines differs");
 static volatile uint32_t *local_apic;
@@ -121,7 +118,6 @@ void arch_interrupts_init(const struct boot_info *info)
 {
     apic_init(info);
     timer_init(info);
-    keyboard_init();
 }
 
 // The number of the first register of the input that a line uses.
@@ -130,9 +126,9 @@ static uint32_t input_of(uint32_t irq)
     return IO_INPUTS + 2 * controllers.isa[irq].input;
 }
 
-static void connect(uint32_t irq, uint32_t vector, uint32_t blocked)
+void arch_interrupt_connect(uint32_t irq)
 {
-    uint32_t settings = vector;
+    uint32_t settings = DEVICE_VECTOR + irq;
     if (controllers.isa[irq].active_low) {
         settings |= INPUT_ACTIVE_LOW;
     }
@@ -143,22 +139,7 @@ static void connect(uint32_t irq, uint32_t vector, uint32_t blocked)
     // The receiver first, because the other register also turns the input on.
     // Both APICs store the number of a CPU core in the upper 8 bits.
     io_write(input_of(irq) + 1, local_read(LOCAL_ID) & 0xff000000);
-    io_write(input_of(irq), settings | blocked);
-}
-
-void apic_connect(uint32_t irq, uint32_t vector)
-{
-    connect(irq, vector, 0);
-}
-
-bool arch_interrupt_connect(uint32_t line)
-{
-    uint32_t vector = DEVICE_VECTOR + line;
-    if (line_settings[line] != 0 && (line_settings[line] & 0xff) != vector) {
-        return false;
-    }
-    connect(line, vector, INPUT_BLOCKED);
-    return true;
+    io_write(input_of(irq), settings | INPUT_BLOCKED);
 }
 
 void arch_interrupt_allow(uint32_t line)

@@ -3,7 +3,13 @@
 
 [workspace]
 resolver = "3"
-members = ["lib/larix", "programs/hello", "services/supervisor", "tests/programs/echo"]
+members = [
+    "drivers/keyboard",
+    "lib/larix",
+    "programs/hello",
+    "services/supervisor",
+    "tests/programs/echo",
+]
 
 [workspace.package]
 version = "0.1.0"

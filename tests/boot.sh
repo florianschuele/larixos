@@ -9,8 +9,8 @@
 #
 # A line that starts with "!" is a pattern for a message that must not appear.
 #
-# A line such as "# Keys: shift-a b ret" lists keys to press once the kernel has
-# started. The names are those of the "sendkey" command of QEMU.
+# A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
+# driver is ready. The names are those of the "sendkey" command of QEMU.
 
 set -eu
 
@@ -45,7 +45,7 @@ end='Larix cannot start|The system is halted|Another crash'
 tries=$((${BOOT_TIMEOUT:-180} * 5))
 while [ $tries -gt 0 ] && kill -0 "$qemu" 2>/dev/null &&
     ! grep -qE "$last|$end" "$dir/serial.log"; do
-    if [ -n "$keys" ] && grep -q 'Larix kernel started' "$dir/serial.log"; then
+    if [ -n "$keys" ] && grep -q '^keyboard: ready' "$dir/serial.log"; then
         for key in $keys; do
             echo "sendkey $key" >&3
         done

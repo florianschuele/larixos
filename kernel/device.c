@@ -117,8 +117,8 @@ int64_t interrupts_bind(struct interrupts *interrupts, struct channel *channel,
     if (bound[line] != NULL && bound[line] != interrupts) {
         return ERROR_WRONG_STATE;
     }
-    if (bound[line] == NULL && !arch_interrupt_connect(line)) {
-        return ERROR_WRONG_STATE;
+    if (bound[line] == NULL) {
+        arch_interrupt_connect(line);
     }
     object_keep((struct object *)channel);
     if (interrupts->channel != NULL) {

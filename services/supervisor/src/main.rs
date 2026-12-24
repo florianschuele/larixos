@@ -16,6 +16,7 @@ use core::time::Duration;
 
 use larix::println;
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
+use larix::{Interrupts, Ports, Rights};
 
 larix::main!(main);
 
@@ -28,6 +29,31 @@ const FAILURE_TIME: Duration = Duration::from_secs(60);
 
 /// The pause after the second failure. It doubles with each further one.
 const FIRST_PAUSE: Duration = Duration::from_millis(100);
+
+/// What the supervisor needs to start a program.
+struct System {
+    /// The kernel sends a notification into this channel when a program ends.
+    events: Channel,
+    /// All devices. Each driver gets only its own part of them.
+    ports: Ports,
+    lines: Interrupts,
+}
+
+impl System {
+    /// Gives a driver its device. Which driver gets what is a fixed list for now.
+    /// Later, it will come from what the machine reports about itself.
+    fn give_devices(&self, name: &str, process: &Process) -> Result<(), Error> {
+        if name == "keyboard" {
+            // The driver expects them as its handles 1 and 2. This program does not
+            // keep them: a line is free again only when no handle for it is left.
+            let ports = self.ports.part(0x60, 5)?;
+            let line = self.lines.line(1)?;
+            process.give(ports.handle(), Rights::READ | Rights::WRITE)?;
+            process.give(line.handle(), Rights::CONTROL)?;
+        }
+        Ok(())
+    }
+}
 
 enum State {
     Running(Process),
@@ -48,8 +74,8 @@ struct Child {
 
 impl Child {
     /// Starts a file for the first time. Returns `None` if that is not possible.
-    fn new(file: BootFile, events: &Channel, bit: u64) -> Option<Child> {
-        let process = start(&file, events, bit)?;
+    fn new(file: BootFile, system: &System, bit: u64) -> Option<Child> {
+        let process = start(&file, system, bit)?;
         Some(Child {
             file,
             bit,
@@ -103,10 +129,10 @@ impl Child {
     }
 
     /// Starts the program again if its pause is over. Returns false if that fails.
-    fn resume(&mut self, events: &Channel) -> bool {
+    fn resume(&mut self, system: &System) -> bool {
         match self.state {
             State::Paused(until) if until <= larix::now() => {
-                let Some(process) = start(&self.file, events, self.bit) else {
+                let Some(process) = start(&self.file, system, self.bit) else {
                     return false;
                 };
                 self.state = State::Running(process);
@@ -132,11 +158,14 @@ fn main() {
 }
 
 fn run() -> Result<(), Error> {
-    // The kernel sends a notification into this channel when a program ends.
-    let events = Channel::create()?;
+    let system = System {
+        events: Channel::create()?,
+        ports: Ports::all(),
+        lines: Interrupts::all(),
+    };
     let mut children = [const { None }; MOST_PROGRAMS];
     for (number, (place, file)) in children.iter_mut().zip(larix::boot_files()?).enumerate() {
-        *place = Child::new(file, &events, 1 << number);
+        *place = Child::new(file, &system, 1 << number);
     }
 
     let mut message = Message::new();
@@ -147,7 +176,7 @@ fn run() -> Result<(), Error> {
             .flatten()
             .filter_map(Child::pause_left)
             .min();
-        let bits = match events.receive(&mut message, shortest_pause) {
+        let bits = match system.events.receive(&mut message, shortest_pause) {
             Ok(Received::Notification(bits)) => bits,
             // Nobody else has this channel, so nobody can call.
             Ok(Received::Call(_)) => 0,
@@ -163,7 +192,7 @@ fn run() -> Result<(), Error> {
                 stays = child.ended()?;
             }
             if stays {
-                stays = child.resume(&events);
+                stays = child.resume(&system);
             }
             if !stays {
                 *place = None;
@@ -176,10 +205,11 @@ fn run() -> Result<(), Error> {
 
 /// Loads a file as a program and lets it run. The bit comes back in a notification when
 /// the program ends. Returns `None` after reporting why it cannot start.
-fn start(file: &BootFile, events: &Channel, bit: u64) -> Option<Process> {
+fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
     let load = || -> Result<Process, LoadError> {
         let program = Program::load(file.name(), file.memory(), file.size())?;
-        program.process().watch(events, bit)?;
+        system.give_devices(file.name(), program.process())?;
+        program.process().watch(&system.events, bit)?;
         Ok(program.start()?)
     };
     match load() {

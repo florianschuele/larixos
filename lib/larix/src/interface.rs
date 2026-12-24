@@ -59,6 +59,9 @@ pub const PROCESS_ENDED: u64 = 257;
 
 /// The first program finds a list of the other files in the memory of this handle.
 pub const HANDLE_FILE_LIST: u64 = 1;
+/// The next two are for all ports and all interrupt lines of devices.
+pub const HANDLE_ALL_PORTS: u64 = 2;
+pub const HANDLE_ALL_INTERRUPTS: u64 = 3;
 pub const MOST_FILES: usize = 16;
 
 /// A handle inside a message.
@@ -267,6 +270,37 @@ pub fn reply_and_receive(
     }
 }
 
+pub fn ports_part(ports: u64, first: u64, count: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::PortsPart, [ports, first, count, 0]) }
+}
+
+pub fn port_read(ports: u64, port: u64, size: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses. The kernel allows only ports of devices that the program
+    // was given, and those are not part of its own memory.
+    unsafe { system_call(SystemCall::PortRead, [ports, port, size, 0]) }
+}
+
+pub fn port_write(ports: u64, port: u64, size: u64, value: u64) -> Result<(), Error> {
+    // SAFETY: As for port_read().
+    unsafe { system_call(SystemCall::PortWrite, [ports, port, size, value]) }.map(drop)
+}
+
+pub fn interrupt_part(interrupts: u64, line: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::InterruptPart, [interrupts, line, 0, 0]) }
+}
+
+pub fn interrupt_bind(interrupts: u64, channel: u64, bits: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::InterruptBind, [interrupts, channel, bits, 0]) }.map(drop)
+}
+
+pub fn interrupt_allow(interrupts: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::InterruptAllow, [interrupts, 0, 0, 0]) }.map(drop)
+}
+
 pub fn notify(channel: u64, bits: u64) -> Result<(), Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::Notify, [channel, bits, 0, 0]) }.map(drop)
@@ -337,6 +371,8 @@ mod tests {
         assert_value("PROCESS_CRASHED", PROCESS_CRASHED as i64);
         assert_value("PROCESS_ENDED", PROCESS_ENDED as i64);
         assert_value("HANDLE_FILE_LIST", HANDLE_FILE_LIST as i64);
+        assert_value("HANDLE_ALL_PORTS", HANDLE_ALL_PORTS as i64);
+        assert_value("HANDLE_ALL_INTERRUPTS", HANDLE_ALL_INTERRUPTS as i64);
         assert_value("MOST_FILES", MOST_FILES as i64);
     }
 

@@ -538,7 +538,7 @@ flowchart TB
 
 ## Drivers and the supervisor
 
-Each driver is a process of its own, and the supervisor is the program that starts, watches and restarts them ([D11](decisions/D11-driver-model.md)). So far, the supervisor starts programs, learns from the kernel when one ends, and restarts those that have failed. Everything with a dashed border or a dashed arrow is planned.
+Each driver is a process of its own, and the supervisor is the program that starts, watches and restarts them ([D11](decisions/D11-driver-model.md)). So far, the supervisor starts programs, learns from the kernel when one ends, and restarts those that have failed. The keyboard driver is the first driver that runs this way. Everything with a dashed border or a dashed arrow is planned.
 
 ```mermaid
 flowchart TB
@@ -547,12 +547,12 @@ flowchart TB
         supervisor["supervisor<br/>the first program"]
         events["channel for events<br/>only the supervisor receives"]
         channel["channel of the driver<br/>belongs to the supervisor"]:::planned
-        driver["driver<br/>a process of its own"]:::planned
+        driver["driver<br/>a process of its own"]
     end
 
     subgraph kernel["Larix kernel"]
         watch["end of a process<br/>PROCESS_WATCH"]
-        interrupt["interrupt of the device"]:::planned
+        interrupt["interrupt of the device"]
     end
 
     device["device"]
@@ -563,9 +563,9 @@ flowchart TB
     client -. "call" .-> channel
     supervisor -. "call: still alive?" .-> channel
     channel -. "receive" .-> driver
-    interrupt -. "notification" .-> driver
-    driver -. "registers of its own device only" .-> device
-    device -.-> interrupt
+    interrupt -- "notification" --> driver
+    driver -- "registers of its own device only" --> device
+    device --> interrupt
 
     classDef planned stroke-dasharray: 5 5
 ```

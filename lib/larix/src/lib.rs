@@ -7,9 +7,10 @@
 //! that it offers can be used without breaking the rules of Rust, whatever a program
 //! does with it.
 
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(target_os = "none", no_std)]
 
 mod channel;
+mod device;
 mod error;
 mod files;
 mod handle;
@@ -19,11 +20,13 @@ mod message;
 mod print;
 mod process;
 mod program;
-#[cfg(not(test))]
+// Only on LarixOS itself. On a normal system, programs start in the usual way.
+#[cfg(target_os = "none")]
 mod start;
 mod time;
 
 pub use channel::{Caller, Channel, Received};
+pub use device::{Interrupts, Ports};
 pub use error::Error;
 pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};

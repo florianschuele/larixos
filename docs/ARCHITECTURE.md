@@ -50,7 +50,7 @@ Messages use fixed-size types, so their layout is the same on every CPU. They ca
 
 Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md), and [diagrams](DIAGRAMS.md#drivers-and-the-supervisor) show how the parts work together.
 
-So far, the supervisor exists as the first program of the system. It starts the other programs and restarts those that fail. A program that ends with the result 0 has finished, and every other end counts as a failure. The pause is 0 after the first failure and then 100 ms, 200 ms and 400 ms, and after five failures within a minute the program stays off. Drivers, their channels and the driver interface are not built yet.
+So far, the supervisor exists as the first program of the system. It starts the other programs and restarts those that fail. A program that ends with the result 0 has finished, and every other end counts as a failure. The pause is 0 after the first failure and then 100 ms, 200 ms and 400 ms, and after five failures within a minute the program stays off. The first driver is the one for PS/2 keyboards, in `drivers/keyboard`. The supervisor gives it the ports of the keyboard controller and its interrupt line. So far it shows what is typed. It cannot pass keys on to other programs, because the driver interface and the channels of drivers are not built yet.
 
 - **Supervisor:** a service starts every driver, and the kernel notifies it when one ends. It also asks every driver regularly whether it still answers, and ends one that does not.
 - **Restart:** a crashed driver starts again, after a pause that grows with each crash. After too many crashes the device counts as failed, and the rest of the system keeps running.
@@ -59,9 +59,7 @@ So far, the supervisor exists as the first program of the system. It starts the 
 - **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Each kind of device has its own version. A minor version only adds, a major one can change anything. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it, and a major version is removed only by a recorded decision.
 - **First drivers:** until there is a file system, the boot loader loads them as separate files.
 - **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
-- **Rights for devices:** the kernel knows no devices. The first program gets one handle for all ports and one for all interrupt lines, and makes a narrower one for each driver ([D19](decisions/D19-device-access.md)). A driver reads and writes its ports with system calls. An interrupt arrives as a notification and blocks its line until the driver allows it again. The kernel side of this exists and is tested with the clock chip of the PC. No driver uses it yet.
-
-**Exception for now:** the kernel contains a simple keyboard driver, because processes do not exist yet. It moves out of the kernel in phase 6.
+- **Rights for devices:** the kernel knows no devices. The first program gets one handle for all ports and one for all interrupt lines, and makes a narrower one for each driver ([D19](decisions/D19-device-access.md)). A driver reads and writes its ports with system calls. An interrupt arrives as a notification and blocks its line until the driver allows it again. A test drives the clock chip of the PC in this way, and the keyboard driver uses it.
 
 **IOMMU:** a separate process alone does not fully contain a driver. A faulty driver could still tell its device to overwrite kernel memory through DMA. Isolation is complete only once the IOMMU limits which memory each device can reach. This is planned for phase 9.
 

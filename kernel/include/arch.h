@@ -84,7 +84,7 @@ void arch_exceptions_init(void);
 // pages_init().
 void arch_paging_init(const struct boot_info *info);
 
-// Finds the interrupt controllers and starts the timer and the keyboard. Needs
+// Finds the interrupt controllers and starts the timer. Needs
 // arch_paging_init().
 void arch_interrupts_init(const struct boot_info *info);
 
@@ -100,9 +100,8 @@ uint32_t arch_port_read(uint16_t port, unsigned size);
 void arch_port_write(uint16_t port, unsigned size, uint32_t value);
 
 // From now on, interrupts on this line lead to device_interrupt(), and block the
-// line until it is allowed again. It starts blocked. Returns false if the kernel
-// needs the line itself.
-bool arch_interrupt_connect(uint32_t line);
+// line until it is allowed again. It starts blocked.
+void arch_interrupt_connect(uint32_t line);
 void arch_interrupt_allow(uint32_t line);
 void arch_interrupt_block(uint32_t line);
 
@@ -113,10 +112,6 @@ uint64_t arch_uptime_ns(void);
 // asking for the time. The conversion works only after arch_interrupts_init().
 uint64_t arch_cycles(void);
 uint64_t arch_cycles_to_ns(uint64_t cycles);
-
-// Waits for a key and returns its character. Temporary, until the keyboard driver
-// is a separate process.
-char arch_read_key(void);
 
 // Serial port for early messages and crash reports.
 void arch_serial_init(void);
