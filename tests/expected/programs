@@ -17,7 +17,7 @@ Cause: writing to 0000000020000000, but no memory is mapped there
 ^Program: rights
 ^Program: victim
 ^ender: all children have ended
-^devices: ports and interrupts work
+^devices: ports, interrupts and memory of devices work
 ^ping: all messages are right
 ^crowd 1: all replies are right
 ^crowd 2: all replies are right

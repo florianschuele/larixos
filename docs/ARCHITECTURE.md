@@ -66,6 +66,7 @@ A test service crashes and hangs when it is asked to. Its caller checks that the
 - **First drivers:** until there is a file system, the boot loader loads them as separate files.
 - **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
 - **Rights for devices:** the kernel knows no devices. The first program gets one handle for all ports and one for all interrupt lines, and makes a narrower one for each driver ([D19](decisions/D19-device-access.md)). A driver reads and writes its ports with system calls. An interrupt arrives as a notification and blocks its line until the driver allows it again. A test drives the clock chip of the PC in this way, and the keyboard driver uses it.
+- **Memory of devices:** a third handle of the first program stands for all memory of devices. With it, the supervisor creates memory for the registers of one device, and memory that a device can read and write by itself. Only for the second kind can a driver ask where it is. Some interrupt lines are for devices that interrupt by sending a message, as PCI devices do ([D21](decisions/D21-pci-devices.md)). The kernel side exists and is tested as far as that is possible without such a device. The bus driver for PCI and the disk driver are not built yet.
 
 **IOMMU:** a separate process alone does not fully contain a driver. A faulty driver could still tell its device to overwrite kernel memory through DMA. Isolation is complete only once the IOMMU limits which memory each device can reach. This is planned for phase 9.
 
@@ -128,7 +129,7 @@ A program starts another one from building blocks: it creates an empty process a
 
 Whoever may control a process can also end it at any time. From that moment on it does not run as a program any more, whatever it was doing. If it was waiting in the kernel, it gives that up first, and then everything it used becomes free. The same program can ask for a notification when a process ends, in whatever way. This is how the supervisor learns that a driver has crashed.
 
-Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, which is the supervisor. Its first handle is for a list of all other files, the next two are for all ports and all interrupt lines, and it has one more handle for each file. It gets nothing at a fixed address. Programs are in the ELF format, with fixed addresses and without shared libraries.
+Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, which is the supervisor. Its first handle is for a list of all other files, the next three are for all ports, all interrupt lines and all memory of devices, and it has one more handle for each file. It gets nothing at a fixed address. Programs are in the ELF format, with fixed addresses and without shared libraries.
 
 There are no limits yet for how much memory a single program can use.
 
@@ -180,3 +181,4 @@ docs/decisions/      one file per decision
 | [D18](decisions/D18-real-time.md) | Real time | accepted |
 | [D19](decisions/D19-device-access.md) | Access to devices | accepted |
 | [D20](decisions/D20-interface-descriptions.md) | Descriptions of interfaces | accepted |
+| [D21](decisions/D21-pci-devices.md) | PCI devices | accepted |

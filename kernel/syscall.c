@@ -305,6 +305,45 @@ static int64_t interrupt_allow(uint64_t number)
     return error != 0 ? error : interrupts_allow((struct interrupts *)handle->object);
 }
 
+static int64_t interrupt_message(uint64_t number)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_INTERRUPTS, RIGHT_CONTROL, &handle);
+    return error != 0 ? error : interrupts_message((struct interrupts *)handle->object);
+}
+
+static int64_t device_memory(uint64_t number, uint64_t physical, uint64_t size)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_DEVICE_MEMORY, 0, &handle);
+    struct memory *memory = NULL;
+    if (error == 0) {
+        error = device_memory_part(physical, size, &memory);
+    }
+    return error != 0 ? error : add_new(&memory->object,
+                                        RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE);
+}
+
+static int64_t device_buffer(uint64_t number, uint64_t size)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_DEVICE_MEMORY, 0, &handle);
+    struct memory *memory = NULL;
+    if (error == 0) {
+        error = device_memory_buffer(size, &memory);
+    }
+    return error != 0 ? error
+                      : add_new(&memory->object, RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE |
+                                                     RIGHT_ADDRESS);
+}
+
+static int64_t memory_address_of(uint64_t number)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_MEMORY, RIGHT_ADDRESS, &handle);
+    return error != 0 ? error : (int64_t)((struct memory *)handle->object)->physical;
+}
+
 int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
 {
     const uint64_t *a = arguments;
@@ -360,6 +399,14 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return interrupt_bind(a[0], a[1], a[2]);
     case SYSCALL_INTERRUPT_ALLOW:
         return interrupt_allow(a[0]);
+    case SYSCALL_INTERRUPT_MESSAGE:
+        return interrupt_message(a[0]);
+    case SYSCALL_DEVICE_MEMORY:
+        return device_memory(a[0], a[1], a[2]);
+    case SYSCALL_DEVICE_BUFFER:
+        return device_buffer(a[0], a[1]);
+    case SYSCALL_MEMORY_ADDRESS:
+        return memory_address_of(a[0]);
     case SYSCALL_TIME:
         return (int64_t)arch_uptime_ns();
     case SYSCALL_LONGEST_BLOCK:

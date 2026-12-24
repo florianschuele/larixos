@@ -38,6 +38,10 @@ pub enum SystemCall {
     InterruptPart,
     InterruptBind,
     InterruptAllow,
+    InterruptMessage,
+    DeviceMemory,
+    DeviceBuffer,
+    MemoryAddress,
     Time,
     LongestBlock,
 }

@@ -184,6 +184,26 @@ static inline int64_t interrupt_allow(uint64_t interrupts)
     return system_call(SYSCALL_INTERRUPT_ALLOW, interrupts, 0, 0, 0);
 }
 
+static inline int64_t interrupt_message(uint64_t interrupts)
+{
+    return system_call(SYSCALL_INTERRUPT_MESSAGE, interrupts, 0, 0, 0);
+}
+
+static inline int64_t device_memory(uint64_t all, uint64_t physical, uint64_t size)
+{
+    return system_call(SYSCALL_DEVICE_MEMORY, all, physical, size, 0);
+}
+
+static inline int64_t device_buffer(uint64_t all, uint64_t size)
+{
+    return system_call(SYSCALL_DEVICE_BUFFER, all, size, 0, 0);
+}
+
+static inline int64_t physical_address(uint64_t memory)
+{
+    return system_call(SYSCALL_MEMORY_ADDRESS, memory, 0, 0, 0);
+}
+
 static inline uint64_t now(void)
 {
     return (uint64_t)system_call(SYSCALL_TIME, 0, 0, 0, 0);

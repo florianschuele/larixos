@@ -7,7 +7,7 @@
 
 #include "larix.h"
 
-enum { ALL_PORTS = 1, ALL_INTERRUPTS = 2 };
+enum { ALL_PORTS = 1, ALL_INTERRUPTS = 2, DEVICE_MEMORY = 3 };
 
 // The first port selects one of the registers of the chip, the second one gives
 // access to it.
@@ -95,7 +95,7 @@ static void expect_interrupt(uint64_t channel, uint64_t line, const char *what)
 static void test_interrupts(void)
 {
     uint64_t channel = (uint64_t)create_channel();
-    expect(interrupt_part(ALL_INTERRUPTS, 16), ERROR_BAD_ARGUMENT, "line that does not exist");
+    expect(interrupt_part(ALL_INTERRUPTS, 32), ERROR_BAD_ARGUMENT, "line that does not exist");
     expect(interrupt_part(ALL_INTERRUPTS, UINT64_MAX), ERROR_BAD_ARGUMENT, "enormous line");
     expect(interrupt_part(ALL_PORTS, CLOCK_LINE), ERROR_BAD_HANDLE, "ports as lines");
     expect(interrupt_bind(ALL_INTERRUPTS, channel, BITS), ERROR_BAD_ARGUMENT,
@@ -149,14 +149,101 @@ static void test_interrupts(void)
     close(channel);
 }
 
+// A device on one of the later lines interrupts by sending a message. No device
+// does that here. This only checks what a driver would have to tell its device.
+static void test_messages(void)
+{
+    uint64_t line = (uint64_t)interrupt_part(ALL_INTERRUPTS, WIRED_LINES);
+    expect(line > 0, 1, "line for messages");
+    int64_t first = interrupt_message(line);
+    expect(first >> 36, 0xfee, "address in a message");
+    expect((first & 0xffff) > 0, 1, "value in a message");
+    uint64_t next = (uint64_t)interrupt_part(ALL_INTERRUPTS, WIRED_LINES + 1);
+    expect(interrupt_message(next) != first, 1, "another message for another line");
+    uint64_t channel = (uint64_t)create_channel();
+    expect(interrupt_bind(line, channel, BITS), 0, "binding a line for messages");
+    expect(interrupt_allow(line), 0, "allowing a line for messages");
+    close(channel);
+    close(next);
+    close(line);
+
+    uint64_t wire = (uint64_t)interrupt_part(ALL_INTERRUPTS, CLOCK_LINE);
+    expect(interrupt_message(wire), ERROR_BAD_ARGUMENT, "message for a wire");
+    expect(interrupt_message(ALL_INTERRUPTS), ERROR_BAD_ARGUMENT, "message for all lines");
+    expect(interrupt_message(clock), ERROR_BAD_HANDLE, "message for ports");
+    close(wire);
+}
+
+#define REGISTERS 0x30000000ULL
+#define BUFFER 0x38000000ULL
+
+// The timer chip that every newer PC has. Its registers are in memory, and the
+// first one never changes.
+#define TIMER_CHIP 0xfed00000ULL
+
+static void test_memory(void)
+{
+    expect(device_memory(DEVICE_MEMORY, 0x200000, 4096), ERROR_BAD_ADDRESS,
+           "memory of the machine as a device");
+    expect(device_memory(DEVICE_MEMORY, 0, 4096), ERROR_BAD_ADDRESS, "the first page");
+    expect(device_memory(DEVICE_MEMORY, TIMER_CHIP + 8, 4096), ERROR_BAD_ADDRESS,
+           "device in the middle of a page");
+    expect(device_memory(DEVICE_MEMORY, 0xfffffffffffff000, 4096), ERROR_BAD_ADDRESS,
+           "device behind all addresses");
+    expect(device_memory(DEVICE_MEMORY, TIMER_CHIP, 0), ERROR_BAD_ARGUMENT, "empty device");
+    expect(device_memory(DEVICE_MEMORY, TIMER_CHIP, UINT64_MAX), ERROR_BAD_ARGUMENT,
+           "enormous device");
+    expect(device_memory(ALL_PORTS, TIMER_CHIP, 4096), ERROR_BAD_HANDLE, "ports as memory");
+
+    uint64_t registers = (uint64_t)device_memory(DEVICE_MEMORY, TIMER_CHIP, 4096);
+    expect(registers > 0, 1, "registers of the timer chip");
+    expect(map(HANDLE_SELF, registers, REGISTERS, MEMORY_EXECUTE), ERROR_NO_RIGHT,
+           "running the registers of a device");
+    expect(map(HANDLE_SELF, registers, REGISTERS, MEMORY_WRITE), 0, "mapping registers");
+    // The upper half says how long one step of the chip takes. It is never 0.
+    uint64_t first = *(volatile uint64_t *)REGISTERS;
+    expect(first >> 32 != 0 && first >> 32 < 100000000, 1, "answer of the timer chip");
+    // The kernel does not touch the registers of a device, whatever a program asks.
+    expect(system_call(SYSCALL_PRINT, REGISTERS, 8, 0, 0), ERROR_BAD_ADDRESS,
+           "printing the registers of a device");
+    expect(physical_address(registers), ERROR_NO_RIGHT, "address of registers");
+    expect(unmap(HANDLE_SELF, REGISTERS), 0, "unmapping registers");
+    close(registers);
+
+    // Memory for a device is normal memory, but the driver may learn where it is.
+    expect(device_buffer(DEVICE_MEMORY, 0), ERROR_BAD_ARGUMENT, "empty buffer");
+    expect(device_buffer(DEVICE_MEMORY, LARGEST_MEMORY + 1), ERROR_BAD_ARGUMENT, "huge buffer");
+    uint64_t buffer = (uint64_t)device_buffer(DEVICE_MEMORY, 3 * 4096);
+    uint64_t other = (uint64_t)device_buffer(DEVICE_MEMORY, 1);
+    int64_t address = physical_address(buffer);
+    expect(address > 0 && address % 4096 == 0, 1, "address of a buffer");
+    expect(physical_address(other) != address, 1, "address of another buffer");
+    expect(map(HANDLE_SELF, buffer, BUFFER, MEMORY_EXECUTE), ERROR_NO_RIGHT, "running a buffer");
+    expect(map(HANDLE_SELF, buffer, BUFFER, MEMORY_WRITE), 0, "mapping a buffer");
+    volatile uint64_t *content = (volatile uint64_t *)BUFFER;
+    expect((int64_t)content[1000], 0, "empty buffer");
+    content[1000] = 5;
+    expect(unmap(HANDLE_SELF, BUFFER), 0, "unmapping a buffer");
+    uint64_t weak = (uint64_t)give(HANDLE_SELF, buffer, RIGHT_READ | RIGHT_WRITE, 0);
+    expect(physical_address(weak), ERROR_NO_RIGHT, "address without the right");
+    uint64_t normal = (uint64_t)create_memory(4096);
+    expect(physical_address(normal), ERROR_NO_RIGHT, "address of normal memory");
+    close(normal);
+    close(weak);
+    close(other);
+    close(buffer);
+}
+
 int main(const void *argument)
 {
     (void)argument;
     test_ports();
     test_interrupts();
+    test_messages();
+    test_memory();
     close(clock);
     if (wrong == 0) {
-        PRINT("devices: ports and interrupts work\n");
+        PRINT("devices: ports, interrupts and memory of devices work\n");
     }
     return wrong != 0;
 }

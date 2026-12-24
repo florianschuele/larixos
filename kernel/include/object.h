@@ -18,6 +18,7 @@ enum object_type {
     OBJECT_CHANNEL,
     OBJECT_PORTS,
     OBJECT_INTERRUPTS,
+    OBJECT_DEVICE_MEMORY,
 };
 
 // The first member of every object.

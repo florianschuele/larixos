@@ -32,6 +32,7 @@ enum {
 #define USER (1ULL << 2) // Programs have access as well.
 #define WRITE_THROUGH (1ULL << 3)
 #define NOT_CACHED (1ULL << 4)
+#define DEVICE (1ULL << 9) // The CPU ignores this bit. It marks registers of devices.
 #define LARGE_PAGE (1ULL << 7)
 #define NO_EXECUTE (1ULL << 63)
 #define ADDRESS_MASK 0x000ffffffffff000ULL
@@ -247,7 +248,7 @@ uint64_t arch_space_create(void)
 }
 
 bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
-                    enum memory_rights rights)
+                    enum memory_rights rights, bool device)
 {
     uint64_t *entry = entry_for(space, address, 0, PRESENT | WRITABLE | USER);
     if (entry == NULL || (*entry & PRESENT) != 0) {
@@ -259,6 +260,9 @@ bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
     }
     if (rights != MEMORY_EXECUTE) {
         bits |= NO_EXECUTE;
+    }
+    if (device) {
+        bits |= DEVICE | WRITE_THROUGH | NOT_CACHED;
     }
     *entry = physical | bits;
     return true;
@@ -297,7 +301,8 @@ void arch_space_unmap(uint64_t space, uint64_t address)
 uint64_t arch_space_find(uint64_t space, uint64_t address, enum access access)
 {
     const uint64_t *entry = existing_entry(space, address);
-    if (entry == NULL || (access == ACCESS_WRITE && (*entry & WRITABLE) == 0)) {
+    if (entry == NULL || (*entry & DEVICE) != 0 ||
+        (access == ACCESS_WRITE && (*entry & WRITABLE) == 0)) {
         return 0;
     }
     return (*entry & ADDRESS_MASK) + address % PAGE_SIZE;

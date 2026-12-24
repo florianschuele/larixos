@@ -43,13 +43,15 @@ static int64_t give_new(struct process *process, struct object *object, uint32_t
     return number;
 }
 
-// Everything that programs can ever do with devices starts from these two handles.
+// Everything that programs can ever do with devices starts from these three handles.
 static bool give_devices(struct process *process)
 {
     return give_new(process, (struct object *)ports_create(0, ARCH_PORTS),
                     RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE) == HANDLE_ALL_PORTS &&
            give_new(process, (struct object *)interrupts_create(0, ARCH_INTERRUPT_LINES),
-                    RIGHT_CONTROL | RIGHT_GIVE) == HANDLE_ALL_INTERRUPTS;
+                    RIGHT_CONTROL | RIGHT_GIVE) == HANDLE_ALL_INTERRUPTS &&
+           give_new(process, (struct object *)device_memory_create(), RIGHT_GIVE) ==
+               HANDLE_DEVICE_MEMORY;
 }
 
 // Adds a handle for a list of all files except the first one, and then one for each

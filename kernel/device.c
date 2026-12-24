@@ -9,7 +9,9 @@
 #include "arch.h"
 #include "channel.h"
 #include "heap.h"
+#include "memory.h"
 #include "object.h"
+#include "pages.h"
 #include "syscall.h"
 
 struct ports {
@@ -24,6 +26,11 @@ struct interrupts {
     uint64_t count;
     struct channel *channel; // Gets the notifications. NULL if nobody has asked.
     uint64_t bits;
+};
+
+// It has no content: holding a handle for it is what counts.
+struct device_memory {
+    struct object object;
 };
 
 // Who gets the interrupts of each line.
@@ -61,6 +68,38 @@ struct interrupts *interrupts_create(uint64_t first, uint64_t count)
         };
     }
     return interrupts;
+}
+
+struct device_memory *device_memory_create(void)
+{
+    struct device_memory *all = heap_allocate(sizeof(*all));
+    if (all != NULL) {
+        all->object = (struct object){.type = OBJECT_DEVICE_MEMORY, .references = 1};
+    }
+    return all;
+}
+
+int64_t device_memory_part(uint64_t physical, uint64_t size, struct memory **part)
+{
+    if (size == 0 || size > LARGEST_MEMORY) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    uint64_t pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
+    if (physical % PAGE_SIZE != 0 || physical > ARCH_LAST_PHYSICAL - pages * PAGE_SIZE ||
+        pages_overlap_memory(physical, pages * PAGE_SIZE)) {
+        return ERROR_BAD_ADDRESS;
+    }
+    *part = memory_from_device(physical, pages);
+    return *part != NULL ? 0 : ERROR_NO_MEMORY;
+}
+
+int64_t device_memory_buffer(uint64_t size, struct memory **buffer)
+{
+    if (size == 0 || size > LARGEST_MEMORY) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    *buffer = memory_create((size + PAGE_SIZE - 1) / PAGE_SIZE);
+    return *buffer != NULL ? 0 : ERROR_NO_MEMORY;
 }
 
 int64_t ports_part(const struct ports *ports, uint64_t first, uint64_t count,
@@ -140,6 +179,14 @@ int64_t interrupts_allow(const struct interrupts *interrupts)
     return 0;
 }
 
+int64_t interrupts_message(const struct interrupts *interrupts)
+{
+    uint64_t message = interrupts->count == 1 ? arch_interrupt_message(
+                                                    (uint32_t)interrupts->first)
+                                              : 0;
+    return message != 0 ? (int64_t)message : ERROR_BAD_ARGUMENT;
+}
+
 void device_interrupt(uint32_t line)
 {
     if (bound[line] != NULL) {
@@ -151,6 +198,11 @@ void device_interrupt(uint32_t line)
 void ports_destroy(struct ports *ports)
 {
     heap_free(ports);
+}
+
+void device_memory_destroy(struct device_memory *all)
+{
+    heap_free(all);
 }
 
 void interrupts_destroy(struct interrupts *interrupts)

@@ -48,6 +48,15 @@ struct memory *memory_from(uint64_t physical, size_t pages)
     return create(physical, pages, false);
 }
 
+struct memory *memory_from_device(uint64_t physical, size_t pages)
+{
+    struct memory *memory = create(physical, pages, false);
+    if (memory != NULL) {
+        memory->device = true;
+    }
+    return memory;
+}
+
 void memory_destroy(struct memory *memory)
 {
     if (memory->allocated) {

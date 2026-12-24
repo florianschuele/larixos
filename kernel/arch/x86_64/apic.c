@@ -64,7 +64,7 @@ static struct interrupt_controllers controllers;
 
 // What the first register of each input contains while its line is allowed.
 static uint32_t line_settings[ISA_IRQS];
-_Static_assert(ISA_IRQS == ARCH_INTERRUPT_LINES, "the number of lines differs");
+_Static_assert(ISA_IRQS == ARCH_WIRED_LINES, "the number of lines differs");
 static volatile uint32_t *local_apic;
 static volatile uint32_t *io_apic;
 
@@ -126,8 +126,13 @@ static uint32_t input_of(uint32_t irq)
     return IO_INPUTS + 2 * controllers.isa[irq].input;
 }
 
+// A line without a wire needs no settings here. Its device sends the number of the
+// interrupt directly to the local APIC.
 void arch_interrupt_connect(uint32_t irq)
 {
+    if (irq >= ARCH_WIRED_LINES) {
+        return;
+    }
     uint32_t settings = DEVICE_VECTOR + irq;
     if (controllers.isa[irq].active_low) {
         settings |= INPUT_ACTIVE_LOW;
@@ -144,12 +149,29 @@ void arch_interrupt_connect(uint32_t irq)
 
 void arch_interrupt_allow(uint32_t line)
 {
-    io_write(input_of(line), line_settings[line]);
+    if (line < ARCH_WIRED_LINES) {
+        io_write(input_of(line), line_settings[line]);
+    }
 }
 
+// Only a wire can be blocked here. A device that sends messages can only be made
+// quiet by its driver.
 void arch_interrupt_block(uint32_t line)
 {
-    io_write(input_of(line), line_settings[line] | INPUT_BLOCKED);
+    if (line < ARCH_WIRED_LINES) {
+        io_write(input_of(line), line_settings[line] | INPUT_BLOCKED);
+    }
+}
+
+uint64_t arch_interrupt_message(uint32_t line)
+{
+    const uint64_t message_address = 0xfee00000;
+    if (line < ARCH_WIRED_LINES) {
+        return 0;
+    }
+    // The address names the CPU core that gets the interrupt.
+    uint64_t core = local_read(LOCAL_ID) >> 24;
+    return (message_address | core << 12) << 16 | (DEVICE_VECTOR + line);
 }
 
 void apic_end_interrupt(void)

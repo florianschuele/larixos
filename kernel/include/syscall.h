@@ -35,6 +35,7 @@ enum {
     RIGHT_CALL = 1 << 5,    // Send messages into a channel and get replies.
     RIGHT_NOTIFY = 1 << 6,  // Send notifications into a channel.
     RIGHT_RECEIVE = 1 << 7, // Receive from a channel. This makes a program a service.
+    RIGHT_ADDRESS = 1 << 8, // Learn where memory is, to tell a device.
 };
 
 // How memory can be mapped. Writing and running code at once is not possible.
@@ -155,6 +156,27 @@ enum {
     // Allows the interrupts of a line again. Argument: interrupts.
     SYSCALL_INTERRUPT_ALLOW,
 
+    // Returns what a device has to send to interrupt on a line: a value in the lowest
+    // 16 bits of the result, and the address to send it to in the bits above.
+    // Argument: interrupts, which must stand for a single line from WIRED_LINES on.
+    // The lines before are wires.
+    SYSCALL_INTERRUPT_MESSAGE,
+
+    // Creates memory for the registers of a device. Arguments: device memory,
+    // physical address, size in bytes. Returns a handle for reading, writing and
+    // giving. The kernel never reads or writes such memory for a program, so it
+    // cannot contain messages or names.
+    SYSCALL_DEVICE_MEMORY,
+
+    // Creates memory that a device can use by itself. Arguments: device memory, size
+    // in bytes. Returns a handle as SYSCALL_MEMORY_CREATE does, but without the right
+    // to run code, and with the right to learn where the memory is.
+    SYSCALL_DEVICE_BUFFER,
+
+    // Returns the physical address of memory, which is in one piece. Argument:
+    // memory, with the right for it.
+    SYSCALL_MEMORY_ADDRESS,
+
     // Returns the time since the start of the system in nanoseconds.
     SYSCALL_TIME,
 
@@ -218,8 +240,14 @@ enum {
 
 // The kernel starts only the first program. Its first handle is for memory that
 // contains this list, with all other files that the boot loader has loaded. The next
-// two are for all ports and for all interrupt lines of devices.
-enum { HANDLE_FILE_LIST = 1, HANDLE_ALL_PORTS = 2, HANDLE_ALL_INTERRUPTS = 3 };
+// three are for all ports, all interrupt lines and all memory of devices.
+enum {
+    HANDLE_FILE_LIST = 1,
+    HANDLE_ALL_PORTS = 2,
+    HANDLE_ALL_INTERRUPTS = 3,
+    HANDLE_DEVICE_MEMORY = 4,
+};
+enum { WIRED_LINES = 16 };
 enum { MOST_FILES = 16 };
 struct file_list {
     uint64_t count;

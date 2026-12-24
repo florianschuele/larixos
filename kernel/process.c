@@ -88,7 +88,7 @@ int64_t process_map(struct process *process, struct memory *memory, uint64_t add
     }
     for (size_t i = 0; i < memory->pages; i++) {
         if (!arch_space_map(process->space, address + i * PAGE_SIZE,
-                            memory->physical + i * PAGE_SIZE, rights)) {
+                            memory->physical + i * PAGE_SIZE, rights, memory->device)) {
             unmap_pages(process, address, i);
             heap_free(mapping);
             return ERROR_NO_MEMORY;

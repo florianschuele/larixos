@@ -48,6 +48,9 @@ void object_release(struct object *object)
     case OBJECT_INTERRUPTS:
         interrupts_destroy((struct interrupts *)object);
         break;
+    case OBJECT_DEVICE_MEMORY:
+        device_memory_destroy((struct device_memory *)object);
+        break;
     }
 }
 

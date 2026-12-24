@@ -7,6 +7,7 @@
 #ifndef LARIX_PAGES_H
 #define LARIX_PAGES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -28,6 +29,10 @@ uint64_t pages_allocate(size_t count);
 // Gives pages back. It may be only a part of what was allocated together. Stops
 // the system if one of them is already free.
 void pages_free(uint64_t physical, size_t count);
+
+// Whether a part of these addresses is memory, or belongs to the firmware. What is
+// left can only be the registers of devices.
+bool pages_overlap_memory(uint64_t physical, uint64_t size);
 
 // How many pages are free.
 size_t pages_available(void);

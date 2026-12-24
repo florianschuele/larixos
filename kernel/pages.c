@@ -25,6 +25,15 @@ struct range {
     size_t end; // The first page behind it.
 };
 
+// Everything that the boot loader has described as memory, whoever uses it. The list
+// of the boot loader itself is in memory that becomes free.
+enum { MOST_REGIONS = 128 };
+static struct {
+    uint64_t start;
+    uint64_t end;
+} described[MOST_REGIONS];
+static size_t described_count;
+
 static bool in_use(size_t page)
 {
     return (bitmap[page / BITS] >> page % BITS & 1) != 0;
@@ -94,11 +103,39 @@ static void add_regions(const struct boot_info *info, enum memory_type type)
     }
 }
 
+// Remembers a region. Whole pages count, because that is how memory is mapped.
+static void describe(const struct memory_region *region)
+{
+    if (region->type == MEMORY_RESERVED || region->type == MEMORY_SCREEN) {
+        return;
+    }
+    if (described_count == MOST_REGIONS) {
+        panic("the boot loader describes too many regions of memory");
+    }
+    described[described_count].start = region->start / PAGE_SIZE * PAGE_SIZE;
+    described[described_count].end =
+        (region->start + region->size + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE;
+    described_count++;
+}
+
+bool pages_overlap_memory(uint64_t physical, uint64_t size)
+{
+    for (size_t i = 0; i < described_count; i++) {
+        // The caller has made sure that the sum is not too large for a number.
+        if (physical < described[i].end && physical + size > described[i].start) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void pages_init(const struct boot_info *info)
 {
     physical_map = info->physical_map;
     page_count = 0;
+    described_count = 0;
     for (size_t i = 0; i < info->memory_count; i++) {
+        describe(&info->memory[i]);
         struct range range = pages_of(&info->memory[i]);
         if (is_usable(info->memory[i].type) && range.end > page_count) {
             page_count = range.end;

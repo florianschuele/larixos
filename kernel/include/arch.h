@@ -41,14 +41,17 @@ void arch_space_destroy(uint64_t space);
 void arch_space_use(uint64_t space);
 
 // Adds a page. Returns false if there is already one at this address, or not enough
-// memory for the page tables.
+// memory for the page tables. Registers of a device are mapped so that every access
+// reaches the device at once.
 bool arch_space_map(uint64_t space, uint64_t address, uint64_t physical,
-                    enum memory_rights rights);
+                    enum memory_rights rights, bool device);
 
 // Removes a page if there is one.
 void arch_space_unmap(uint64_t space, uint64_t address);
 
 // Returns the physical address of memory that a program can access in this way, or 0.
+// Registers of devices do not count: the kernel never reads or writes them for a
+// program.
 enum access { ACCESS_ANY, ACCESS_WRITE };
 uint64_t arch_space_find(uint64_t space, uint64_t address, enum access access);
 
@@ -94,8 +97,13 @@ void arch_allow_interrupts(void);
 void arch_block_interrupts(void);
 void arch_wait_for_interrupt(void);
 
-// Devices that programs drive. A value at a port has 1, 2 or 4 bytes.
-enum { ARCH_PORTS = 65536, ARCH_INTERRUPT_LINES = 16 };
+// Devices that programs drive. A value at a port has 1, 2 or 4 bytes. The first
+// interrupt lines are wires to devices. A device on one of the others interrupts by
+// sending a message, which its driver has to tell it.
+enum { ARCH_PORTS = 65536, ARCH_WIRED_LINES = 16, ARCH_INTERRUPT_LINES = 32 };
+
+// No device has registers behind this physical address.
+#define ARCH_LAST_PHYSICAL 0x000fffffffffffffULL
 uint32_t arch_port_read(uint16_t port, unsigned size);
 void arch_port_write(uint16_t port, unsigned size, uint32_t value);
 
@@ -104,6 +112,11 @@ void arch_port_write(uint16_t port, unsigned size, uint32_t value);
 void arch_interrupt_connect(uint32_t line);
 void arch_interrupt_allow(uint32_t line);
 void arch_interrupt_block(uint32_t line);
+
+// What a device has to send to interrupt on this line: a value in the lowest 16 bits
+// of the result, and the address to send it to in the bits above. Returns 0 for a
+// line that is a wire.
+uint64_t arch_interrupt_message(uint32_t line);
 
 // Time since the timer started, in nanoseconds. Needs the kernel lock.
 uint64_t arch_uptime_ns(void);

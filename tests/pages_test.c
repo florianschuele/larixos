@@ -143,6 +143,27 @@ static void test_mistakes(void)
 
 // Every block is filled with its own number. A wrong number later on means that
 // two blocks shared a page.
+// Reserved regions and the gaps between regions can contain devices. Everything
+// else is memory, whoever uses it.
+static void test_devices(void)
+{
+    start();
+    check(pages_overlap_memory(0, PAGE_SIZE), "free memory is memory");
+    check(pages_overlap_memory(5 * PAGE_SIZE, 1), "a single byte of memory");
+    check(pages_overlap_memory(170 * PAGE_SIZE, PAGE_SIZE), "the kernel is memory");
+    check(pages_overlap_memory(950 * PAGE_SIZE, PAGE_SIZE), "boot data is memory");
+    check(!pages_overlap_memory(10 * PAGE_SIZE, 10 * PAGE_SIZE), "a reserved region");
+    check(!pages_overlap_memory(0xfd00000000, PAGE_SIZE), "a far reserved region");
+    check(!pages_overlap_memory(100 * PAGE_SIZE + PAGE_SIZE, 49 * PAGE_SIZE), "a gap");
+    check(!pages_overlap_memory(1000 * PAGE_SIZE, 1ULL << 40), "behind all memory");
+    check(pages_overlap_memory(9 * PAGE_SIZE, 2 * PAGE_SIZE), "the end of memory");
+    check(pages_overlap_memory(19 * PAGE_SIZE, 2 * PAGE_SIZE), "the start of memory");
+    check(pages_overlap_memory(10 * PAGE_SIZE, 200 * PAGE_SIZE), "memory in the middle");
+    // Memory is mapped in whole pages, so a page with a little memory in it counts.
+    check(pages_overlap_memory(150 * PAGE_SIZE + 100, 1), "the rest of a page");
+    check(pages_overlap_memory(20 * PAGE_SIZE, 1), "the start of a page");
+}
+
 static void test_random(void)
 {
     enum { BLOCKS = 100, STEPS = 200000 };
@@ -202,6 +223,7 @@ int main(void)
     test_boot_data();
     test_connected();
     test_mistakes();
+    test_devices();
     test_random();
     free(memory);
 
