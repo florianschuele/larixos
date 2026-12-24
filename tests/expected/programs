@@ -17,6 +17,7 @@ Cause: writing to 0000000020000000, but no memory is mapped there
 ^Program: rights
 ^Program: victim
 ^ender: all children have ended
+^devices: ports and interrupts work
 ^ping: all messages are right
 ^crowd 1: all replies are right
 ^crowd 2: all replies are right
@@ -25,6 +26,7 @@ Cause: writing to 0000000020000000, but no memory is mapped there
 ^starter: spy crashed
 ^starter: rights crashed
 ^starter: ender ended
+^starter: devices ended
 ^starter: ping ended
 ^starter: victim crashed
 ^starter: echo ended

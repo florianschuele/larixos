@@ -8,6 +8,7 @@
 
 #include "arch.h"
 #include "channel.h"
+#include "device.h"
 #include "kprintf.h"
 #include "lock.h"
 #include "memory.h"
@@ -239,6 +240,71 @@ static int64_t notify(uint64_t number, uint64_t bits)
     return error != 0 ? error : channel_notify((struct channel *)handle->object, bits);
 }
 
+// Adds a part of ports or interrupt lines to the table, with the rights of the whole.
+static int64_t add_part(int64_t error, struct object *part, const struct handle *whole)
+{
+    return error != 0 ? error : add_new(part, whole->rights);
+}
+
+static int64_t ports_part_of(uint64_t number, uint64_t first, uint64_t count)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_PORTS, 0, &handle);
+    if (error != 0) {
+        return error;
+    }
+    struct ports *part = NULL;
+    error = ports_part((struct ports *)handle->object, first, count, &part);
+    return add_part(error, (struct object *)part, handle);
+}
+
+static int64_t port_read(uint64_t number, uint64_t port, uint64_t size)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_PORTS, RIGHT_READ, &handle);
+    return error != 0 ? error : ports_read((struct ports *)handle->object, port, size);
+}
+
+static int64_t port_write(uint64_t number, uint64_t port, uint64_t size, uint64_t value)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_PORTS, RIGHT_WRITE, &handle);
+    return error != 0 ? error
+                      : ports_write((struct ports *)handle->object, port, size, value);
+}
+
+static int64_t interrupt_part_of(uint64_t number, uint64_t line)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_INTERRUPTS, 0, &handle);
+    if (error != 0) {
+        return error;
+    }
+    struct interrupts *part = NULL;
+    error = interrupts_part((struct interrupts *)handle->object, line, &part);
+    return add_part(error, (struct object *)part, handle);
+}
+
+static int64_t interrupt_bind(uint64_t number, uint64_t channel_number, uint64_t bits)
+{
+    const struct handle *handle;
+    const struct handle *channel;
+    int64_t error = find(number, OBJECT_INTERRUPTS, RIGHT_CONTROL, &handle);
+    if (error == 0) {
+        error = find(channel_number, OBJECT_CHANNEL, RIGHT_NOTIFY, &channel);
+    }
+    return error != 0 ? error
+                      : interrupts_bind((struct interrupts *)handle->object,
+                                        (struct channel *)channel->object, bits);
+}
+
+static int64_t interrupt_allow(uint64_t number)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_INTERRUPTS, RIGHT_CONTROL, &handle);
+    return error != 0 ? error : interrupts_allow((struct interrupts *)handle->object);
+}
+
 int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
 {
     const uint64_t *a = arguments;
@@ -282,6 +348,18 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return reply_and_receive(a[0], a[1], a[2], a[3]);
     case SYSCALL_NOTIFY:
         return notify(a[0], a[1]);
+    case SYSCALL_PORTS_PART:
+        return ports_part_of(a[0], a[1], a[2]);
+    case SYSCALL_PORT_READ:
+        return port_read(a[0], a[1], a[2]);
+    case SYSCALL_PORT_WRITE:
+        return port_write(a[0], a[1], a[2], a[3]);
+    case SYSCALL_INTERRUPT_PART:
+        return interrupt_part_of(a[0], a[1]);
+    case SYSCALL_INTERRUPT_BIND:
+        return interrupt_bind(a[0], a[1], a[2]);
+    case SYSCALL_INTERRUPT_ALLOW:
+        return interrupt_allow(a[0]);
     case SYSCALL_TIME:
         return (int64_t)arch_uptime_ns();
     case SYSCALL_LONGEST_BLOCK:

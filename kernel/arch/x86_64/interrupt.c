@@ -11,6 +11,7 @@
 
 #include "apic.h"
 #include "arch.h"
+#include "device.h"
 #include "gdt.h"
 #include "keyboard.h"
 #include "kprintf.h"
@@ -110,8 +111,14 @@ void interrupt_handle(struct registers *r)
         keyboard_interrupt();
         break;
     default:
-        kprintf("\nInterrupt %lu\n", r->number);
-        panic("nothing handles this interrupt");
+        if (r->number < DEVICE_VECTOR || r->number >= DEVICE_VECTOR + ARCH_INTERRUPT_LINES) {
+            kprintf("\nInterrupt %lu\n", r->number);
+            panic("nothing handles this interrupt");
+        }
+        // A program handles it, some time later. Until then, the line must be quiet.
+        arch_interrupt_block((uint32_t)r->number - DEVICE_VECTOR);
+        device_interrupt((uint32_t)r->number - DEVICE_VECTOR);
+        break;
     }
     apic_end_interrupt();
 

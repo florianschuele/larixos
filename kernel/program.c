@@ -3,11 +3,13 @@
 
 #include "program.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "arch.h"
 #include "boot.h"
+#include "device.h"
 #include "elf.h"
 #include "kprintf.h"
 #include "memory.h"
@@ -29,6 +31,27 @@ static size_t text_length(const char *text)
     return length;
 }
 
+// Gives an object to the first program. Returns the number of the handle or an error.
+static int64_t give_new(struct process *process, struct object *object, uint32_t rights)
+{
+    if (object == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    const struct handle handle = {.object = object, .rights = rights};
+    int64_t number = process_give(process, &handle);
+    object_release(object);
+    return number;
+}
+
+// Everything that programs can ever do with devices starts from these two handles.
+static bool give_devices(struct process *process)
+{
+    return give_new(process, (struct object *)ports_create(0, ARCH_PORTS),
+                    RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE) == HANDLE_ALL_PORTS &&
+           give_new(process, (struct object *)interrupts_create(0, ARCH_INTERRUPT_LINES),
+                    RIGHT_CONTROL | RIGHT_GIVE) == HANDLE_ALL_INTERRUPTS;
+}
+
 // Adds a handle for a list of all files except the first one, and then one for each
 // of them. The table is still empty, so the list gets the number HANDLE_FILE_LIST.
 static const char *give_files(struct process *process, const struct boot_info *info)
@@ -41,6 +64,9 @@ static const char *give_files(struct process *process, const struct boot_info *i
     struct file_list *list = memory_at(memory->physical);
     const struct handle list_handle = {.object = &memory->object, .rights = RIGHT_READ};
     int64_t error = process_give(process, &list_handle);
+    if (error >= 0 && !give_devices(process)) {
+        error = ERROR_NO_MEMORY;
+    }
 
     for (size_t i = 1; i < info->file_count && error >= 0 && list->count < MOST_FILES; i++) {
         const struct boot_file *file = &info->files[i];

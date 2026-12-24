@@ -154,6 +154,36 @@ static inline int64_t notify(uint64_t channel, uint64_t bits)
     return system_call(SYSCALL_NOTIFY, channel, bits, 0, 0);
 }
 
+static inline int64_t ports_part(uint64_t ports, uint64_t first, uint64_t count)
+{
+    return system_call(SYSCALL_PORTS_PART, ports, first, count, 0);
+}
+
+static inline int64_t port_read(uint64_t ports, uint64_t port, uint64_t size)
+{
+    return system_call(SYSCALL_PORT_READ, ports, port, size, 0);
+}
+
+static inline int64_t port_write(uint64_t ports, uint64_t port, uint64_t size, uint64_t value)
+{
+    return system_call(SYSCALL_PORT_WRITE, ports, port, size, value);
+}
+
+static inline int64_t interrupt_part(uint64_t interrupts, uint64_t line)
+{
+    return system_call(SYSCALL_INTERRUPT_PART, interrupts, line, 0, 0);
+}
+
+static inline int64_t interrupt_bind(uint64_t interrupts, uint64_t channel, uint64_t bits)
+{
+    return system_call(SYSCALL_INTERRUPT_BIND, interrupts, channel, bits, 0);
+}
+
+static inline int64_t interrupt_allow(uint64_t interrupts)
+{
+    return system_call(SYSCALL_INTERRUPT_ALLOW, interrupts, 0, 0, 0);
+}
+
 static inline uint64_t now(void)
 {
     return (uint64_t)system_call(SYSCALL_TIME, 0, 0, 0, 0);

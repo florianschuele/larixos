@@ -7,8 +7,8 @@
 // pointer to all of them. Afterwards, everything is restored and the interrupted
 // code continues. The order must match struct registers.
 
-#define VECTORS 48        // As in interrupt.h.
-#define SYSCALL_VECTOR 48
+#define VECTORS 64        // As in interrupt.h.
+#define SYSCALL_VECTOR 64
 #define USER_DATA 0x2b    // As in gdt.h.
 #define USER_CODE 0x33
 

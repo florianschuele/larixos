@@ -26,10 +26,11 @@ enum { HANDLE_SELF = 0 };
 
 // What a handle allows.
 enum {
-    RIGHT_READ = 1 << 0,    // Map memory for reading.
-    RIGHT_WRITE = 1 << 1,   // Map memory for writing.
+    RIGHT_READ = 1 << 0,    // Map memory for reading, or read ports.
+    RIGHT_WRITE = 1 << 1,   // Map memory for writing, or write to ports.
     RIGHT_EXECUTE = 1 << 2, // Map memory to run code in it.
     RIGHT_CONTROL = 1 << 3, // Prepare, start and end a process, and wait for its end.
+                            // Or receive the interrupts of a line.
     RIGHT_GIVE = 1 << 4,    // Give the handle to other processes.
     RIGHT_CALL = 1 << 5,    // Send messages into a channel and get replies.
     RIGHT_NOTIFY = 1 << 6,  // Send notifications into a channel.
@@ -127,6 +128,33 @@ enum {
     // received the previous one yet, the bits of both are combined.
     SYSCALL_NOTIFY,
 
+    // Creates a handle for some of the ports that another handle covers. Arguments:
+    // ports, first port, number of ports. Returns a handle with the same rights.
+    SYSCALL_PORTS_PART,
+
+    // Reads a value from a port of a device. Arguments: ports, port, size of the
+    // value, which is 1, 2 or 4 bytes. Returns the value.
+    SYSCALL_PORT_READ,
+
+    // Writes a value to a port. Arguments: ports, port, size, value.
+    SYSCALL_PORT_WRITE,
+
+    // Creates a handle for one of the interrupt lines that another handle covers.
+    // Arguments: interrupts, line. Returns a handle with the same rights.
+    SYSCALL_INTERRUPT_PART,
+
+    // Asks for a notification for each interrupt of a line. Arguments: interrupts,
+    // which must stand for a single line, channel, bits. The channel needs the right
+    // to notify. Only one handle per line can ask at a time.
+    //
+    // After each interrupt, the kernel blocks the line. The program has to allow it
+    // again with the next call. It should do so before it asks the device what has
+    // happened: on some lines, what happens while the line is blocked gets lost.
+    SYSCALL_INTERRUPT_BIND,
+
+    // Allows the interrupts of a line again. Argument: interrupts.
+    SYSCALL_INTERRUPT_ALLOW,
+
     // Returns the time since the start of the system in nanoseconds.
     SYSCALL_TIME,
 
@@ -189,8 +217,10 @@ enum {
 };
 
 // The kernel starts only the first program. Its first handle is for memory that
-// contains this list, with all other files that the boot loader has loaded.
-enum { HANDLE_FILE_LIST = 1, MOST_FILES = 16 };
+// contains this list, with all other files that the boot loader has loaded. The next
+// two are for all ports and for all interrupt lines of devices.
+enum { HANDLE_FILE_LIST = 1, HANDLE_ALL_PORTS = 2, HANDLE_ALL_INTERRUPTS = 3 };
+enum { MOST_FILES = 16 };
 struct file_list {
     uint64_t count;
     struct {

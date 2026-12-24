@@ -203,7 +203,7 @@ $(BUILD)/test-kernels/%.img: $(BUILD)/test-kernels/%.elf $(LIMINE_EFI) $(LIMINE_
 # That one starts the others. Two of them cannot start: "nowhere" has an impossible
 # start address, and "broken" is no program at all.
 PROGRAMS := $(addprefix $(BUILD)/programs/,starter math1 math2 count spy rights \
-              ender ping victim crowd1 crowd2 crowd3 nowhere broken echo)
+              ender devices ping victim crowd1 crowd2 crowd3 nowhere broken echo)
 
 PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -g \
                   $(WARNINGS) -fno-pic -fno-stack-protector \
@@ -245,7 +245,7 @@ $(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(addprefix $(BUILD)/programs/,starter count spy rights ender ping victim speed blocked): $(BUILD)/programs/%: tests/programs/%.c
+$(addprefix $(BUILD)/programs/,starter count spy rights ender devices ping victim speed blocked): $(BUILD)/programs/%: tests/programs/%.c
 $(addprefix $(BUILD)/programs/crowd,1 2 3): tests/programs/crowd.c
 $(BUILD)/programs/starter: kernel/elf.c
 $(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c

@@ -99,6 +99,12 @@ static bool same(const char *a, const char *b)
 
 static bool give_channels(uint64_t process, const char *name)
 {
+    // One program plays a driver, and can use every device.
+    if (same(name, "devices") &&
+        (give(process, HANDLE_ALL_PORTS, RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE, 0) < 0 ||
+         give(process, HANDLE_ALL_INTERRUPTS, RIGHT_CONTROL | RIGHT_GIVE, 0) < 0)) {
+        return false;
+    }
     for (size_t i = 0; i < sizeof(plan) / sizeof(plan[0]); i++) {
         if (same(plan[i].name, name) &&
             give(process, channels[plan[i].channel], plan[i].rights, plan[i].label) < 0) {

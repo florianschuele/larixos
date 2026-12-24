@@ -13,8 +13,9 @@ enum {
     TIMER_VECTOR = 32,
     KEYBOARD_VECTOR = 33,
     SPURIOUS_VECTOR = 47, // On old CPUs, the last four bits must be ones.
-    VECTORS = 48,         // As in interrupt_stubs.S.
-    SYSCALL_VECTOR = 48,  // Not a real one, only marks system calls.
+    DEVICE_VECTOR = 48,   // The first of 16, one for each line that programs can use.
+    VECTORS = 64,         // As in interrupt_stubs.S.
+    SYSCALL_VECTOR = 64,  // Not a real one, only marks system calls.
 };
 
 // What interrupt_stubs.S leaves on the stack, lowest address first.

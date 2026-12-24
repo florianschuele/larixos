@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "channel.h"
+#include "device.h"
 #include "memory.h"
 #include "panic.h"
 #include "process.h"
@@ -40,6 +41,12 @@ void object_release(struct object *object)
         break;
     case OBJECT_CHANNEL:
         channel_destroy((struct channel *)object);
+        break;
+    case OBJECT_PORTS:
+        ports_destroy((struct ports *)object);
+        break;
+    case OBJECT_INTERRUPTS:
+        interrupts_destroy((struct interrupts *)object);
         break;
     }
 }

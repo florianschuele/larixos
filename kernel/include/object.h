@@ -16,6 +16,8 @@ enum object_type {
     OBJECT_PROCESS,
     OBJECT_MEMORY,
     OBJECT_CHANNEL,
+    OBJECT_PORTS,
+    OBJECT_INTERRUPTS,
 };
 
 // The first member of every object.

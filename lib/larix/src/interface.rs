@@ -32,6 +32,12 @@ pub enum SystemCall {
     Reply,
     ReplyAndReceive,
     Notify,
+    PortsPart,
+    PortRead,
+    PortWrite,
+    InterruptPart,
+    InterruptBind,
+    InterruptAllow,
     Time,
     LongestBlock,
 }

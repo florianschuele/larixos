@@ -94,6 +94,18 @@ void arch_allow_interrupts(void);
 void arch_block_interrupts(void);
 void arch_wait_for_interrupt(void);
 
+// Devices that programs drive. A value at a port has 1, 2 or 4 bytes.
+enum { ARCH_PORTS = 65536, ARCH_INTERRUPT_LINES = 16 };
+uint32_t arch_port_read(uint16_t port, unsigned size);
+void arch_port_write(uint16_t port, unsigned size, uint32_t value);
+
+// From now on, interrupts on this line lead to device_interrupt(), and block the
+// line until it is allowed again. It starts blocked. Returns false if the kernel
+// needs the line itself.
+bool arch_interrupt_connect(uint32_t line);
+void arch_interrupt_allow(uint32_t line);
+void arch_interrupt_block(uint32_t line);
+
 // Time since the timer started, in nanoseconds. Needs the kernel lock.
 uint64_t arch_uptime_ns(void);
 

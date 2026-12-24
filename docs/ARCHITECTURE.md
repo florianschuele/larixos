@@ -59,6 +59,7 @@ So far, the supervisor exists as the first program of the system. It starts the 
 - **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Each kind of device has its own version. A minor version only adds, a major one can change anything. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it, and a major version is removed only by a recorded decision.
 - **First drivers:** until there is a file system, the boot loader loads them as separate files.
 - **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
+- **Rights for devices:** the kernel knows no devices. The first program gets one handle for all ports and one for all interrupt lines, and makes a narrower one for each driver ([D19](decisions/D19-device-access.md)). A driver reads and writes its ports with system calls. An interrupt arrives as a notification and blocks its line until the driver allows it again. The kernel side of this exists and is tested with the clock chip of the PC. No driver uses it yet.
 
 **Exception for now:** the kernel contains a simple keyboard driver, because processes do not exist yet. It moves out of the kernel in phase 6.
 
@@ -123,7 +124,7 @@ A program starts another one from building blocks: it creates an empty process a
 
 Whoever may control a process can also end it at any time. From that moment on it does not run as a program any more, whatever it was doing. If it was waiting in the kernel, it gives that up first, and then everything it used becomes free. The same program can ask for a notification when a process ends, in whatever way. This is how the supervisor learns that a driver has crashed.
 
-Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, which is the supervisor. Its first handle is for a list of all other files, and it has one more handle for each of them. It gets nothing at a fixed address. Programs are in the ELF format, with fixed addresses and without shared libraries.
+Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, which is the supervisor. Its first handle is for a list of all other files, the next two are for all ports and all interrupt lines, and it has one more handle for each file. It gets nothing at a fixed address. Programs are in the ELF format, with fixed addresses and without shared libraries.
 
 There are no limits yet for how much memory a single program can use.
 
@@ -172,3 +173,4 @@ docs/decisions/      one file per decision
 | D16 | Desktop | open |
 | [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |
 | [D18](decisions/D18-real-time.md) | Real time | accepted |
+| [D19](decisions/D19-device-access.md) | Access to devices | accepted |

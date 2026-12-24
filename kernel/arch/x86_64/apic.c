@@ -7,6 +7,7 @@
 
 #include "apic.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -58,9 +59,15 @@ enum {
 enum {
     INPUT_ACTIVE_LOW = 1 << 13,
     INPUT_LEVEL = 1 << 15,
+    INPUT_BLOCKED = 1 << 16,
 };
 
 static struct interrupt_controllers controllers;
+
+// What the first register of each input contains while its line is allowed. 0 if
+// nothing uses the line.
+static uint32_t line_settings[ISA_IRQS];
+_Static_assert(ISA_IRQS == ARCH_INTERRUPT_LINES, "the number of lines differs");
 static volatile uint32_t *local_apic;
 static volatile uint32_t *io_apic;
 
@@ -117,9 +124,14 @@ void arch_interrupts_init(const struct boot_info *info)
     keyboard_init();
 }
 
-void apic_connect(uint32_t irq, uint32_t vector)
+// The number of the first register of the input that a line uses.
+static uint32_t input_of(uint32_t irq)
 {
-    uint32_t input = IO_INPUTS + 2 * controllers.isa[irq].input;
+    return IO_INPUTS + 2 * controllers.isa[irq].input;
+}
+
+static void connect(uint32_t irq, uint32_t vector, uint32_t blocked)
+{
     uint32_t settings = vector;
     if (controllers.isa[irq].active_low) {
         settings |= INPUT_ACTIVE_LOW;
@@ -127,10 +139,36 @@ void apic_connect(uint32_t irq, uint32_t vector)
     if (controllers.isa[irq].level) {
         settings |= INPUT_LEVEL;
     }
+    line_settings[irq] = settings;
     // The receiver first, because the other register also turns the input on.
     // Both APICs store the number of a CPU core in the upper 8 bits.
-    io_write(input + 1, local_read(LOCAL_ID) & 0xff000000);
-    io_write(input, settings);
+    io_write(input_of(irq) + 1, local_read(LOCAL_ID) & 0xff000000);
+    io_write(input_of(irq), settings | blocked);
+}
+
+void apic_connect(uint32_t irq, uint32_t vector)
+{
+    connect(irq, vector, 0);
+}
+
+bool arch_interrupt_connect(uint32_t line)
+{
+    uint32_t vector = DEVICE_VECTOR + line;
+    if (line_settings[line] != 0 && (line_settings[line] & 0xff) != vector) {
+        return false;
+    }
+    connect(line, vector, INPUT_BLOCKED);
+    return true;
+}
+
+void arch_interrupt_allow(uint32_t line)
+{
+    io_write(input_of(line), line_settings[line]);
+}
+
+void arch_interrupt_block(uint32_t line)
+{
+    io_write(input_of(line), line_settings[line] | INPUT_BLOCKED);
 }
 
 void apic_end_interrupt(void)
