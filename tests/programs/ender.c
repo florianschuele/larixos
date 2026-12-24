@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Ends other processes while they run, sleep, or wait in the kernel for different
-// reasons. None of them may run any further afterwards.
+// reasons. None of them may run any further afterwards. Also asks the kernel for
+// notifications about processes that end, in whatever way.
 
 #include <stdbool.h>
 
@@ -53,9 +54,17 @@ __asm__(".pushsection .rodata\n"
         "    xorl %edi, %edi\n"
         "    syscall\n"
         "    count_forever\n"
+        "code_exit:\n"
+        "    started\n"
+        "    xorl %eax, %eax\n" // SYSCALL_EXIT
+        "    movl $7, %edi\n"
+        "    syscall\n"
+        "code_crash:\n"
+        "    started\n"
+        "    ud2\n" // Not an instruction.
         "code_call:\n"
         "    started\n"
-        "    movl $13, %eax\n" // SYSCALL_CALL
+        "    movl $14, %eax\n" // SYSCALL_CALL
         "    movl $1, %edi\n"
         "    movl $0x50000000, %esi\n" // DATA
         "    movq $-1, %rdx\n"
@@ -63,7 +72,7 @@ __asm__(".pushsection .rodata\n"
         "    count_forever\n"
         "code_receive:\n"
         "    started\n"
-        "    movl $14, %eax\n" // SYSCALL_RECEIVE
+        "    movl $15, %eax\n" // SYSCALL_RECEIVE
         "    movl $1, %edi\n"
         "    movl $0x50000000, %esi\n"
         "    movq $-1, %rdx\n"
@@ -72,10 +81,11 @@ __asm__(".pushsection .rodata\n"
         "code_last:\n"
         ".popsection\n");
 extern const uint8_t code_first[], code_count[], code_sleep[], code_wait[],
-    code_end_itself[], code_call[], code_receive[], code_last[];
-_Static_assert(SYSCALL_SLEEP == 2 && SYSCALL_PROCESS_WAIT == 10 &&
-                   SYSCALL_PROCESS_END == 11 && SYSCALL_CALL == 13 &&
-                   SYSCALL_RECEIVE == 14 && HANDLE_SELF == 0,
+    code_end_itself[], code_exit[], code_crash[], code_call[], code_receive[],
+    code_last[];
+_Static_assert(SYSCALL_EXIT == 0 && SYSCALL_SLEEP == 2 && SYSCALL_PROCESS_WAIT == 10 &&
+                   SYSCALL_PROCESS_END == 11 && SYSCALL_CALL == 14 &&
+                   SYSCALL_RECEIVE == 15 && HANDLE_SELF == 0,
                "the numbers in the code above are wrong");
 
 static int wrong;
@@ -271,6 +281,83 @@ static void test_wrong_calls(void)
     remove(&child);
 }
 
+// Receives notifications until all of these bits have arrived, and no others.
+static void expect_bits(uint64_t channel, uint64_t bits, const char *what)
+{
+    uint64_t received = 0;
+    while ((received & bits) != bits) {
+        expect(receive(channel, &message, TIME_FOREVER), RECEIVED_NOTIFICATION, what);
+        received |= message.bits;
+    }
+    expect(received == bits, true, what);
+}
+
+static void test_watching(void)
+{
+    uint64_t channel = (uint64_t)create_channel();
+
+    // Three ways to end, and one notification for each.
+    struct child child = create(0);
+    expect(watch_process(child.process, channel, 1 << 4), 0, "watching before the start");
+    start_and_wait(&child, code_count);
+    expect(receive(channel, &message, 0), ERROR_TIME_OVER, "notification before the end");
+    expect(end_process(child.process), 0, "ending a watched child");
+    expect_bits(channel, 1 << 4, "notification about an ended child");
+    expect(wait(child.process), PROCESS_ENDED, "result of an ended child");
+    expect(watch_process(child.process, channel, 1 << 5), 0, "watching after the end");
+    expect_bits(channel, 1 << 5, "notification about a child that had ended before");
+    remove(&child);
+
+    struct child leaving = create(0);
+    struct child crashing = create(1);
+    start(&leaving, code_exit);
+    start(&crashing, code_crash);
+    expect(watch_process(leaving.process, channel, 1 << 0), 0, "watching a child");
+    expect(watch_process(crashing.process, channel, 1 << 1), 0, "watching two children");
+    expect_bits(channel, 1 << 0 | 1 << 1, "notifications about two children");
+    expect(wait(leaving.process), 7, "result of a child that has left");
+    expect(wait(crashing.process), PROCESS_CRASHED, "result of a child that has crashed");
+    remove(&leaving);
+    remove(&crashing);
+
+    // Only the last request counts.
+    child = create(0);
+    start_and_wait(&child, code_count);
+    expect(watch_process(child.process, channel, 1 << 2), 0, "watching a child");
+    expect(watch_process(child.process, channel, 1 << 3), 0, "watching it again");
+    expect(end_process(child.process), 0, "ending a child that was watched twice");
+    expect(wait(child.process), PROCESS_ENDED, "result of that child");
+    expect_bits(channel, 1 << 3, "notification for the last request");
+    expect(receive(channel, &message, 0), ERROR_TIME_OVER, "only one notification");
+    remove(&child);
+
+    // What is not allowed.
+    child = create(0);
+    uint64_t memory = (uint64_t)create_memory(1);
+    uint64_t weak_process = (uint64_t)give(HANDLE_SELF, child.process, RIGHT_GIVE, 0);
+    uint64_t weak_channel = (uint64_t)give(HANDLE_SELF, channel, RIGHT_CALL, 0);
+    expect(watch_process(child.process, channel, 0), ERROR_BAD_ARGUMENT, "no bits");
+    expect(watch_process(child.process, memory, 1), ERROR_BAD_HANDLE, "memory as channel");
+    expect(watch_process(memory, channel, 1), ERROR_BAD_HANDLE, "memory as process");
+    expect(watch_process(weak_process, channel, 1), ERROR_NO_RIGHT,
+           "watching without the right");
+    expect(watch_process(child.process, weak_channel, 1), ERROR_NO_RIGHT,
+           "notifying without the right");
+    close(weak_channel);
+    close(weak_process);
+    close(memory);
+
+    // A child that never starts, and one whose notification nobody can receive.
+    expect(watch_process(child.process, channel, 1), 0, "watching a child that never starts");
+    remove(&child);
+    child = create(0);
+    start_and_wait(&child, code_count);
+    expect(watch_process(child.process, channel, 1), 0, "watching a child");
+    close(channel);
+    end(&child, ANY_COUNT, "ending a child after its channel was closed");
+    remove(&child);
+}
+
 int main(const void *argument)
 {
     (void)argument;
@@ -280,6 +367,7 @@ int main(const void *argument)
     test_calling();
     test_receiving();
     test_wrong_calls();
+    test_watching();
     if (wrong == 0) {
         PRINT("ender: all children have ended\n");
     }

@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "arch.h"
+#include "channel.h"
 #include "heap.h"
 #include "memory.h"
 #include "object.h"
@@ -30,6 +31,8 @@ struct process {
     struct thread *thread; // While it is running.
     int64_t result; // After its end.
     struct wait_queue waiting_for_end;
+    struct channel *watcher; // Gets a notification at the end. NULL if nobody asked.
+    uint64_t watcher_bits;
     uint64_t start_address;
     uint64_t start_stack;
     uint64_t start_argument;
@@ -298,6 +301,36 @@ int64_t process_end(struct process *process)
     return 0;
 }
 
+// Forgets who asked for a notification, with or without sending it.
+static void drop_watcher(struct process *process, bool notify)
+{
+    struct channel *channel = process->watcher;
+    if (channel == NULL) {
+        return;
+    }
+    process->watcher = NULL;
+    if (notify) {
+        // If nobody can receive any more, nobody wants to know.
+        channel_notify(channel, process->watcher_bits);
+    }
+    object_release((struct object *)channel);
+}
+
+int64_t process_watch(struct process *process, struct channel *channel, uint64_t bits)
+{
+    if (bits == 0) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    if (process->state == ENDED) {
+        return channel_notify(channel, bits);
+    }
+    drop_watcher(process, false);
+    object_keep((struct object *)channel);
+    process->watcher = channel;
+    process->watcher_bits = bits;
+    return 0;
+}
+
 void process_before_running(void)
 {
     // One of these threads may be the one that ends this process. After this line,
@@ -326,6 +359,7 @@ void process_thread_ended(struct process *process)
     process->thread = NULL;
     clean_up(process);
     thread_wake(&process->waiting_for_end);
+    drop_watcher(process, true);
     object_release(&process->object);
 }
 
@@ -334,6 +368,7 @@ void process_destroy(struct process *process)
 {
     if (process->state == NEW) {
         clean_up(process);
+        drop_watcher(process, false);
     }
     heap_free(process);
 }

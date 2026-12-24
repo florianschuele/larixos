@@ -119,7 +119,7 @@ Programs refer to processes, memory and channels by numbers, called handles. Eac
 
 A program starts another one from building blocks: it creates an empty process and memory, fills the memory, maps it into the process, gives it handles and starts it. Memory that is mapped in several processes is shared.
 
-Whoever may control a process can also end it at any time. From that moment on it does not run as a program any more, whatever it was doing. If it was waiting in the kernel, it gives that up first, and then everything it used becomes free.
+Whoever may control a process can also end it at any time. From that moment on it does not run as a program any more, whatever it was doing. If it was waiting in the kernel, it gives that up first, and then everything it used becomes free. The same program can ask for a notification when a process ends, in whatever way. This is how the supervisor learns that a driver has crashed.
 
 Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, and gives it handles for the files of all others. Programs are in the ELF format, with fixed addresses and without shared libraries.
 

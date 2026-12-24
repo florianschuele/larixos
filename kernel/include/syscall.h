@@ -96,6 +96,12 @@ enum {
     // done. Argument: process. Not an error if the process has ended already.
     SYSCALL_PROCESS_END,
 
+    // Asks for a notification when a process ends. Arguments: process, channel, bits,
+    // of which at least one must be set. The channel needs the right to notify. If the
+    // process has ended already, the notification is sent at once. A process has one
+    // such request at most, and a new one replaces it.
+    SYSCALL_PROCESS_WATCH,
+
     // Creates a channel. Returns a handle with all rights.
     SYSCALL_CHANNEL_CREATE,
 

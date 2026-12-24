@@ -14,6 +14,7 @@
 
 #include "syscall.h"
 
+struct channel;
 struct handle;
 struct handle_table;
 struct memory;
@@ -65,6 +66,11 @@ _Noreturn void process_exit(int64_t result);
 // its thread first has to give up whatever it is doing in the kernel. Until then,
 // the process still exists.
 int64_t process_end(struct process *process);
+
+// Sends a notification with these bits into the channel when the process ends, or at
+// once if it has. Replaces an earlier request for this process, so the end of a
+// process takes the same time however many want to know about it.
+int64_t process_watch(struct process *process, struct channel *channel, uint64_t bits);
 
 // The last step before the current thread runs as a program, for the first time or
 // again. Lets more urgent threads run first, and does not return if something has

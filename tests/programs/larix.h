@@ -116,6 +116,11 @@ static inline int64_t end_process(uint64_t process)
     return system_call(SYSCALL_PROCESS_END, process, 0, 0, 0);
 }
 
+static inline int64_t watch_process(uint64_t process, uint64_t channel, uint64_t bits)
+{
+    return system_call(SYSCALL_PROCESS_WATCH, process, channel, bits, 0);
+}
+
 static inline int64_t create_channel(void)
 {
     return system_call(SYSCALL_CHANNEL_CREATE, 0, 0, 0, 0);
