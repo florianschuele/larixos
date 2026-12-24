@@ -4,14 +4,15 @@
 //! A driver for PS/2 keyboards. The supervisor gives it the ports of the keyboard
 //! controller and its interrupt line, and nothing else.
 //!
-//! So far, it shows what is typed. It cannot pass keys on to other programs yet.
+//! Other programs ask it for the keys, through the interface `keyboard`.
 
 #![no_std]
 #![no_main]
 #![forbid(unsafe_code)]
 
+use interfaces::keyboard::{Service, serve};
 use keyboard::scancode::Decoder;
-use larix::{Channel, Error, Handle, Interrupts, Message, Ports, Received, print, println};
+use larix::{Channel, Error, Handle, Interrupts, Ports, println};
 
 larix::main!(main);
 
@@ -117,30 +118,59 @@ impl Keyboard {
     }
 }
 
-/// Shows everything that is typed. Backspace never goes back further than the start
-/// of the line.
-struct Echo {
-    length: usize,
+/// Typed characters that nobody has asked for yet. If it is full, further ones are
+/// lost.
+const MOST_KEPT: usize = 64;
+
+struct Driver {
+    keyboard: Keyboard,
+    decoder: Decoder,
+    typed: [char; MOST_KEPT],
+    typed_count: usize,
+    /// Why the driver has to stop, if it has to.
+    failed: Option<Error>,
 }
 
-impl Echo {
-    fn show(&mut self, character: char) {
-        match character {
-            '\n' => {
-                print(format_args!("\n"));
-                self.length = 0;
+impl Driver {
+    /// Takes everything that the controller has, after an interrupt.
+    fn read_codes(&mut self) -> Result<(), Error> {
+        // First allow the line again, then ask the controller. A code that arrives in
+        // between interrupts again. In the other order, it would be lost.
+        self.keyboard.line.allow()?;
+        while let Some(code) = self.keyboard.next_code()? {
+            if let Some(character) = self.decoder.decode(code)
+                && self.typed_count < MOST_KEPT
+            {
+                self.typed[self.typed_count] = character;
+                self.typed_count += 1;
             }
-            '\x08' if self.length > 0 => {
-                print(format_args!("\x08 \x08"));
-                self.length -= 1;
-            }
-            '\x08' => {}
-            character if character >= ' ' => {
-                print(format_args!("{character}"));
-                self.length += 1;
-            }
-            _ => {}
         }
+        Ok(())
+    }
+}
+
+/// The requests of other programs. The code that receives them and calls these
+/// functions is generated from the description of the interface.
+impl Service for Driver {
+    fn next_key(&mut self) -> Option<u32> {
+        if self.typed_count == 0 {
+            return None;
+        }
+        let first = self.typed[0];
+        self.typed.copy_within(1..self.typed_count, 0);
+        self.typed_count -= 1;
+        Some(first.into())
+    }
+
+    /// The only notifications are the interrupts of the keyboard.
+    fn notified(&mut self, _bits: u64) {
+        if let Err(error) = self.read_codes() {
+            self.failed = Some(error);
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.failed.is_some()
     }
 }
 
@@ -160,30 +190,25 @@ fn run() -> Result<(), Error> {
         ports: Ports::from(Handle::from_start(1)),
         line: Interrupts::from(Handle::from_start(2)),
     };
+    // Requests of other programs and the interrupts arrive in the same channel. It
+    // belongs to the supervisor, so it is still there after a restart of this driver.
+    let channel = Channel::from(Handle::from_start(3));
     if !keyboard.set_up()? {
         return Ok(());
     }
-    let events = Channel::create()?;
-    keyboard.line.bind(&events, INTERRUPT)?;
+    keyboard.line.bind(&channel, INTERRUPT)?;
     // The controller interrupts only when new data arrives. A key pressed before the
     // line above would block it forever.
     keyboard.discard_data()?;
     println!("keyboard: ready, US layout");
 
-    let mut decoder = Decoder::new();
-    let mut echo = Echo { length: 0 };
-    let mut message = Message::new();
-    loop {
-        let Received::Notification(_) = events.receive(&mut message, None)? else {
-            continue; // Nobody else has this channel, so nobody can call.
-        };
-        // First allow the line again, then ask the controller. A code that arrives in
-        // between interrupts again. In the other order, it would be lost.
-        keyboard.line.allow()?;
-        while let Some(code) = keyboard.next_code()? {
-            if let Some(character) = decoder.decode(code) {
-                echo.show(character);
-            }
-        }
-    }
+    let mut driver = Driver {
+        keyboard,
+        decoder: Decoder::new(),
+        typed: ['\0'; MOST_KEPT],
+        typed_count: 0,
+        failed: None,
+    };
+    serve(&channel, &mut driver)?;
+    Err(driver.failed.unwrap_or(Error::Unknown))
 }

@@ -59,6 +59,8 @@ Three things follow from earlier decisions:
 - A request that is marked as repeatable is sent again when the service disappears while it works on it (D11).
 - Every service answers request 0 by itself, with its version. This is also what the supervisor asks a driver (D11).
 
+A request can be marked as one that waits. The service then answers it later, when it has what the caller wants, and the caller waits in its call until then. The alternative, a request that never waits and a notification to the caller, can be added as further requests where a program has to wait for several things at once.
+
 ## Why
 
 - A fixed layout needs no code that looks for fields. The round trip of a message is the figure that everything else depends on (D10).
@@ -70,7 +72,9 @@ Three things follow from earlier decisions:
 
 - A request that turns out to need another value has to be replaced by a new one, and the old one stays for the rest of the major version.
 - Data of varying length and handles are not possible yet. They need new kinds of values in the tool.
-- A service answers one request after the other. A request that has to wait for something cannot be answered later yet.
+- At most eight callers can wait for a later answer of one service. A request that waits cannot have fields yet.
+- If a caller stops waiting because its time limit is over, the service does not notice. The answer that was meant for it is lost.
+- The loop of a service uses two system calls for each request, where one would be enough. This has to be measured before many requests go through it.
 - Whoever reads the code of a service does not see the loop, only the functions that it calls.
 
 ## Reconsider if

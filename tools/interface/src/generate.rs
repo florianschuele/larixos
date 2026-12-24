@@ -1,7 +1,7 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fmt::Write;
+use std::fmt::{Result, Write};
 
 use crate::{Field, Interface, Kind, Request};
 
@@ -45,6 +45,25 @@ fn reply_type(request: &Request) -> String {
     }
 }
 
+/// What the function of a service returns. If the request can wait, the function
+/// returns nothing as long as it has no answer.
+fn service_type(request: &Request) -> String {
+    if request.waits {
+        format!("Option<{}>", reply_type(request))
+    } else {
+        reply_type(request)
+    }
+}
+
+/// The name for the result of a function of a service, in the generated code.
+fn value_name(request: &Request) -> &'static str {
+    if request.reply.is_empty() {
+        "()"
+    } else {
+        "value"
+    }
+}
+
 fn arguments(fields: &[Field]) -> String {
     fields
         .iter()
@@ -64,7 +83,7 @@ fn comment(request: &Request, indent: &str) -> String {
     request
         .comment
         .iter()
-        .map(|line| format!("{indent}/// {line}\n").replace("///  ", "/// "))
+        .map(|line| format!("{indent}/// {line}\n"))
         .collect()
 }
 
@@ -77,7 +96,7 @@ pub fn generate(interface: &Interface) -> String {
     code
 }
 
-fn write_module(code: &mut String, interface: &Interface) -> std::fmt::Result {
+fn write_module(code: &mut String, interface: &Interface) -> Result {
     let Interface {
         name,
         major,
@@ -115,6 +134,20 @@ fn write_module(code: &mut String, interface: &Interface) -> std::fmt::Result {
         writeln!(code, "    }}\n")?;
     }
 
+    write_service(code, requests)?;
+    code.push_str(SERVE);
+    write_answer(code, requests)?;
+    write_answer_later(code, requests)?;
+    code.push_str(CLIENT);
+    for request in requests {
+        write_client_function(code, request)?;
+    }
+    writeln!(code, "    }}")?;
+    writeln!(code, "}}")
+}
+
+/// The functions that a service has to provide.
+fn write_service(code: &mut String, requests: &[Request]) -> Result {
     writeln!(
         code,
         "    /// What a service for this interface has to provide."
@@ -122,50 +155,40 @@ fn write_module(code: &mut String, interface: &Interface) -> std::fmt::Result {
     writeln!(code, "    pub trait Service {{")?;
     for request in requests {
         code.push_str(&comment(request, "        "));
+        if request.waits {
+            code.push_str(WAITS_COMMENT);
+        }
         let arguments = arguments(&request.fields);
-        let returns = reply_type(request);
+        let returns = service_type(request);
         writeln!(
             code,
             "        fn {}(&mut self{arguments}) -> {returns};\n",
             request.name
         )?;
     }
-    writeln!(
-        code,
-        "        /// Called for notifications, which arrive between two requests."
-    )?;
-    writeln!(code, "        fn notified(&mut self, _bits: u64) {{}}\n")?;
-    writeln!(
-        code,
-        "        /// Whether the service wants to end. Asked after each request."
-    )?;
-    writeln!(code, "        fn stopped(&self) -> bool {{")?;
-    writeln!(code, "            false")?;
-    writeln!(code, "        }}")?;
-    writeln!(code, "    }}\n")?;
+    code.push_str(SERVICE_END);
+    Ok(())
+}
 
-    code.push_str(SERVE);
+/// Code that writes a reply with the result of the function of a service.
+fn write_reply(code: &mut String, request: &Request) -> Result {
+    let indent = "                ";
+    writeln!(code, "{indent}reply.put(protocol::OK.to_le_bytes());")?;
+    match &request.reply[..] {
+        [field] => writeln!(code, "{indent}reply.put({});", encode("value", field.kind))?,
+        fields => {
+            for field in fields {
+                let value = format!("value.{}", field.name);
+                writeln!(code, "{indent}reply.put({});", encode(&value, field.kind))?;
+            }
+        }
+    }
+    Ok(())
+}
 
-    writeln!(
-        code,
-        "    /// Reads a request, lets the service answer it and writes the reply."
-    )?;
-    writeln!(code, "    fn answer(")?;
-    writeln!(code, "        service: &mut impl Service,")?;
-    writeln!(code, "        data: &[u8],")?;
-    writeln!(code, "        reply: &mut Writer,")?;
-    writeln!(code, "    ) -> Result<(), CallError> {{")?;
-    writeln!(code, "        let mut request = Reader::new(data);")?;
-    writeln!(code, "        match u32::from_le_bytes(request.take()) {{")?;
-    writeln!(code, "            0 => {{")?;
-    writeln!(code, "                request.finish()?;")?;
-    writeln!(
-        code,
-        "                reply.put(protocol::OK.to_le_bytes());"
-    )?;
-    writeln!(code, "                reply.put(MAJOR.to_le_bytes());")?;
-    writeln!(code, "                reply.put(MINOR.to_le_bytes());")?;
-    writeln!(code, "            }}")?;
+/// The function that turns a message into the call of a function of the service.
+fn write_answer(code: &mut String, requests: &[Request]) -> Result {
+    code.push_str(ANSWER_START);
     for request in requests {
         writeln!(code, "            {} => {{", request.number)?;
         for field in &request.fields {
@@ -174,126 +197,211 @@ fn write_module(code: &mut String, interface: &Interface) -> std::fmt::Result {
         }
         writeln!(code, "                request.finish()?;")?;
         let call = format!("service.{}({})", request.name, names(&request.fields));
-        match &request.reply[..] {
-            [] => writeln!(code, "                {call};")?,
-            _ => writeln!(code, "                let value = {call};")?,
-        }
-        writeln!(
-            code,
-            "                reply.put(protocol::OK.to_le_bytes());"
-        )?;
-        match &request.reply[..] {
-            [field] => writeln!(
+        if request.waits {
+            writeln!(
                 code,
-                "                reply.put({});",
-                encode("value", field.kind)
-            )?,
-            fields => {
-                for field in fields {
-                    let value = format!("value.{}", field.name);
-                    writeln!(
-                        code,
-                        "                reply.put({});",
-                        encode(&value, field.kind)
-                    )?;
-                }
-            }
+                "                let Some({}) = {call} else {{",
+                value_name(request)
+            )?;
+            writeln!(
+                code,
+                "                    return Ok(Some({}));",
+                request.number
+            )?;
+            writeln!(code, "                }};")?;
+        } else if request.reply.is_empty() {
+            writeln!(code, "                {call};")?;
+        } else {
+            writeln!(code, "                let value = {call};")?;
         }
+        write_reply(code, request)?;
         writeln!(code, "            }}")?;
     }
+    code.push_str(ANSWER_END);
+    Ok(())
+}
+
+/// The function that asks the service again for a caller that waits.
+fn write_answer_later(code: &mut String, requests: &[Request]) -> Result {
     writeln!(
         code,
-        "            _ => reply.put(protocol::UNKNOWN_REQUEST.to_le_bytes()),"
+        "    /// Asks the service again for a caller that waits. Returns true if the"
     )?;
-    writeln!(code, "        }}")?;
-    writeln!(code, "        Ok(())")?;
-    writeln!(code, "    }}\n")?;
-
-    code.push_str(CLIENT);
-    for request in requests {
-        writeln!(code)?;
-        code.push_str(&comment(request, "        "));
-        let arguments = arguments(&request.fields);
-        let returns = reply_type(request);
+    writeln!(code, "    /// reply is written.")?;
+    let waiting: Vec<&Request> = requests.iter().filter(|request| request.waits).collect();
+    if waiting.is_empty() {
         writeln!(
             code,
-            "        pub fn {}(&self{arguments}) -> Result<{returns}, CallError> {{",
+            "    fn answer_later(_: &mut impl Service, _: u32, _: &mut Writer) -> bool {{"
+        )?;
+        writeln!(code, "        false")?;
+        return writeln!(code, "    }}\n");
+    }
+    writeln!(code, "    fn answer_later(")?;
+    writeln!(code, "        service: &mut impl Service,")?;
+    writeln!(code, "        number: u32,")?;
+    writeln!(code, "        reply: &mut Writer,")?;
+    writeln!(code, "    ) -> bool {{")?;
+    writeln!(code, "        match number {{")?;
+    for request in waiting {
+        writeln!(code, "            {} => {{", request.number)?;
+        let value = value_name(request);
+        writeln!(
+            code,
+            "                let Some({value}) = service.{}() else {{",
             request.name
         )?;
-        writeln!(code, "            let mut request = Writer::new();")?;
-        writeln!(
-            code,
-            "            request.put({}_u32.to_le_bytes());",
-            request.number
-        )?;
-        for field in &request.fields {
-            writeln!(
-                code,
-                "            request.put({});",
-                encode(&field.name, field.kind)
-            )?;
-        }
-        writeln!(code, "            let mut message = Message::new();")?;
-        writeln!(
-            code,
-            "            protocol::call(&self.channel, &request, {}, &mut message)?;",
-            request.repeatable
-        )?;
-        let changes = if request.reply.is_empty() { "" } else { "mut " };
-        writeln!(
-            code,
-            "            let {changes}reply = Reader::reply(&message);"
-        )?;
-        for field in &request.reply {
-            writeln!(
-                code,
-                "            let {} = {};",
-                field.name,
-                decode("reply", field.kind)
-            )?;
-        }
-        writeln!(code, "            reply.finish()?;")?;
-        match &request.reply[..] {
-            [] => writeln!(code, "            Ok(())")?,
-            [field] => writeln!(code, "            Ok({})", field.name)?,
-            fields => writeln!(code, "            Ok({returns} {{ {} }})", names(fields))?,
-        }
-        writeln!(code, "        }}")?;
+        writeln!(code, "                    return false;")?;
+        writeln!(code, "                }};")?;
+        write_reply(code, request)?;
+        writeln!(code, "                true")?;
+        writeln!(code, "            }}")?;
     }
-    writeln!(code, "    }}")?;
-    writeln!(code, "}}")
+    writeln!(code, "            _ => false,")?;
+    writeln!(code, "        }}")?;
+    writeln!(code, "    }}\n")
 }
+
+/// The function of a caller for one request.
+fn write_client_function(code: &mut String, request: &Request) -> Result {
+    writeln!(code)?;
+    code.push_str(&comment(request, "        "));
+    let name = &request.name;
+    let arguments = arguments(&request.fields);
+    let returns = reply_type(request);
+    writeln!(
+        code,
+        "        pub fn {name}(&self{arguments}) -> Result<{returns}, CallError> {{"
+    )?;
+    writeln!(code, "            let mut request = Writer::new();")?;
+    writeln!(
+        code,
+        "            request.put({}_u32.to_le_bytes());",
+        request.number
+    )?;
+    for field in &request.fields {
+        writeln!(
+            code,
+            "            request.put({});",
+            encode(&field.name, field.kind)
+        )?;
+    }
+    let repeatable = request.repeatable;
+    writeln!(code, "            let mut message = Message::new();")?;
+    writeln!(
+        code,
+        "            protocol::call(&self.channel, &request, {repeatable}, &mut message)?;"
+    )?;
+    let changes = if request.reply.is_empty() { "" } else { "mut " };
+    writeln!(
+        code,
+        "            let {changes}reply = Reader::reply(&message);"
+    )?;
+    for field in &request.reply {
+        writeln!(
+            code,
+            "            let {} = {};",
+            field.name,
+            decode("reply", field.kind)
+        )?;
+    }
+    writeln!(code, "            reply.finish()?;")?;
+    match &request.reply[..] {
+        [] => writeln!(code, "            Ok(())")?,
+        [field] => writeln!(code, "            Ok({})", field.name)?,
+        fields => writeln!(code, "            Ok({returns} {{ {} }})", names(fields))?,
+    }
+    writeln!(code, "        }}")
+}
+
+const WAITS_COMMENT: &str = "        ///
+        /// Returns `None` as long as there is no answer. The caller then waits, and
+        /// this function is called again whenever something has happened.
+";
+
+const SERVICE_END: &str = "        /// Called for notifications, which arrive between two requests.
+        fn notified(&mut self, _bits: u64) {}
+
+        /// Whether the service wants to end. Asked after each message.
+        fn stopped(&self) -> bool {
+            false
+        }
+    }
+
+";
 
 /// The loop of a service is the same for every interface.
 const SERVE: &str =
     "    /// Answers requests until the service wants to end, or until an error occurs.
     pub fn serve(channel: &Channel, service: &mut impl Service) -> Result<(), Error> {
         let mut message = Message::new();
-        let mut received = channel.receive(&mut message, None)?;
-        loop {
-            let caller = match received {
-                Received::Call(caller) => caller,
-                Received::Notification(bits) => {
-                    service.notified(bits);
-                    received = channel.receive(&mut message, None)?;
-                    continue;
+        // Callers whose request the service could not answer yet.
+        let mut waiting = [const { None }; protocol::MOST_WAITING];
+        while !service.stopped() {
+            match channel.receive(&mut message, None)? {
+                Received::Notification(bits) => service.notified(bits),
+                Received::Call(caller) => {
+                    let mut reply = Writer::new();
+                    let free = waiting.iter_mut().find(|place| place.is_none());
+                    match (answer(service, message.data(), &mut reply), free) {
+                        (Ok(None), _) => {}
+                        (Ok(Some(number)), Some(place)) => {
+                            *place = Some((number, caller.keep()));
+                            continue;
+                        }
+                        (Ok(Some(_)), None) => {
+                            reply = Writer::new();
+                            reply.put(protocol::BUSY.to_le_bytes());
+                        }
+                        (Err(_), _) => {
+                            reply = Writer::new();
+                            reply.put(protocol::BAD_MESSAGE.to_le_bytes());
+                        }
+                    }
+                    reply.finish(&mut message)?;
+                    protocol::unless_gone(caller.reply(&mut message))?;
                 }
-            };
-            let mut reply = Writer::new();
-            if answer(service, message.data(), &mut reply).is_err() {
-                reply = Writer::new();
-                reply.put(protocol::BAD_MESSAGE.to_le_bytes());
             }
-            reply.finish(&mut message)?;
-            if service.stopped() {
-                return caller.reply(&mut message);
+            // What has just happened may be what a waiting caller wants.
+            for place in &mut waiting {
+                let Some((number, _)) = place else {
+                    continue;
+                };
+                let mut reply = Writer::new();
+                if answer_later(service, *number, &mut reply)
+                    && let Some((_, caller)) = place.take()
+                {
+                    reply.finish(&mut message)?;
+                    protocol::unless_gone(channel.reply_later(caller, &mut message))?;
+                }
             }
-            received = match caller.reply_and_receive(&mut message) {
-                // The caller has not waited long enough.
-                Err(Error::CallerGone) => channel.receive(&mut message, None)?,
-                result => result?,
-            };
         }
+        Ok(())
+    }
+
+";
+
+const ANSWER_START: &str =
+    "    /// Reads a request, lets the service answer it and writes the reply. Returns the
+    /// number of the request if the service has no answer yet.
+    fn answer(
+        service: &mut impl Service,
+        data: &[u8],
+        reply: &mut Writer,
+    ) -> Result<Option<u32>, CallError> {
+        let mut request = Reader::new(data);
+        match u32::from_le_bytes(request.take()) {
+            0 => {
+                request.finish()?;
+                reply.put(protocol::OK.to_le_bytes());
+                reply.put(MAJOR.to_le_bytes());
+                reply.put(MINOR.to_le_bytes());
+            }
+";
+
+const ANSWER_END: &str = "            _ => reply.put(protocol::UNKNOWN_REQUEST.to_le_bytes()),
+        }
+        Ok(None)
     }
 
 ";
@@ -312,15 +420,7 @@ const CLIENT: &str = "    /// The side of the interface that sends requests.
 
         /// Asks the service for its major and minor version.
         pub fn version(&self) -> Result<(u16, u16), CallError> {
-            let mut request = Writer::new();
-            request.put(0_u32.to_le_bytes());
-            let mut message = Message::new();
-            protocol::call(&self.channel, &request, true, &mut message)?;
-            let mut reply = Reader::reply(&message);
-            let major = u16::from_le_bytes(reply.take());
-            let minor = u16::from_le_bytes(reply.take());
-            reply.finish()?;
-            Ok((major, minor))
+            protocol::version(&self.channel, None)
         }
 ";
 
@@ -331,7 +431,7 @@ mod tests {
     #[test]
     fn generated_code() {
         let text = "interface lamp 2.5\n# Switches it.\nrequest 3 switch repeatable\non: bool\n\
-                    level: i16\nreply\nwas_on: bool\nhours: u64\nrequest 4 reset";
+                    level: i16\nreply\nwas_on: bool\nhours: u64\nrequest 4 reset waits";
         let code = generate(&parse(text).unwrap());
         let expected = [
             "pub mod lamp {",
@@ -340,7 +440,9 @@ mod tests {
             "pub struct SwitchReply {",
             "pub hours: u64,",
             "/// Switches it.\n        fn switch(&mut self, on: bool, level: i16) -> SwitchReply;",
-            "/// Request 4 of the interface.\n        fn reset(&mut self) -> ();",
+            "fn reset(&mut self) -> Option<()>;",
+            "let Some(()) = service.reset() else {\n                    return Ok(Some(4));",
+            "let Some(()) = service.reset() else {\n                    return false;",
             "let level = i16::from_le_bytes(request.take());",
             "reply.put([u8::from(value.was_on)]);",
             "pub fn switch(&self, on: bool, level: i16) -> Result<SwitchReply, CallError> {",

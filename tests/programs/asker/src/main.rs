@@ -8,6 +8,8 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use core::time::Duration;
+
 use interfaces::calculator::{Client, DivideReply, MAJOR, MINOR, SwapReply};
 use larix::protocol::CallError;
 use larix::{Channel, Error, Handle, Message, Rights, println};
@@ -66,6 +68,7 @@ fn run() -> Result<u32, CallError> {
     expect(send(&channel, &[])? == [2, 0, 0, 0], "empty request");
 
     let notifier = Channel::from(channel.handle().copy(Rights::NOTIFY)?);
+    let by_hand = Channel::from(channel.handle().copy(Rights::CALL)?);
     let calculator = Client::new(channel);
     expect(calculator.version()? == (MAJOR, MINOR), "version");
     expect((MAJOR, MINOR) == (3, 7), "version in the description");
@@ -106,6 +109,17 @@ fn run() -> Result<u32, CallError> {
         calculator.notifications()? == 1 << 9 | 1 << 40,
         "notifications",
     );
+
+    // A request that waits is answered at once if the service has what it asks for.
+    // Otherwise there is no reply until something happens.
+    expect(
+        calculator.news()? == 1 << 9 | 1 << 40,
+        "news that are there",
+    );
+    let mut message = Message::new();
+    message.set_data(&[7, 0, 0, 0])?;
+    let waited = by_hand.call(&mut message, Some(Duration::from_millis(50)));
+    expect(waited == Err(Error::TimeOver), "news that are not there");
 
     calculator.stop()?;
     expect(

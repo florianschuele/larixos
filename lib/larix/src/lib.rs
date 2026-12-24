@@ -26,7 +26,7 @@ pub mod protocol;
 mod start;
 mod time;
 
-pub use channel::{Caller, Channel, Received};
+pub use channel::{Caller, Channel, Received, Waiting};
 pub use device::{Interrupts, Ports};
 pub use error::Error;
 pub use files::{BootFile, BootFiles, boot_files};

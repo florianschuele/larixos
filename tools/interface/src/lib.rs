@@ -10,7 +10,7 @@
 //! interface keyboard 0.1
 //!
 //! # Returns the next key.
-//! request 1 next_key repeatable
+//! request 1 next_key repeatable waits
 //!     reply
 //!         character: u32
 //! ```
@@ -18,7 +18,8 @@
 //! Each line starts with a word that says what it is. Indentation only helps the
 //! reader. A request has a number, which never changes, and fields with a name and a
 //! type. The fields after `reply` come back to the caller. `repeatable` marks a request
-//! that may be sent again when the service has restarted in the middle of it.
+//! that may be sent again when the service has restarted in the middle of it. `waits`
+//! marks a request that the service can answer later, while the caller waits.
 
 mod generate;
 mod parse;
@@ -48,6 +49,8 @@ pub struct Request {
     pub name: String,
     /// Whether it may be sent again after the service has restarted.
     pub repeatable: bool,
+    /// Whether the service can answer it later, when it has what the caller wants.
+    pub waits: bool,
     /// The comment lines in front of it.
     pub comment: Vec<String>,
     /// What the caller sends.

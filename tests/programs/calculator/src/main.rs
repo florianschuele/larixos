@@ -15,6 +15,8 @@ larix::main!(main);
 struct Calculator {
     kept: SwapReply,
     notifications: u64,
+    /// Whether a notification has arrived that `news` has not reported yet.
+    news: bool,
     stopped: bool,
 }
 
@@ -52,12 +54,21 @@ impl Service for Calculator {
         self.notifications
     }
 
+    fn news(&mut self) -> Option<u64> {
+        if !self.news {
+            return None;
+        }
+        self.news = false;
+        Some(self.notifications)
+    }
+
     fn stop(&mut self) {
         self.stopped = true;
     }
 
     fn notified(&mut self, bits: u64) {
         self.notifications |= bits;
+        self.news = true;
     }
 
     fn stopped(&self) -> bool {
@@ -74,6 +85,7 @@ fn main() {
             wide: false,
         },
         notifications: 0,
+        news: false,
         stopped: false,
     };
     match calculator::serve(&channel, &mut calculator) {

@@ -41,6 +41,12 @@ impl Channel {
         Ok(self.received(kind, message))
     }
 
+    /// Sends the reply to a caller that was set aside.
+    pub fn reply_later(&self, caller: Waiting, message: &mut Message) -> Result<(), Error> {
+        let _attached = message.prepare();
+        interface::reply(self.0.number(), caller.0, &message.raw)
+    }
+
     /// Tells the service that something has happened, without waiting.
     pub fn notify(&self, bits: u64) -> Result<(), Error> {
         interface::notify(self.0.number(), bits)
@@ -90,7 +96,18 @@ pub struct Caller<'a> {
     number: u64,
 }
 
+/// A caller that a service has set aside, to answer it later.
+#[derive(Debug)]
+#[must_use = "the caller waits for a reply"]
+pub struct Waiting(u64);
+
 impl<'a> Caller<'a> {
+    /// Sets the caller aside. The service can receive other messages in the meantime,
+    /// and answers with [`Channel::reply_later`].
+    pub fn keep(self) -> Waiting {
+        Waiting(self.number)
+    }
+
     /// Sends the reply.
     pub fn reply(self, message: &mut Message) -> Result<(), Error> {
         let _attached = message.prepare();

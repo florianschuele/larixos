@@ -48,6 +48,15 @@ dependencies = [
 name = "keyboard"
 version = "0.1.0"
 dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "keys"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
  "larix",
 ]
 
@@ -59,5 +68,6 @@ version = "0.1.0"
 name = "supervisor"
 version = "0.1.0"
 dependencies = [
+ "interfaces",
  "larix",
 ]

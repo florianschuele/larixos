@@ -110,7 +110,14 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
         };
 
         match words[..] {
-            ["request", number, name] | ["request", number, name, "repeatable"] => {
+            ["request", number, name, ..] => {
+                let marks = &words[3..];
+                if marks
+                    .iter()
+                    .any(|mark| !["repeatable", "waits"].contains(mark))
+                {
+                    return Err(fail("a request can only be marked as repeatable or waits"));
+                }
                 let number = number
                     .parse()
                     .ok()
@@ -126,7 +133,8 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
                 interface.requests.push(Request {
                     number,
                     name: name.to_string(),
-                    repeatable: words.len() == 4,
+                    repeatable: marks.contains(&"repeatable"),
+                    waits: marks.contains(&"waits"),
                     comment: std::mem::take(&mut comment),
                     fields: Vec::new(),
                     reply: Vec::new(),
@@ -148,6 +156,9 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
                     return Err(fail("this cannot be the name of a field"));
                 }
                 let kind = kind(kind_word).ok_or_else(|| fail("this kind of value is unknown"))?;
+                if request.waits && !in_reply {
+                    return Err(fail("a request that waits cannot have fields yet"));
+                }
                 let fields = if in_reply {
                     &mut request.reply
                 } else {
@@ -189,7 +200,7 @@ mod tests {
 
         # Returns the next key.
         # Waits if there is none.
-        request 1 next_key repeatable
+        request 1 next_key waits repeatable
             reply
                 character: u32
                 shift: bool
@@ -208,7 +219,10 @@ mod tests {
         let [next_key, set_lights] = &interface.requests[..] else {
             panic!("expected two requests");
         };
-        assert_eq!((next_key.number, next_key.repeatable), (1, true));
+        assert_eq!(
+            (next_key.number, next_key.repeatable, next_key.waits),
+            (1, true, true)
+        );
         assert_eq!(
             next_key.comment,
             ["Returns the next key.", "Waits if there is none."]
@@ -216,7 +230,10 @@ mod tests {
         assert!(next_key.fields.is_empty());
         assert_eq!(next_key.reply.len(), 2);
         assert_eq!(next_key.reply[1].kind, Kind::Bool);
-        assert_eq!((set_lights.number, set_lights.repeatable), (7, false));
+        assert_eq!(
+            (set_lights.number, set_lights.repeatable, set_lights.waits),
+            (7, false, false)
+        );
         assert_eq!(set_lights.fields[0].kind, Kind::Unsigned(1));
         assert!(set_lights.reply.is_empty() && set_lights.comment.is_empty());
     }
@@ -239,6 +256,7 @@ mod tests {
         assert_eq!(mistake("interface a 0.1\nrequest 1 b often").0, 2);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nrequest 1 c").0, 3);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nrequest 2 b").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b waits\nx: u8").0, 3);
         assert_eq!(mistake("interface a 0.1\nreply").0, 2);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nreply\nreply").0, 4);
         assert_eq!(mistake("interface a 0.1\nx: u8").0, 2);

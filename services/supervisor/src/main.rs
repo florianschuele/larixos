@@ -16,7 +16,7 @@ use core::time::Duration;
 
 use larix::println;
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
-use larix::{Interrupts, Ports, Rights};
+use larix::{Interrupts, Ports, Rights, protocol};
 
 larix::main!(main);
 
@@ -30,6 +30,40 @@ const FAILURE_TIME: Duration = Duration::from_secs(60);
 /// The pause after the second failure. It doubles with each further one.
 const FIRST_PAUSE: Duration = Duration::from_millis(100);
 
+/// What a program gets besides its own memory. Which program gets what is a fixed
+/// list for now. Later, it will come from what the machine reports about itself.
+struct Plan {
+    name: &'static str,
+    /// The first port of its device, and how many there are.
+    ports: Option<(u16, u16)>,
+    /// The interrupt line of its device.
+    line: Option<u8>,
+    /// The major version of the interface that it offers to others.
+    serves: Option<u16>,
+    /// The name of the program whose interface it uses.
+    calls: Option<&'static str>,
+}
+
+const PLANS: [Plan; 2] = [
+    Plan {
+        name: "keyboard",
+        ports: Some((0x60, 5)),
+        line: Some(1),
+        serves: Some(interfaces::keyboard::MAJOR),
+        calls: None,
+    },
+    Plan {
+        name: "keys",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some("keyboard"),
+    },
+];
+
+/// How long a program that offers an interface has to answer after its start.
+const ANSWER_TIME: Duration = Duration::from_secs(1);
+
 /// What the supervisor needs to start a program.
 struct System {
     /// The kernel sends a notification into this channel when a program ends.
@@ -37,21 +71,75 @@ struct System {
     /// All devices. Each driver gets only its own part of them.
     ports: Ports,
     lines: Interrupts,
+    /// The channels of the programs that offer an interface, in the order of `PLANS`.
+    /// They belong to the supervisor, so they outlive a restart of their program, and
+    /// the handles of its callers stay valid.
+    channels: [Option<Channel>; PLANS.len()],
 }
 
 impl System {
-    /// Gives a driver its device. Which driver gets what is a fixed list for now.
-    /// Later, it will come from what the machine reports about itself.
-    fn give_devices(&self, name: &str, process: &Process) -> Result<(), Error> {
-        if name == "keyboard" {
-            // The driver expects them as its handles 1 and 2. This program does not
-            // keep them: a line is free again only when no handle for it is left.
-            let ports = self.ports.part(0x60, 5)?;
-            let line = self.lines.line(1)?;
+    /// The plan for a program and its place in the list, if it has one.
+    fn plan(name: &str) -> Option<(usize, &'static Plan)> {
+        PLANS.iter().enumerate().find(|(_, plan)| plan.name == name)
+    }
+
+    fn channel(&self, name: &str) -> Option<&Channel> {
+        self.channels[Self::plan(name)?.0].as_ref()
+    }
+
+    /// Gives a new process what its plan lists. A driver expects its handles in this
+    /// order: ports, interrupt line, own channel.
+    fn give(&self, name: &str, process: &Process) -> Result<(), Error> {
+        let Some((_, plan)) = Self::plan(name) else {
+            return Ok(());
+        };
+        // This program does not keep the handles for the device: a line is free
+        // again only when no handle for it is left.
+        if let Some((first, count)) = plan.ports {
+            let ports = self.ports.part(first, count)?;
             process.give(ports.handle(), Rights::READ | Rights::WRITE)?;
+        }
+        if let Some(line) = plan.line {
+            let line = self.lines.line(line)?;
             process.give(line.handle(), Rights::CONTROL)?;
         }
+        if let Some(channel) = self.channel(name) {
+            process.give(channel.handle(), Rights::RECEIVE | Rights::NOTIFY)?;
+        }
+        if let Some(channel) = plan.calls.and_then(|service| self.channel(service)) {
+            process.give(channel.handle(), Rights::CALL)?;
+        }
         Ok(())
+    }
+
+    /// Asks a program that has just started for the version of its interface.
+    /// Returns false if it offers another major version than its callers expect.
+    fn right_version(&self, name: &str, process: &Process) -> Result<bool, Error> {
+        let (Some((_, plan)), Some(channel)) = (Self::plan(name), self.channel(name)) else {
+            return Ok(true);
+        };
+        match (protocol::version(channel, Some(ANSWER_TIME)), plan.serves) {
+            (Ok((major, _)), Some(expected)) if major == expected => Ok(true),
+            (Ok((major, minor)), _) => {
+                println!("supervisor: {name} offers version {major}.{minor} of its interface");
+                process.end()?;
+                Ok(false)
+            }
+            // It counts as failed and starts again, like after a crash.
+            (Err(error), _) => {
+                println!("supervisor: {name} does not answer: {error}");
+                process.end()?;
+                Ok(true)
+            }
+        }
+    }
+
+    /// Closes the channel of a program that will not run again. Its callers get an
+    /// error from now on, and do not wait forever.
+    fn give_up(&mut self, name: &str) {
+        if let Some((place, _)) = Self::plan(name) {
+            self.channels[place] = None;
+        }
     }
 }
 
@@ -158,14 +246,24 @@ fn main() {
 }
 
 fn run() -> Result<(), Error> {
-    let system = System {
+    let mut system = System {
         events: Channel::create()?,
         ports: Ports::all(),
         lines: Interrupts::all(),
+        channels: [const { None }; PLANS.len()],
     };
+    for (place, plan) in system.channels.iter_mut().zip(&PLANS) {
+        if plan.serves.is_some() {
+            *place = Some(Channel::create()?);
+        }
+    }
     let mut children = [const { None }; MOST_PROGRAMS];
     for (number, (place, file)) in children.iter_mut().zip(larix::boot_files()?).enumerate() {
+        let plan = System::plan(file.name());
         *place = Child::new(file, &system, 1 << number);
+        if let (None, Some((channel, _))) = (&place, plan) {
+            system.channels[channel] = None;
+        }
     }
 
     let mut message = Message::new();
@@ -195,6 +293,7 @@ fn run() -> Result<(), Error> {
                 stays = child.resume(&system);
             }
             if !stays {
+                system.give_up(child.file.name());
                 *place = None;
             }
         }
@@ -206,14 +305,18 @@ fn run() -> Result<(), Error> {
 /// Loads a file as a program and lets it run. The bit comes back in a notification when
 /// the program ends. Returns `None` after reporting why it cannot start.
 fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
-    let load = || -> Result<Process, LoadError> {
+    let load = || -> Result<Option<Process>, LoadError> {
         let program = Program::load(file.name(), file.memory(), file.size())?;
-        system.give_devices(file.name(), program.process())?;
+        system.give(file.name(), program.process())?;
         program.process().watch(&system.events, bit)?;
-        Ok(program.start()?)
+        let process = program.start()?;
+        // With the wrong version, it stays off. That was reported already.
+        Ok(system
+            .right_version(file.name(), &process)?
+            .then_some(process))
     };
     match load() {
-        Ok(process) => Some(process),
+        Ok(process) => process,
         Err(error) => {
             println!("supervisor: {} cannot start: {error}", file.name());
             None

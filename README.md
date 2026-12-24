@@ -9,7 +9,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and shows a running clock. It runs several programs in C and Rust at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. A supervisor starts the other programs and restarts those that fail. The first driver runs as a process of its own: a keyboard driver in Rust, which shows what is typed. There are no files yet.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and shows a running clock. It runs several programs in C and Rust at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. A supervisor starts the other programs and restarts those that fail. The first driver runs as a process of its own: a keyboard driver in Rust, which other programs ask for the typed keys. There are no files yet.
 
 ![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
@@ -26,7 +26,7 @@ The logo shows a tuft of larch needles around a small centre, like the drivers a
 3. **Memory-safe drivers and services.** Only the small kernel is written in C. The code around it is Rust.
 4. **Fast, structured messaging.** Message passing between processes is a core kernel feature, and its speed is measured continuously.
 
-The first driver process, its restart after a failure, and the messaging underneath exist. The driver interface does not exist yet. The roadmap below shows when each part is due.
+The first driver process, its restart after a failure, and the messaging underneath exist. The first interface of a driver is described in a file, from which the code for its messages is generated. It is a draft and will change. The roadmap below shows when each part is due.
 
 ## Roadmap
 

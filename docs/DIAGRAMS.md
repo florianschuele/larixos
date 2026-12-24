@@ -543,10 +543,10 @@ Each driver is a process of its own, and the supervisor is the program that star
 ```mermaid
 flowchart TB
     subgraph user["Unprivileged mode"]
-        client["program or service<br/>client of the driver"]:::planned
+        client["program or service<br/>client of the driver"]
         supervisor["supervisor<br/>the first program"]
         events["channel for events<br/>only the supervisor receives"]
-        channel["channel of the driver<br/>belongs to the supervisor"]:::planned
+        channel["channel of the driver<br/>belongs to the supervisor"]
         driver["driver<br/>a process of its own"]
     end
 
@@ -560,9 +560,10 @@ flowchart TB
     supervisor -- "loads, starts, ends" --> driver
     watch -- "notification" --> events
     events -- "receive" --> supervisor
-    client -. "call" .-> channel
+    client -- "call" --> channel
+    supervisor -- "call: which version?" --> channel
     supervisor -. "call: still alive?" .-> channel
-    channel -. "receive" .-> driver
+    channel -- "receive" --> driver
     interrupt -- "notification" --> driver
     driver -- "registers of its own device only" --> device
     device --> interrupt

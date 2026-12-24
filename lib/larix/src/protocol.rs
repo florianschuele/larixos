@@ -9,6 +9,7 @@
 //! lowest byte first.
 
 use core::fmt;
+use core::time::Duration;
 
 use crate::interface::LARGEST_MESSAGE;
 use crate::{Channel, Error, Message};
@@ -19,6 +20,15 @@ pub const OK: u32 = 0;
 pub const UNKNOWN_REQUEST: u32 = 1;
 /// The request was too short or too long.
 pub const BAD_MESSAGE: u32 = 2;
+
+/// Too many callers already wait for an answer of the service.
+pub const BUSY: u32 = 3;
+
+/// How many callers can wait for a later answer of one service at the same time.
+pub const MOST_WAITING: usize = 8;
+
+/// The request that every service answers by itself, with its version.
+const VERSION_REQUEST: u32 = 0;
 
 /// How often a request that can be repeated is sent, while the service restarts again
 /// and again.
@@ -33,6 +43,8 @@ pub enum CallError {
     UnknownRequest,
     /// One side has sent a message that the other one does not understand.
     BadMessage,
+    /// Too many callers already wait for an answer of the service.
+    Busy,
 }
 
 /// Lets `?` turn an error of the kernel into this type.
@@ -48,6 +60,7 @@ impl fmt::Display for CallError {
             CallError::Kernel(error) => error.fmt(f),
             CallError::UnknownRequest => f.write_str("the service does not know this request"),
             CallError::BadMessage => f.write_str("the message has the wrong form"),
+            CallError::Busy => f.write_str("too many callers wait for the service"),
         }
     }
 }
@@ -142,11 +155,43 @@ pub fn call(
     repeatable: bool,
     message: &mut Message,
 ) -> Result<(), CallError> {
+    call_within(channel, request, repeatable, message, None)
+}
+
+/// A reply to a caller that has stopped waiting is not an error for a service.
+pub fn unless_gone(result: Result<(), Error>) -> Result<(), Error> {
+    match result {
+        Err(Error::CallerGone) => Ok(()),
+        result => result,
+    }
+}
+
+/// Asks a service for its major and minor version. Every service answers this, whatever
+/// its interface is. With a time limit, a service that hangs is noticed.
+pub fn version(channel: &Channel, limit: Option<Duration>) -> Result<(u16, u16), CallError> {
+    let mut request = Writer::new();
+    request.put(VERSION_REQUEST.to_le_bytes());
+    let mut message = Message::new();
+    call_within(channel, &request, true, &mut message, limit)?;
+    let mut reply = Reader::reply(&message);
+    let major = u16::from_le_bytes(reply.take());
+    let minor = u16::from_le_bytes(reply.take());
+    reply.finish()?;
+    Ok((major, minor))
+}
+
+fn call_within(
+    channel: &Channel,
+    request: &Writer,
+    repeatable: bool,
+    message: &mut Message,
+    limit: Option<Duration>,
+) -> Result<(), CallError> {
     let tries = if repeatable { MOST_TRIES } else { 1 };
     let mut result = Err(Error::ServiceGone);
     for _ in 0..tries {
         request.finish(message)?;
-        result = channel.call(message, None);
+        result = channel.call(message, limit);
         if result != Err(Error::ServiceGone) {
             break;
         }
@@ -156,6 +201,7 @@ pub fn call(
     match u32::from_le_bytes(reply.take()) {
         OK if !reply.failed => Ok(()),
         UNKNOWN_REQUEST => Err(CallError::UnknownRequest),
+        BUSY => Err(CallError::Busy),
         _ => Err(CallError::BadMessage),
     }
 }

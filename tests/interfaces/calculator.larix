@@ -36,5 +36,11 @@ request 6 notifications repeatable
     reply
         bits: u64
 
+# Waits until a notification has arrived since the last call of this request, and
+# returns the bits of all notifications so far.
+request 7 news waits repeatable
+    reply
+        bits: u64
+
 # Ends the service.
 request 9 stop

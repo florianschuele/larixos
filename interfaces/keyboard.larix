@@ -1,0 +1,12 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What a keyboard driver offers to other programs.
+
+interface keyboard 0.1
+
+# Waits until a key was typed and returns its character. Enter is 10 and backspace
+# is 8. Keys that are typed while nobody asks are kept, up to a limit.
+request 1 next_key repeatable waits
+    reply
+        character: u32
