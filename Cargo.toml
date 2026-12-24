@@ -5,9 +5,24 @@
 resolver = "3"
 members = [
     "drivers/keyboard",
+    "lib/interfaces",
     "lib/larix",
     "programs/hello",
     "services/supervisor",
+    "tests/programs/asker",
+    "tests/programs/calculator",
+    "tests/programs/echo",
+    "tools/interface",
+]
+# The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
+default-members = [
+    "drivers/keyboard",
+    "lib/interfaces",
+    "lib/larix",
+    "programs/hello",
+    "services/supervisor",
+    "tests/programs/asker",
+    "tests/programs/calculator",
     "tests/programs/echo",
 ]
 
@@ -18,6 +33,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+interfaces = { path = "lib/interfaces" }
 larix = { path = "lib/larix" }
 
 [workspace.lints.rust]

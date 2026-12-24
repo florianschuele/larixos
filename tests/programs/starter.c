@@ -85,8 +85,11 @@ static const struct {
     {"crowd1", 0, RIGHT_CALL, 1},    {"crowd2", 0, RIGHT_CALL, 2},
     {"crowd3", 0, RIGHT_CALL, 3},    {"speed", 0, RIGHT_CALL, 0},
     {"blocked", 0, RIGHT_CALL, 0},
+    {"calculator", 2, RIGHT_RECEIVE, 0},
+    {"asker", 2, RIGHT_CALL | RIGHT_NOTIFY | RIGHT_GIVE, 0},
 };
-static uint64_t channels[2];
+enum { CHANNELS = 3 };
+static uint64_t channels[CHANNELS];
 
 static bool same(const char *a, const char *b)
 {
@@ -150,7 +153,7 @@ int main(const void *argument)
     const struct file_list *list = (const struct file_list *)LIST_ADDRESS;
     static int64_t running[MOST_PROGRAMS];
 
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < CHANNELS; i++) {
         channels[i] = (uint64_t)create_channel();
     }
     for (uint64_t i = 0; i < list->count; i++) {
@@ -159,8 +162,9 @@ int main(const void *argument)
     }
     // Only the services themselves can receive now, so a crash is noticed.
     uint64_t echo = (uint64_t)give(HANDLE_SELF, channels[0], RIGHT_CALL, 0);
-    close(channels[0]);
-    close(channels[1]);
+    for (size_t i = 0; i < CHANNELS; i++) {
+        close(channels[i]);
+    }
 
     for (uint64_t i = 0; i < list->count; i++) {
         if (running[i] < 0) {

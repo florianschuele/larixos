@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "asker"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "calculator"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "echo"
 version = "0.1.0"
 dependencies = [
@@ -13,6 +29,18 @@ dependencies = [
 name = "hello"
 version = "0.1.0"
 dependencies = [
+ "larix",
+]
+
+[[package]]
+name = "interface-tool"
+version = "0.1.0"
+
+[[package]]
+name = "interfaces"
+version = "0.1.0"
+dependencies = [
+ "interface-tool",
  "larix",
 ]
 

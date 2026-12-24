@@ -1,0 +1,40 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# An interface for tests. It uses every kind of value.
+
+interface calculator 3.7
+
+# Adds two numbers.
+request 1 add repeatable
+    a: u32
+    b: u32
+    reply
+        sum: u64
+
+# Divides, and tells whether that was possible.
+request 2 divide repeatable
+    a: i64
+    b: i16
+    reply
+        possible: bool
+        result: i64
+        rest: i8
+
+# Remembers a value until the next call, and returns the one before.
+request 5 swap
+    small: u8
+    medium: u16
+    wide: bool
+    reply
+        small: u8
+        medium: u16
+        wide: bool
+
+# Returns the bits of all notifications so far.
+request 6 notifications repeatable
+    reply
+        bits: u64
+
+# Ends the service.
+request 9 stop

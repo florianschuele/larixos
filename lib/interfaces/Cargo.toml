@@ -1,0 +1,19 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "interfaces"
+description = "The code for the messages of all interfaces, generated from their descriptions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larix.workspace = true
+
+[build-dependencies]
+interface-tool = { path = "../../tools/interface" }
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^asker: all answers are right
+^calculator: asked to end
+^starter: calculator ended
+^starter: asker ended
+^starter: all programs have ended

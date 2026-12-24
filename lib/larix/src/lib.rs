@@ -20,6 +20,7 @@ mod message;
 mod print;
 mod process;
 mod program;
+pub mod protocol;
 // Only on LarixOS itself. On a normal system, programs start in the usual way.
 #[cfg(target_os = "none")]
 mod start;

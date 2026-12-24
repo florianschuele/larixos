@@ -44,6 +44,8 @@ A call sends a message and waits for the reply. A notification only says that so
 
 Messages travel through channels. A service holds the handle that allows receiving, and its clients hold handles that allow calling. The service can attach a label to each client handle and gets it with every call, so it knows who calls or which object is meant. If a service crashes, everyone who waits for its reply gets an error at once.
 
+What a service understands is written down in a description of its interface, in the folder `interfaces`. The build generates the code for both sides from it: for the service the functions it has to provide and the loop that calls them, for its callers one function for each request ([D20](decisions/D20-interface-descriptions.md)). So far, only a test uses this. The interfaces of the drivers come next.
+
 Messages use fixed-size types, so their layout is the same on every CPU. They can also pass on access rights. A process can use only what it was given, and the kernel knows no users ([D9](decisions/D09-security-model.md)).
 
 ## Drivers
@@ -141,10 +143,11 @@ kernel/boot/         hand-over from the boot loader, C
 drivers/             one folder per driver, Rust
 services/            files, network, driver supervisor, Rust
 lib/                 message and hardware access libraries
+interfaces/          descriptions of the messages of each service
 programs/            shell and tools
 third_party/         ported code with its licences
 tests/               automatic tests
-tools/               build and helper scripts
+tools/               build and helper scripts, and the tool that reads the descriptions
 docs/                architecture
 docs/decisions/      one file per decision
 ```
@@ -172,3 +175,4 @@ docs/decisions/      one file per decision
 | [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |
 | [D18](decisions/D18-real-time.md) | Real time | accepted |
 | [D19](decisions/D19-device-access.md) | Access to devices | accepted |
+| [D20](decisions/D20-interface-descriptions.md) | Descriptions of interfaces | accepted |

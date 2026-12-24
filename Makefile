@@ -70,16 +70,18 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
 
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
-RUST_PROGRAMS := hello echo supervisor keyboard
+HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
+RUST_PROGRAMS := hello echo supervisor keyboard calculator asker
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
-                 $(shell find drivers lib programs services tests/programs -name '*.rs' -o -name Cargo.toml)
+                 $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
+                 $(wildcard interfaces/*.larix tests/interfaces/*.larix)
 
 $(RUST_PROGRAMS:%=$(BUILD)/programs/%) &: $(RUST_FILES)
 	@mkdir -p $(BUILD)/programs
@@ -108,7 +110,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -121,13 +123,14 @@ lint:
 	@echo "static analysis: passed"
 
 rust-lint:
-	+@$(CARGO) fmt --check
+	+@$(CARGO) fmt --all --check
 	+@$(CARGO) clippy --release --locked --quiet -- -D warnings
+	+@$(CARGO) clippy --package interface-tool --target $(HOST_TARGET) --locked --quiet -- -D warnings
 	@echo "static analysis of Rust: passed"
 
-# Runs on this computer, not on LarixOS.
+# Run on this computer, not on LarixOS.
 rust-test:
-	+@$(CARGO) test --package larix --package keyboard --lib --target $(shell uname -m)-unknown-linux-gnu --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
+	+@$(CARGO) test --package larix --package keyboard --package interface-tool --lib --target $(HOST_TARGET) --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
 	    { cat $(BUILD)/rust-test.log; exit 1; }
 	@echo "Rust tests: passed"
 
@@ -220,6 +223,15 @@ supervisor-test: $(BUILD)/supervisor.img $(UEFI_VARS)
 
 $(BUILD)/supervisor.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS)
+
+# A service and a program that talk through code generated from a description.
+INTERFACE_PROGRAMS := $(addprefix $(BUILD)/programs/,starter calculator asker)
+
+interface-test: $(BUILD)/interface.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/interface $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/interface.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS)
 
 # How long messages take, and for how long the kernel blocks interrupts. Each one is
 # measured without other programs.
