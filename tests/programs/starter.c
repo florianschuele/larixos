@@ -14,9 +14,11 @@
 
 enum { STACK_SIZE = 64 * 1024, MOST_PROGRAMS = 16 };
 
-// Where this program maps the file and the memory it is filling at the moment.
+// Where this program maps the file and the memory it is filling at the moment, and
+// the list of all files.
 #define FILE_ADDRESS 0x10000000ULL
 #define WINDOW 0x20000000ULL
+#define LIST_ADDRESS 0x30000000ULL
 
 #define CHILD_STACK_END 0x7fffff000000ULL
 
@@ -134,7 +136,12 @@ static int64_t start_file(const char *name, uint64_t memory, uint64_t size)
 
 int main(const void *argument)
 {
-    const struct file_list *list = argument;
+    (void)argument;
+    if (map(HANDLE_SELF, HANDLE_FILE_LIST, LIST_ADDRESS, MEMORY_READ) != 0) {
+        PRINT("starter: there is no list of files\n");
+        return 1;
+    }
+    const struct file_list *list = (const struct file_list *)LIST_ADDRESS;
     static int64_t running[MOST_PROGRAMS];
 
     for (size_t i = 0; i < 2; i++) {

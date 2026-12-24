@@ -48,7 +48,9 @@ Messages use fixed-size types, so their layout is the same on every CPU. They ca
 
 ## Drivers
 
-Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md).
+Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md), and [diagrams](DIAGRAMS.md#drivers-and-the-supervisor) show how the parts work together.
+
+So far, the supervisor exists as the first program of the system. It starts the other programs and reports how they end. Drivers, restarts and the driver interface are not built yet.
 
 - **Supervisor:** a service starts every driver, and the kernel notifies it when one ends. It also asks every driver regularly whether it still answers, and ends one that does not.
 - **Restart:** a crashed driver starts again, after a pause that grows with each crash. After too many crashes the device counts as failed, and the rest of the system keeps running.
@@ -121,11 +123,13 @@ A program starts another one from building blocks: it creates an empty process a
 
 Whoever may control a process can also end it at any time. From that moment on it does not run as a program any more, whatever it was doing. If it was waiting in the kernel, it gives that up first, and then everything it used becomes free. The same program can ask for a notification when a process ends, in whatever way. This is how the supervisor learns that a driver has crashed.
 
-Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, and gives it handles for the files of all others. Programs are in the ELF format, with fixed addresses and without shared libraries.
+Until there is a file system, the boot loader loads the first programs together with the kernel. The kernel starts only the first one, which is the supervisor. Its first handle is for a list of all other files, and it has one more handle for each of them. It gets nothing at a fixed address. Programs are in the ELF format, with fixed addresses and without shared libraries.
 
 There are no limits yet for how much memory a single program can use.
 
 Programs in Rust use the library `lib/larix`. It is the only place for `unsafe` code outside the kernel, and programs forbid it with `#![forbid(unsafe_code)]`. A handle closes itself when it goes out of scope, a caller can get only one reply, and a handle that was passed on cannot be used any more. The compiler checks all of this. The numbers of the system calls exist in C and in Rust, and an automatic test compares both.
+
+The library also loads programs. The kernel reads the ELF format only for the first program, so the code for it exists twice: in C in the kernel and in Rust in the library. Both treat the file as untrusted.
 
 ## Repository layout
 

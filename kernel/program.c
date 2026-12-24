@@ -19,7 +19,6 @@
 enum { STACK_SIZE = 64 * 1024 };
 
 #define STACK_ADDRESS (ARCH_USER_END - STACK_SIZE)
-#define LIST_ADDRESS (STACK_ADDRESS - 2ULL * PAGE_SIZE) // One page stays free.
 
 static size_t text_length(const char *text)
 {
@@ -30,7 +29,8 @@ static size_t text_length(const char *text)
     return length;
 }
 
-// Adds handles for all files except the first one, and a list of them.
+// Adds a handle for a list of all files except the first one, and then one for each
+// of them. The table is still empty, so the list gets the number HANDLE_FILE_LIST.
 static const char *give_files(struct process *process, const struct boot_info *info)
 {
     struct memory *memory = memory_create((sizeof(struct file_list) + PAGE_SIZE - 1) /
@@ -39,7 +39,8 @@ static const char *give_files(struct process *process, const struct boot_info *i
         return "there is not enough memory";
     }
     struct file_list *list = memory_at(memory->physical);
-    int64_t error = process_map(process, memory, LIST_ADDRESS, MEMORY_READ);
+    const struct handle list_handle = {.object = &memory->object, .rights = RIGHT_READ};
+    int64_t error = process_give(process, &list_handle);
 
     for (size_t i = 1; i < info->file_count && error >= 0 && list->count < MOST_FILES; i++) {
         const struct boot_file *file = &info->files[i];
@@ -79,7 +80,7 @@ static const char *load_and_start(struct process *process, const struct boot_inf
     if (!process_add_memory(process, STACK_ADDRESS, STACK_SIZE, MEMORY_WRITE)) {
         return "there is no memory for its stack";
     }
-    if (process_start(process, start, ARCH_USER_END, LIST_ADDRESS) != 0) {
+    if (process_start(process, start, ARCH_USER_END, 0) != 0) {
         return "it cannot run at its start address, or there is not enough memory";
     }
     return NULL;

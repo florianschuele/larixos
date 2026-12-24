@@ -43,12 +43,18 @@ impl Rights {
     pub const READ: Rights = Rights(1 << 0);
     /// Write to memory.
     pub const WRITE: Rights = Rights(1 << 1);
+    /// Run code in memory.
+    pub const EXECUTE: Rights = Rights(1 << 2);
+    /// Prepare, start and end a process, and wait for its end.
+    pub const CONTROL: Rights = Rights(1 << 3);
     /// Give the handle to other processes.
     pub const GIVE: Rights = Rights(1 << 4);
     /// Call a service through a channel.
     pub const CALL: Rights = Rights(1 << 5);
     /// Send notifications through a channel.
     pub const NOTIFY: Rights = Rights(1 << 6);
+    /// Receive from a channel, as a service does.
+    pub const RECEIVE: Rights = Rights(1 << 7);
 }
 
 impl BitOr for Rights {

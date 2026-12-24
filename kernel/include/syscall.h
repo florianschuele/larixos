@@ -188,9 +188,9 @@ enum {
     ERROR_CALLER_GONE = -11,  // Nobody waits for this reply.
 };
 
-// The kernel starts only the first program. It finds this list at the address in
-// rdi, with all other files that the boot loader has loaded.
-enum { MOST_FILES = 16 };
+// The kernel starts only the first program. Its first handle is for memory that
+// contains this list, with all other files that the boot loader has loaded.
+enum { HANDLE_FILE_LIST = 1, MOST_FILES = 16 };
 struct file_list {
     uint64_t count;
     struct {
@@ -199,5 +199,7 @@ struct file_list {
         uint64_t memory; // A handle that allows reading and giving.
     } files[MOST_FILES];
 };
+// Programs in other languages rely on it.
+_Static_assert(sizeof(struct file_list) == 776, "the layout of the file list has changed");
 
 #endif

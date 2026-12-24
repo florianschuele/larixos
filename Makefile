@@ -70,16 +70,16 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,file=$(UEFI_VARS)
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
 
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
-RUST_PROGRAMS := hello echo
+RUST_PROGRAMS := hello echo supervisor
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
-                 $(shell find lib programs tests/programs -name '*.rs' -o -name Cargo.toml)
+                 $(shell find lib programs services tests/programs -name '*.rs' -o -name Cargo.toml)
 
 $(RUST_PROGRAMS:%=$(BUILD)/programs/%) &: $(RUST_FILES)
 	@mkdir -p $(BUILD)/programs
@@ -108,7 +108,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -212,6 +212,16 @@ PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -
 program-test: $(BUILD)/programs.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
+# The supervisor as the first program. It starts programs that end in different ways,
+# and two files that cannot start.
+SUPERVISOR_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor hello count spy nowhere broken)
+
+supervisor-test: $(BUILD)/supervisor.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/supervisor $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/supervisor.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS)
+
 # How long messages take, and for how long the kernel blocks interrupts. Each one is
 # measured without other programs.
 SPEED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter speed echo)
@@ -277,8 +287,8 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/hello tools/make-image.sh
-	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/hello
+$(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/supervisor $(BUILD)/programs/hello tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BUILD)/programs/supervisor $(BUILD)/programs/hello
 
 $(UEFI_VARS): $(OVMF_VARS)
 	@mkdir -p $(@D)

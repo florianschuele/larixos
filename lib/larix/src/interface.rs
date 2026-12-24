@@ -45,6 +45,15 @@ pub const MOST_PASSED_HANDLES: usize = 4;
 
 pub const MEMORY_READ: u64 = 0;
 pub const MEMORY_WRITE: u64 = 1;
+pub const MEMORY_EXECUTE: u64 = 2;
+
+pub const LONGEST_NAME: usize = 31;
+pub const PROCESS_CRASHED: u64 = 256;
+pub const PROCESS_ENDED: u64 = 257;
+
+/// The first program finds a list of the other files in the memory of this handle.
+pub const HANDLE_FILE_LIST: u64 = 1;
+pub const MOST_FILES: usize = 16;
 
 /// A handle inside a message.
 #[derive(Clone, Copy, Debug)]
@@ -160,6 +169,58 @@ pub unsafe fn unmap(address: u64) {
     let _ = unsafe { system_call(SystemCall::MemoryUnmap, [HANDLE_SELF, address, 0, 0]) };
 }
 
+pub fn create_process(name: &[u8]) -> Result<u64, Error> {
+    let address = name.as_ptr() as u64;
+    // SAFETY: The kernel only reads the name.
+    unsafe {
+        system_call(
+            SystemCall::ProcessCreate,
+            [address, name.len() as u64, 0, 0],
+        )
+    }
+}
+
+/// Maps memory in another process. That cannot break anything in this one.
+pub fn map_into(process: u64, memory: u64, address: u64, access: u64) -> Result<(), Error> {
+    if process == HANDLE_SELF {
+        return Err(Error::BadHandle);
+    }
+    // SAFETY: No addresses of this process.
+    unsafe { system_call(SystemCall::MemoryMap, [process, memory, address, access]) }.map(drop)
+}
+
+/// Copies a handle into the table of another process and returns its number there.
+pub fn give(process: u64, handle: u64, rights: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessGive, [process, handle, rights, 0]) }
+}
+
+pub fn start(process: u64, address: u64, stack: u64, argument: u64) -> Result<(), Error> {
+    // SAFETY: The addresses are those of the other process.
+    unsafe {
+        system_call(
+            SystemCall::ProcessStart,
+            [process, address, stack, argument],
+        )
+    }
+    .map(drop)
+}
+
+pub fn wait(process: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessWait, [process, 0, 0, 0]) }
+}
+
+pub fn end(process: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessEnd, [process, 0, 0, 0]) }.map(drop)
+}
+
+pub fn watch(process: u64, channel: u64, bits: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessWatch, [process, channel, bits, 0]) }.map(drop)
+}
+
 pub fn create_channel() -> Result<u64, Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::ChannelCreate, [0; 4]) }
@@ -266,6 +327,11 @@ mod tests {
         assert_value("LONGEST_PRINT", LONGEST_PRINT as i64);
         assert_value("LARGEST_MESSAGE", LARGEST_MESSAGE as i64);
         assert_value("MOST_PASSED_HANDLES", MOST_PASSED_HANDLES as i64);
+        assert_value("LONGEST_NAME", LONGEST_NAME as i64);
+        assert_value("PROCESS_CRASHED", PROCESS_CRASHED as i64);
+        assert_value("PROCESS_ENDED", PROCESS_ENDED as i64);
+        assert_value("HANDLE_FILE_LIST", HANDLE_FILE_LIST as i64);
+        assert_value("MOST_FILES", MOST_FILES as i64);
     }
 
     #[test]

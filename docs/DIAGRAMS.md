@@ -535,3 +535,121 @@ flowchart TB
     objects --> physical
     all --> physical
 ```
+
+## Drivers and the supervisor
+
+Each driver is a process of its own, and the supervisor is the program that starts, watches and restarts them ([D11](decisions/D11-driver-model.md)). So far, the supervisor starts programs and learns from the kernel when one ends. Everything with a dashed border or a dashed arrow is planned.
+
+```mermaid
+flowchart TB
+    subgraph user["Unprivileged mode"]
+        client["program or service<br/>client of the driver"]:::planned
+        supervisor["supervisor<br/>the first program"]
+        events["channel for events<br/>only the supervisor receives"]
+        channel["channel of the driver<br/>belongs to the supervisor"]:::planned
+        driver["driver<br/>a process of its own"]:::planned
+    end
+
+    subgraph kernel["Larix kernel"]
+        watch["end of a process<br/>PROCESS_WATCH"]
+        interrupt["interrupt of the device"]:::planned
+    end
+
+    device["device"]
+
+    supervisor -- "loads, starts, ends" --> driver
+    watch -- "notification" --> events
+    events -- "receive" --> supervisor
+    client -. "call" .-> channel
+    supervisor -. "call: still alive?" .-> channel
+    channel -. "receive" .-> driver
+    interrupt -. "notification" .-> driver
+    driver -. "registers of its own device only" .-> device
+    device -.-> interrupt
+
+    classDef planned stroke-dasharray: 5 5
+```
+
+Calls go in one direction only: from programs to services to drivers, and from the supervisor to drivers. A driver never calls the supervisor. What it has to report goes into its answers.
+
+### Who holds the channel of a driver
+
+The channel outlives the driver, because the supervisor keeps a handle for it. A new process of the driver receives from the same channel, so the handles of the clients stay valid.
+
+```mermaid
+flowchart LR
+    subgraph s["supervisor"]
+        s_handle["handle<br/>receive, call, give"]
+    end
+    subgraph d["driver process"]
+        d_handle["handle<br/>receive"]
+    end
+    subgraph c["client"]
+        c_handle["handle<br/>call"]
+    end
+    channel["channel of the driver"]
+
+    s_handle -- "keeps it alive" --> channel
+    d_handle -- "ends with the process" --> channel
+    c_handle -- "stays valid" --> channel
+```
+
+When the driver process disappears, the kernel answers only the calls that this process had already received, with `ERROR_SERVICE_GONE`. Calls that nobody has received yet stay in the channel and wait for the next process.
+
+### A driver crashes and starts again
+
+This is the planned course for a request that can be repeated, such as writing a block to a disk.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ch as Channel of the driver
+    participant D1 as Driver, first process
+    participant K as Kernel
+    participant S as Supervisor
+    participant D2 as Driver, second process
+
+    C->>Ch: call: write block 812
+    Ch->>D1: received
+    Note over D1: crashes
+    K-->>C: ERROR_SERVICE_GONE
+    K-)S: notification: a process has ended
+    S->>K: PROCESS_WAIT
+    K-->>S: PROCESS_CRASHED
+    Note over S: First crash, so there is no pause.
+    S->>D2: create, load the same file, give the<br/>same channel and device, start
+    S->>Ch: call: which versions?
+    Ch->>D2: received
+    D2-->>S: disk 0.1
+    Note over C: The request is marked as repeatable,<br/>so the library sends it again.
+    C->>Ch: call: write block 812
+    Ch->>D2: received
+    D2-->>C: done
+```
+
+A request that must not happen twice is not sent again. Its caller gets the error.
+
+### Life of a driver, as the supervisor sees it
+
+```mermaid
+stateDiagram-v2
+    state "starting" as Starting
+    state "running" as Running
+    state "waiting for the pause to end" as Pausing
+    state "failed" as Failed
+
+    [*] --> Starting
+    Starting --> Running: states versions that the supervisor knows
+    Starting --> Failed: unknown major version
+    Running --> Pausing: has crashed, or was ended because it did not answer
+    Pausing --> Starting: the pause is over
+    Pausing --> Failed: too many crashes in a short time
+
+    note right of Pausing
+        The pause grows with each crash.
+    end note
+    note right of Failed
+        Callers get an error.
+        The rest of the system keeps running.
+    end note
+```

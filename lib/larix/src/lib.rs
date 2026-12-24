@@ -11,21 +11,27 @@
 
 mod channel;
 mod error;
+mod files;
 mod handle;
 mod interface;
 mod memory;
 mod message;
 mod print;
+mod process;
+mod program;
 #[cfg(not(test))]
 mod start;
 mod time;
 
 pub use channel::{Caller, Channel, Received};
 pub use error::Error;
+pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};
 pub use memory::{Mapping, Memory};
 pub use message::Message;
 pub use print::print;
+pub use process::{Access, End, Process};
+pub use program::{LoadError, Program};
 pub use time::{now, sleep};
 
 /// Ends the program. The result goes to whoever waits for it.

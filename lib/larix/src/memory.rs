@@ -100,6 +100,42 @@ impl Mapping {
         // SAFETY: As for read().
         unsafe { self.place(index).write_volatile(value) }
     }
+
+    /// The address of some bytes, after checking that all of them are inside.
+    fn bytes(&self, offset: usize, length: usize) -> *mut u8 {
+        let end = offset.checked_add(length);
+        assert!(
+            end.is_some_and(|end| end <= self.size),
+            "outside of the memory"
+        );
+        (self.address as usize + offset) as *mut u8
+    }
+
+    /// Copies bytes out of the memory, starting at this position.
+    pub fn read_bytes(&self, offset: usize, bytes: &mut [u8]) {
+        let from = self.bytes(offset, bytes.len());
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            // SAFETY: All of these addresses are inside the mapping.
+            *byte = unsafe { from.add(i).read_volatile() };
+        }
+    }
+
+    /// Copies bytes from another mapping into this one.
+    pub fn copy_from(
+        &mut self,
+        offset: usize,
+        source: &Mapping,
+        source_offset: usize,
+        length: usize,
+    ) {
+        assert!(self.writable, "the memory is only for reading");
+        let from = source.bytes(source_offset, length);
+        let to = self.bytes(offset, length);
+        for i in 0..length {
+            // SAFETY: All of these addresses are inside the two mappings.
+            unsafe { to.add(i).write_volatile(from.add(i).read_volatile()) };
+        }
+    }
 }
 
 impl Drop for Mapping {

@@ -1,0 +1,13 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^supervisor: nowhere cannot start: no access to this address
+^supervisor: broken cannot start: this is not a program for this system
+^Hello from the first program in Rust
+^count: 5
+^Program: spy
+^supervisor: hello has ended with the result 0
+^supervisor: count has ended with the result 0
+^supervisor: spy has crashed
+^supervisor: all programs have ended

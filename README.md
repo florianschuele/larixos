@@ -73,6 +73,7 @@ The first build downloads the Limine boot loader and checks it against a fixed c
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Diagrams](docs/DIAGRAMS.md)
 - [Design decisions](docs/decisions/)
 - [Third-party code](third_party/README.md)
 
