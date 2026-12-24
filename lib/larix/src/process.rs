@@ -69,7 +69,19 @@ impl Process {
     /// Gives the process a handle, with the same or fewer rights. Returns the number
     /// under which the process finds it.
     pub fn give(&self, handle: &Handle, rights: Rights) -> Result<u64, Error> {
-        interface::give(self.0.number(), handle.number(), rights.0)
+        interface::give(self.0.number(), handle.number(), rights.0, 0)
+    }
+
+    /// The same for a handle of a channel in which this program can receive. The
+    /// service gets the label with every call that uses the new handle, so it knows
+    /// who calls. The label cannot be 0.
+    pub fn give_labelled(
+        &self,
+        channel: &Channel,
+        rights: Rights,
+        label: u64,
+    ) -> Result<u64, Error> {
+        interface::give(self.0.number(), channel.handle().number(), rights.0, label)
     }
 
     /// Lets the process run, from this address on and with this stack. Possible only

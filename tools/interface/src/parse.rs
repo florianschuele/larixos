@@ -21,9 +21,9 @@ impl fmt::Display for Error {
 }
 
 /// Words that mean something in Rust or in the generated code, and so cannot be names.
-const TAKEN_NAMES: [&str; 22] = [
-    "as", "channel", "fn", "for", "if", "in", "let", "loop", "match", "message", "mod", "move",
-    "notified", "ref", "reply", "request", "self", "service", "stopped", "type", "value",
+const TAKEN_NAMES: [&str; 23] = [
+    "as", "caller", "channel", "fn", "for", "if", "in", "let", "loop", "match", "message", "mod",
+    "move", "notified", "ref", "reply", "request", "self", "service", "stopped", "type", "value",
     "version",
 ];
 

@@ -29,6 +29,26 @@ impl Ports {
             .map(|number| Ports(Handle::from_start(number)))
     }
 
+    /// Reads a number of four bytes from a port.
+    pub fn read_u32(&self, port: u16) -> Result<u32, Error> {
+        interface::port_read(self.0.number(), port.into(), 4).map(|value| value as u32)
+    }
+
+    /// Writes a number of four bytes to a port.
+    pub fn write_u32(&self, port: u16, value: u32) -> Result<(), Error> {
+        interface::port_write(self.0.number(), port.into(), 4, value.into())
+    }
+
+    /// Reads a number of two bytes from a port.
+    pub fn read_u16(&self, port: u16) -> Result<u16, Error> {
+        interface::port_read(self.0.number(), port.into(), 2).map(|value| value as u16)
+    }
+
+    /// Writes a number of two bytes to a port.
+    pub fn write_u16(&self, port: u16, value: u16) -> Result<(), Error> {
+        interface::port_write(self.0.number(), port.into(), 2, value.into())
+    }
+
     /// Reads a byte from a port.
     pub fn read(&self, port: u16) -> Result<u8, Error> {
         // A value of one byte always fits.

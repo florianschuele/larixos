@@ -21,4 +21,6 @@ request 1 next_key repeatable waits
 
 Every service also answers request 0, which returns its version.
 
+A service that has to know who calls gives out handles with different labels. The generated code tells it the label of the handle before each request.
+
 The tool is in `tools/interface`, and the generated code is the library `lib/interfaces`. The reasons are in [D20](../docs/decisions/D20-interface-descriptions.md).

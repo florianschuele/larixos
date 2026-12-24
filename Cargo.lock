@@ -34,6 +34,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hardware"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "hello"
 version = "0.1.0"
 dependencies = [
@@ -71,6 +79,14 @@ dependencies = [
 [[package]]
 name = "larix"
 version = "0.1.0"
+
+[[package]]
+name = "pci"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
 
 [[package]]
 name = "supervisor"

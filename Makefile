@@ -61,13 +61,16 @@ IMAGE := $(BUILD)/larixos.img
 OVMF_CODE := /usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_VARS := /usr/share/OVMF/OVMF_VARS_4M.fd
 UEFI_VARS := $(BUILD)/uefi-vars.fd
+DATA_DISK := $(BUILD)/data.img
 
 # With -snapshot, QEMU only reads the files and forgets everything that is written.
 # Several virtual machines can therefore use them at the same time.
 QEMU       := qemu-system-x86_64
 QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-              -drive if=pflash,format=raw,file=$(UEFI_VARS)
+              -drive if=pflash,format=raw,file=$(UEFI_VARS) \
+              -drive if=none,id=data,format=raw,file=$(DATA_DISK) \
+              -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
 .PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test interface-test speed-test blocked-test endurance-test size clean distclean
@@ -78,7 +81,7 @@ all: $(IMAGE)
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
 HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
-RUST_PROGRAMS := hello keys echo supervisor keyboard calculator asker fragile tester
+RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci calculator asker fragile tester
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
                  $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
                  $(wildcard interfaces/*.larix tests/interfaces/*.larix)
@@ -307,14 +310,22 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys hello)
+IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys pci hardware hello)
 
 $(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS)
 
-$(UEFI_VARS): $(OVMF_VARS)
+# Everything that starts QEMU needs both files, so the second one is made with the
+# first one.
+$(UEFI_VARS): $(OVMF_VARS) | $(DATA_DISK)
 	@mkdir -p $(@D)
 	cp $< $@
+
+# A second, empty disk for the virtual machine. The first one only holds what the
+# boot loader reads.
+$(DATA_DISK):
+	@mkdir -p $(@D)
+	truncate -s 16M $@
 
 # The font and the logo are converted to C code and then compiled like the rest.
 $(BUILD)/kernel/font.c: $(FONT) tools/bdf-to-c.awk

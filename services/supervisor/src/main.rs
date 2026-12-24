@@ -44,11 +44,30 @@ struct Plan {
     line: Option<u8>,
     /// The major version of the interface that it offers to others.
     serves: Option<u16>,
-    /// The name of the program whose interface it uses.
-    calls: Option<&'static str>,
+    /// The name of the program whose interface it uses, and the label of its handle.
+    /// The label tells that program who calls. With 0, there is none.
+    calls: Option<(&'static str, u64)>,
 }
 
-const PLANS: [Plan; 4] = [
+/// For the bus driver for PCI, this label marks a caller that can only look at the
+/// list of devices.
+const ONLY_LOOKING: u64 = u64::MAX;
+
+const PLANS: [Plan; 6] = [
+    Plan {
+        name: "pci",
+        ports: Some((0xcf8, 8)),
+        line: None,
+        serves: Some(interfaces::pci::MAJOR),
+        calls: None,
+    },
+    Plan {
+        name: "hardware",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("pci", ONLY_LOOKING)),
+    },
     Plan {
         name: "keyboard",
         ports: Some((0x60, 5)),
@@ -61,7 +80,7 @@ const PLANS: [Plan; 4] = [
         ports: None,
         line: None,
         serves: None,
-        calls: Some("keyboard"),
+        calls: Some(("keyboard", 0)),
     },
     // Two programs that only tests use.
     Plan {
@@ -76,7 +95,7 @@ const PLANS: [Plan; 4] = [
         ports: None,
         line: None,
         serves: None,
-        calls: Some("fragile"),
+        calls: Some(("fragile", 0)),
     },
 ];
 
@@ -108,8 +127,8 @@ impl System {
         self.channels[Self::plan(name)?.0].as_ref()
     }
 
-    /// Gives a new process what its plan lists. A driver expects its handles in this
-    /// order: ports, interrupt line, own channel.
+    /// Gives a new process what its plan lists. A program expects its handles in this
+    /// order: ports, interrupt line, own channel, channel of the program it calls.
     fn give(&self, name: &str, process: &Process) -> Result<(), Error> {
         let Some((_, plan)) = Self::plan(name) else {
             return Ok(());
@@ -127,8 +146,13 @@ impl System {
         if let Some(channel) = self.channel(name) {
             process.give(channel.handle(), Rights::RECEIVE | Rights::NOTIFY)?;
         }
-        if let Some(channel) = plan.calls.and_then(|service| self.channel(service)) {
-            process.give(channel.handle(), Rights::CALL)?;
+        if let Some((service, label)) = plan.calls
+            && let Some(channel) = self.channel(service)
+        {
+            match label {
+                0 => process.give(channel.handle(), Rights::CALL)?,
+                label => process.give_labelled(channel, Rights::CALL, label)?,
+            };
         }
         Ok(())
     }

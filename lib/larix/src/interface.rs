@@ -203,9 +203,9 @@ pub fn map_into(process: u64, memory: u64, address: u64, access: u64) -> Result<
 }
 
 /// Copies a handle into the table of another process and returns its number there.
-pub fn give(process: u64, handle: u64, rights: u64) -> Result<u64, Error> {
+pub fn give(process: u64, handle: u64, rights: u64, label: u64) -> Result<u64, Error> {
     // SAFETY: No addresses.
-    unsafe { system_call(SystemCall::ProcessGive, [process, handle, rights, 0]) }
+    unsafe { system_call(SystemCall::ProcessGive, [process, handle, rights, label]) }
 }
 
 pub fn start(process: u64, address: u64, stack: u64, argument: u64) -> Result<(), Error> {

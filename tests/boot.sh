@@ -10,7 +10,7 @@
 # A line that starts with "!" is a pattern for a message that must not appear.
 #
 # A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
-# driver is ready. The names are those of the "sendkey" command of QEMU.
+# driver is ready. A line "# Keys after: PATTERN" names another message to wait for. The names are those of the "sendkey" command of QEMU.
 
 set -eu
 
@@ -32,6 +32,7 @@ grep -v '^[#!]' "$expected" >"$dir/patterns"
 sed -n 's/^!//p' "$expected" >"$dir/forbidden"
 last=$(tail -n 1 "$dir/patterns")
 keys=$(sed -n 's/^# Keys: //p' "$expected")
+keys_after=$(sed -n 's/^# Keys after: //p' "$expected")
 
 : >"$dir/serial.log"
 mkfifo "$dir/monitor"
@@ -45,7 +46,7 @@ end='Larix cannot start|The system is halted|Another crash'
 tries=$((${BOOT_TIMEOUT:-180} * 5))
 while [ $tries -gt 0 ] && kill -0 "$qemu" 2>/dev/null &&
     ! grep -qE "$last|$end" "$dir/serial.log"; do
-    if [ -n "$keys" ] && grep -q '^keyboard: ready' "$dir/serial.log"; then
+    if [ -n "$keys" ] && grep -q "${keys_after:-^keyboard: ready}" "$dir/serial.log"; then
         for key in $keys; do
             echo "sendkey $key" >&3
         done

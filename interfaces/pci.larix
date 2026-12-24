@@ -1,0 +1,58 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the bus driver for PCI offers. It finds the devices on the PCI buses of the
+# machine and numbers them, starting with 0.
+#
+# The supervisor can use everything. A driver gets a handle for its own device only,
+# and other programs can only look at the list.
+
+interface pci 0.1
+
+# Returns how many devices there are.
+request 1 count repeatable
+    reply
+        count: u32
+
+# Describes a device: where it is, who made it and what it is. The numbers for
+# makers, products and classes are those of the PCI standard.
+request 2 device repeatable
+    index: u32
+    reply
+        found: bool
+        bus: u8
+        slot: u8
+        function: u8
+        maker: u16
+        product: u16
+        class: u8
+        subclass: u8
+        variant: u8
+
+# Returns where one of the up to six areas of registers of a device is in memory.
+# The size is 0 if the device has no such area, or if the area uses ports.
+request 3 registers repeatable
+    index: u32
+    area: u8
+    reply
+        address: u64
+        size: u64
+
+# Reads a value of 1, 2 or 4 bytes from the settings of a device.
+request 4 read repeatable
+    index: u32
+    offset: u16
+    size: u8
+    reply
+        allowed: bool
+        number: u32
+
+# Writes a value into the settings of a device. Where its areas of registers are
+# cannot be changed.
+request 5 write
+    index: u32
+    offset: u16
+    size: u8
+    number: u32
+    reply
+        allowed: bool

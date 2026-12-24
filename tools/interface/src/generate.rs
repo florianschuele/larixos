@@ -319,7 +319,13 @@ const WAITS_COMMENT: &str = "        ///
         /// this function is called again whenever something has happened.
 ";
 
-const SERVICE_END: &str = "        /// Called for notifications, which arrive between two requests.
+const SERVICE_END: &str =
+    "        /// Called before each request, with the label of the handle that the caller
+        /// has used. A service that gives out handles with labels knows from it who
+        /// calls. Not called again for a request that has waited.
+        fn caller(&mut self, _label: u64) {}
+
+        /// Called for notifications, which arrive between two requests.
         fn notified(&mut self, _bits: u64) {}
 
         /// Whether the service wants to end. Asked after each message.
@@ -341,6 +347,7 @@ const SERVE: &str =
             match channel.receive(&mut message, None)? {
                 Received::Notification(bits) => service.notified(bits),
                 Received::Call(caller) => {
+                    service.caller(message.label());
                     let mut reply = Writer::new();
                     let free = waiting.iter_mut().find(|place| place.is_none());
                     match (answer(service, message.data(), &mut reply), free) {

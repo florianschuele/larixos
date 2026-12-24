@@ -5,8 +5,10 @@
 resolver = "3"
 members = [
     "drivers/keyboard",
+    "drivers/pci",
     "lib/interfaces",
     "lib/larix",
+    "programs/hardware",
     "programs/hello",
     "programs/keys",
     "services/supervisor",
@@ -20,8 +22,10 @@ members = [
 # The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
 default-members = [
     "drivers/keyboard",
+    "drivers/pci",
     "lib/interfaces",
     "lib/larix",
+    "programs/hardware",
     "programs/hello",
     "programs/keys",
     "services/supervisor",
