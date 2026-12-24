@@ -24,6 +24,7 @@ pub enum SystemCall {
     ProcessGive,
     ProcessStart,
     ProcessWait,
+    ProcessEnd,
     ChannelCreate,
     Call,
     Receive,

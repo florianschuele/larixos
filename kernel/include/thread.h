@@ -45,8 +45,18 @@ bool thread_create(const char *name, unsigned priority, thread_function *functio
                    void *argument);
 
 // The same for a thread that belongs to a process, and so runs in its address space.
-bool thread_create_in(struct process *process, const char *name, unsigned priority,
-                      thread_function *function, void *argument);
+// Returns the thread, or NULL.
+struct thread *thread_create_in(struct process *process, const char *name,
+                                unsigned priority, thread_function *function,
+                                void *argument);
+
+// Tells the thread of a process to end. It stops waiting and sleeping, now and from
+// now on, but it still has to leave the kernel by itself: only the thread knows what
+// it has begun there and has to undo. The thread must not have ended yet.
+void thread_end(struct thread *thread);
+
+// Whether this was done to the current thread.
+bool thread_ending(void);
 
 // The process of the current thread, or NULL.
 struct process *thread_process(void);
@@ -60,10 +70,12 @@ void thread_yield(void);
 //     while (nothing_to_do) {
 //         thread_wait(&queue);
 //     }
+//
+// Only for threads of the kernel. thread_end() cannot stop this.
 void thread_wait(struct wait_queue *queue);
 
 // The same until a certain time from thread_deadline(). Returns false if it has
-// passed.
+// passed, or if the thread has to end. Then the caller gives up what it waited for.
 bool thread_wait_until(struct wait_queue *queue, uint64_t time);
 
 // Wakes all threads in the queue.
@@ -77,7 +89,7 @@ void thread_wake_first(struct wait_queue *queue);
 // For TIME_FOREVER, it is TIME_FOREVER.
 uint64_t thread_deadline(uint64_t nanoseconds);
 
-// Waits for at least this time.
+// Waits for at least this time, unless the thread has to end.
 void thread_sleep(uint64_t nanoseconds);
 
 // Ends the current thread.

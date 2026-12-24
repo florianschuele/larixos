@@ -167,6 +167,13 @@ static int64_t wait(uint64_t process_number)
     return error != 0 ? error : process_wait(process);
 }
 
+static int64_t end(uint64_t process_number)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    return error != 0 ? error : process_end(process);
+}
+
 static int64_t create_channel(void)
 {
     struct channel *channel = channel_create();
@@ -247,6 +254,8 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return start(a[0], a[1], a[2], a[3]);
     case SYSCALL_PROCESS_WAIT:
         return wait(a[0]);
+    case SYSCALL_PROCESS_END:
+        return end(a[0]);
     case SYSCALL_CHANNEL_CREATE:
         return create_channel();
     case SYSCALL_CALL:

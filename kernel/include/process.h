@@ -61,6 +61,16 @@ int64_t process_wait(struct process *process);
 // Ends the current process.
 _Noreturn void process_exit(int64_t result);
 
+// Ends another process, or the current one. It never runs as a program again, but
+// its thread first has to give up whatever it is doing in the kernel. Until then,
+// the process still exists.
+int64_t process_end(struct process *process);
+
+// The last step before the current thread runs as a program, for the first time or
+// again. Lets more urgent threads run first, and does not return if something has
+// ended the process. Does nothing for threads of the kernel.
+void process_before_running(void);
+
 // The process of the current thread, or NULL for a thread of the kernel.
 struct process *process_current(void);
 

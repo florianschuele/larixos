@@ -39,7 +39,7 @@ None of these is implemented yet. The roadmap below shows when each one is due.
 | 4 | Threads and scheduling | done |
 | 5a | User space, system calls, processes | done |
 | 5b | Messaging, times in nanoseconds, first Rust program | done |
-| 6 | Driver processes and supervisor, priorities for programs, storage, files | planned |
+| 6 | Driver processes and supervisor, priorities for programs, storage, files | in progress |
 | 7 | C library, shell, basic tools | planned |
 | 8 | Multi-core | planned |
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |

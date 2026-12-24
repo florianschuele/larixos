@@ -27,6 +27,7 @@ struct process {
     char name[LONGEST_NAME + 1];
     uint64_t space;
     struct mapping *mappings;
+    struct thread *thread; // While it is running.
     int64_t result; // After its end.
     struct wait_queue waiting_for_end;
     uint64_t start_address;
@@ -235,6 +236,7 @@ int64_t process_give(struct process *process, const struct handle *handle)
 static void enter(void *argument)
 {
     const struct process *process = argument;
+    process_before_running();
     arch_user_enter(process->start_address, process->start_stack, process->start_argument);
 }
 
@@ -251,7 +253,9 @@ int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
     process->start_address = address;
     process->start_stack = stack;
     process->start_argument = argument;
-    if (!thread_create_in(process, process->name, PRIORITY_NORMAL, enter, process)) {
+    process->thread =
+        thread_create_in(process, process->name, PRIORITY_NORMAL, enter, process);
+    if (process->thread == NULL) {
         return ERROR_NO_MEMORY;
     }
     process->state = RUNNING;
@@ -267,10 +271,12 @@ int64_t process_wait(struct process *process)
         return ERROR_WRONG_STATE;
     }
     object_keep(&process->object);
-    while (process->state != ENDED) {
-        thread_wait(&process->waiting_for_end);
+    // Waiting stops early if the waiting process itself has to end.
+    while (process->state != ENDED &&
+           thread_wait_until(&process->waiting_for_end, TIME_FOREVER)) {
     }
-    int64_t result = process->result;
+    // In that case, nobody sees the result.
+    int64_t result = process->state == ENDED ? process->result : ERROR_WRONG_STATE;
     object_release(&process->object);
     return result;
 }
@@ -279,6 +285,27 @@ _Noreturn void process_exit(int64_t result)
 {
     process_current()->result = result;
     thread_exit();
+}
+
+int64_t process_end(struct process *process)
+{
+    if (process->state == NEW) {
+        return ERROR_WRONG_STATE;
+    }
+    if (process->state == RUNNING) {
+        thread_end(process->thread);
+    }
+    return 0;
+}
+
+void process_before_running(void)
+{
+    // One of these threads may be the one that ends this process. After this line,
+    // nothing else runs until the program does.
+    thread_check_priority();
+    if (thread_ending()) {
+        process_exit(PROCESS_ENDED);
+    }
 }
 
 // Gives back everything that the process has used, except for the structure itself.
@@ -296,6 +323,7 @@ static void clean_up(struct process *process)
 
 void process_thread_ended(struct process *process)
 {
+    process->thread = NULL;
     clean_up(process);
     thread_wake(&process->waiting_for_end);
     object_release(&process->object);

@@ -80,6 +80,7 @@ void interrupt_handle(struct registers *r)
         kernel_lock_in_interrupt();
         const uint64_t arguments[] = {r->rdi, r->rsi, r->rdx, r->r10};
         r->rax = (uint64_t)syscall_run(r->rax, arguments);
+        process_before_running();
         kernel_unlock_in_interrupt();
         return;
     }
@@ -119,6 +120,7 @@ void interrupt_handle(struct registers *r)
     if (r->number == TIMER_VECTOR) {
         thread_timer();
     }
+    process_before_running();
     kernel_unlock_in_interrupt();
 }
 

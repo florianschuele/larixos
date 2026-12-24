@@ -25,6 +25,7 @@ struct thread {
     struct thread *next_sleeping;
     uint64_t wake_at; // In nanoseconds. 0 if it is not in that list.
     bool time_over;
+    bool ending; // See thread_end().
     void *stack;         // NULL for the first thread, which uses the initial one.
     void *position;      // In its stack, while it is not running.
     void *float_state;   // While it is not running. NULL for a thread of the kernel.
@@ -159,18 +160,19 @@ void threads_init(void)
 bool thread_create(const char *name, unsigned priority, thread_function *function,
                    void *argument)
 {
-    return thread_create_in(NULL, name, priority, function, argument);
+    return thread_create_in(NULL, name, priority, function, argument) != NULL;
 }
 
-bool thread_create_in(struct process *process, const char *name, unsigned priority,
-                      thread_function *function, void *argument)
+struct thread *thread_create_in(struct process *process, const char *name,
+                                unsigned priority, thread_function *function,
+                                void *argument)
 {
     if (priority >= PRIORITIES) {
         panic("this priority does not exist");
     }
     struct thread *thread = heap_allocate(sizeof(*thread));
     if (thread == NULL) {
-        return false;
+        return NULL;
     }
     void *stack = arch_stack_create();
     void *float_state = process != NULL ? heap_allocate(ARCH_FLOAT_STATE_SIZE) : NULL;
@@ -180,7 +182,7 @@ bool thread_create_in(struct process *process, const char *name, unsigned priori
         }
         heap_free(float_state);
         heap_free(thread);
-        return false;
+        return NULL;
     }
     if (float_state != NULL) {
         arch_float_prepare(float_state);
@@ -197,7 +199,7 @@ bool thread_create_in(struct process *process, const char *name, unsigned priori
         .argument = argument,
     };
     make_ready(thread);
-    return true;
+    return thread;
 }
 
 void thread_yield(void)
@@ -261,6 +263,9 @@ void thread_wait(struct wait_queue *queue)
 bool thread_wait_until(struct wait_queue *queue, uint64_t time)
 {
     struct thread *current = cpu.current;
+    if (current->ending) {
+        return false;
+    }
     current->time_over = false;
     if (time != TIME_FOREVER) {
         if (time <= arch_uptime_ns()) {
@@ -269,7 +274,7 @@ bool thread_wait_until(struct wait_queue *queue, uint64_t time)
         add_sleeping(current, time);
     }
     thread_wait(queue);
-    return !current->time_over;
+    return !current->time_over && !current->ending;
 }
 
 // Empties the queue and returns its first thread.
@@ -319,8 +324,29 @@ uint64_t thread_deadline(uint64_t nanoseconds)
 
 void thread_sleep(uint64_t nanoseconds)
 {
+    if (cpu.current->ending) {
+        return;
+    }
     add_sleeping(cpu.current, thread_deadline(nanoseconds));
     switch_to_next();
+}
+
+// With several cores, the thread could be running on another one at this moment. That
+// core then has to be interrupted, so that it notices.
+void thread_end(struct thread *thread)
+{
+    thread->ending = true;
+    if (thread->waits_in == NULL && thread->wake_at == 0) {
+        return; // It is ready or running.
+    }
+    remove_from_queue(thread);
+    remove_sleeping(thread);
+    make_ready(thread);
+}
+
+bool thread_ending(void)
+{
+    return cpu.current->ending;
 }
 
 void thread_timer(void)

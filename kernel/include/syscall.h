@@ -29,7 +29,7 @@ enum {
     RIGHT_READ = 1 << 0,    // Map memory for reading.
     RIGHT_WRITE = 1 << 1,   // Map memory for writing.
     RIGHT_EXECUTE = 1 << 2, // Map memory to run code in it.
-    RIGHT_CONTROL = 1 << 3, // Prepare and start a process, and wait for its end.
+    RIGHT_CONTROL = 1 << 3, // Prepare, start and end a process, and wait for its end.
     RIGHT_GIVE = 1 << 4,    // Give the handle to other processes.
     RIGHT_CALL = 1 << 5,    // Send messages into a channel and get replies.
     RIGHT_NOTIFY = 1 << 6,  // Send notifications into a channel.
@@ -87,9 +87,14 @@ enum {
     // and any value, which the program finds in rdi.
     SYSCALL_PROCESS_START,
 
-    // Waits until a process has ended. Argument: process. Returns its result, or
-    // PROCESS_CRASHED.
+    // Waits until a process has ended. Argument: process. Returns its result,
+    // PROCESS_CRASHED or PROCESS_ENDED.
     SYSCALL_PROCESS_WAIT,
+
+    // Ends a process, whatever it is doing. It does not run any further. What it has
+    // used becomes free a moment later, and SYSCALL_PROCESS_WAIT returns when that is
+    // done. Argument: process. Not an error if the process has ended already.
+    SYSCALL_PROCESS_END,
 
     // Creates a channel. Returns a handle with all rights.
     SYSCALL_CHANNEL_CREATE,
@@ -150,7 +155,11 @@ struct message {
 // Programs in other languages rely on it.
 _Static_assert(sizeof(struct message) == 1160, "the layout of messages has changed");
 
-enum { PROCESS_CRASHED = 256 };
+// Results of SYSCALL_PROCESS_WAIT that no program can choose by itself.
+enum {
+    PROCESS_CRASHED = 256, // It did something forbidden.
+    PROCESS_ENDED = 257,   // Something has used SYSCALL_PROCESS_END.
+};
 
 enum {
     LONGEST_PRINT = 256,

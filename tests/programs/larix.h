@@ -111,6 +111,11 @@ static inline int64_t wait(uint64_t process)
     return system_call(SYSCALL_PROCESS_WAIT, process, 0, 0, 0);
 }
 
+static inline int64_t end_process(uint64_t process)
+{
+    return system_call(SYSCALL_PROCESS_END, process, 0, 0, 0);
+}
+
 static inline int64_t create_channel(void)
 {
     return system_call(SYSCALL_CHANNEL_CREATE, 0, 0, 0, 0);
