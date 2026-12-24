@@ -48,10 +48,14 @@ Messages use fixed-size types, so their layout is the same on every CPU. They ca
 
 ## Drivers
 
-Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else.
+Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md).
 
-- **Restart:** a supervisor starts a crashed driver again. Requests that were in progress are repeated or reported as failed, depending on the kind of request.
-- **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it.
+- **Supervisor:** a service starts every driver, and the kernel notifies it when one ends. It also asks every driver regularly whether it still answers, and ends one that does not.
+- **Restart:** a crashed driver starts again, after a pause that grows with each crash. After too many crashes the device counts as failed, and the rest of the system keeps running.
+- **Channels:** the channel of a driver belongs to the supervisor. A new process of the driver receives from the same channel, so its clients keep their handles.
+- **Requests in progress:** the description of an interface says for each request whether it can be repeated. These are repeated after a restart, all others return an error.
+- **Stable interface:** the driver interface is a versioned message protocol, not a set of kernel functions. Each kind of device has its own version. A minor version only adds, a major one can change anything. Version 1 will be frozen only after keyboard, disk, USB and network drivers have used it, and a major version is removed only by a recorded decision.
+- **First drivers:** until there is a file system, the boot loader loads them as separate files.
 - **Hardware access:** drivers reach hardware through a small library, because x86-64 port access does not exist on other CPUs.
 
 **Exception for now:** the kernel contains a simple keyboard driver, because processes do not exist yet. It moves out of the kernel in phase 6.
@@ -154,7 +158,7 @@ docs/decisions/      one file per decision
 | [D8](decisions/D08-unix-compatibility.md) | Unix compatibility | accepted |
 | [D9](decisions/D09-security-model.md) | Security model | accepted |
 | [D10](decisions/D10-system-calls-and-messaging.md) | System calls and messaging | accepted |
-| D11 | Driver model: restart and version rules | open |
+| [D11](decisions/D11-driver-model.md) | Driver model | accepted |
 | D12 | File system | open |
 | D13 | C library and base programs | open |
 | D14 | Reference machine | open |
