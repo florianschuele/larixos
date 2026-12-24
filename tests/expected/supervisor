@@ -10,4 +10,12 @@
 ^supervisor: hello has ended with the result 0
 ^supervisor: count has ended with the result 0
 ^supervisor: spy has crashed
+^supervisor: spy starts again at once
+^supervisor: spy starts again in 100 ms
+^supervisor: spy starts again in 200 ms
+^supervisor: spy starts again in 400 ms
+^supervisor: spy has failed 5 times and stays off
+!^supervisor: spy starts again in 800 ms
+!^supervisor: hello starts again
+!^supervisor: count starts again
 ^supervisor: all programs have ended

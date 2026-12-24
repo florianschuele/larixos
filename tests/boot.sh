@@ -7,6 +7,8 @@
 # line. The last one ends the test. A restart ends QEMU, a hang ends at the time
 # limit.
 #
+# A line that starts with "!" is a pattern for a message that must not appear.
+#
 # A line such as "# Keys: shift-a b ret" lists keys to press once the kernel has
 # started. The names are those of the "sendkey" command of QEMU.
 
@@ -26,7 +28,8 @@ qemu=
 trap 'if [ -n "$qemu" ]; then kill "$qemu" 2>/dev/null || true; fi; rm -rf "$dir"' EXIT
 trap 'exit 1' INT TERM
 
-grep -v '^#' "$expected" >"$dir/patterns"
+grep -v '^[#!]' "$expected" >"$dir/patterns"
+sed -n 's/^!//p' "$expected" >"$dir/forbidden"
 last=$(tail -n 1 "$dir/patterns")
 keys=$(sed -n 's/^# Keys: //p' "$expected")
 
@@ -61,6 +64,12 @@ while read -r pattern; do
         failed=1
     fi
 done <"$dir/patterns"
+while read -r pattern; do
+    if grep -q "$pattern" "$dir/named.log"; then
+        echo "$name: message that must not appear: $pattern" >&2
+        failed=1
+    fi
+done <"$dir/forbidden"
 
 # Tests print these when something happens that must not happen.
 if grep -E 'NOT STOPPED|WRONG RESULT|WOKE UP' "$dir/named.log" >&2; then

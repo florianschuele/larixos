@@ -50,7 +50,7 @@ Messages use fixed-size types, so their layout is the same on every CPU. They ca
 
 Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md), and [diagrams](DIAGRAMS.md#drivers-and-the-supervisor) show how the parts work together.
 
-So far, the supervisor exists as the first program of the system. It starts the other programs and reports how they end. Drivers, restarts and the driver interface are not built yet.
+So far, the supervisor exists as the first program of the system. It starts the other programs and restarts those that fail. A program that ends with the result 0 has finished, and every other end counts as a failure. The pause is 0 after the first failure and then 100 ms, 200 ms and 400 ms, and after five failures within a minute the program stays off. Drivers, their channels and the driver interface are not built yet.
 
 - **Supervisor:** a service starts every driver, and the kernel notifies it when one ends. It also asks every driver regularly whether it still answers, and ends one that does not.
 - **Restart:** a crashed driver starts again, after a pause that grows with each crash. After too many crashes the device counts as failed, and the rest of the system keeps running.

@@ -538,7 +538,7 @@ flowchart TB
 
 ## Drivers and the supervisor
 
-Each driver is a process of its own, and the supervisor is the program that starts, watches and restarts them ([D11](decisions/D11-driver-model.md)). So far, the supervisor starts programs and learns from the kernel when one ends. Everything with a dashed border or a dashed arrow is planned.
+Each driver is a process of its own, and the supervisor is the program that starts, watches and restarts them ([D11](decisions/D11-driver-model.md)). So far, the supervisor starts programs, learns from the kernel when one ends, and restarts those that have failed. Everything with a dashed border or a dashed arrow is planned.
 
 ```mermaid
 flowchart TB
@@ -630,6 +630,8 @@ sequenceDiagram
 A request that must not happen twice is not sent again. Its caller gets the error.
 
 ### Life of a driver, as the supervisor sees it
+
+The supervisor already treats every program in this way, except for the versions, which no program states yet.
 
 ```mermaid
 stateDiagram-v2
