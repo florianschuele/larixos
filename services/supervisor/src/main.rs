@@ -19,8 +19,9 @@
 use core::time::Duration;
 
 use larix::println;
+use larix::protocol::{self, CallError};
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
-use larix::{Interrupts, Ports, Rights, protocol};
+use larix::{DeviceMemory, Interrupts, Ports, Rights};
 
 larix::main!(main);
 
@@ -47,19 +48,38 @@ struct Plan {
     /// The name of the program whose interface it uses, and the label of its handle.
     /// The label tells that program who calls. With 0, there is none.
     calls: Option<(&'static str, u64)>,
+    /// The PCI device that it drives: the numbers of its maker and of the product,
+    /// and how much memory the device gets to read and write by itself.
+    device: Option<(u16, u16, usize)>,
 }
 
 /// For the bus driver for PCI, this label marks a caller that can only look at the
 /// list of devices.
 const ONLY_LOOKING: u64 = u64::MAX;
 
-const PLANS: [Plan; 6] = [
+/// The disk of a virtual machine, as the virtio standard names it.
+const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
+
+/// The first interrupt line that is not a wire. A device on such a line interrupts by
+/// sending a message.
+const FIRST_MESSAGE_LINE: u8 = 16;
+
+const PLANS: [Plan; 7] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
         line: None,
         serves: Some(interfaces::pci::MAJOR),
         calls: None,
+        device: None,
+    },
+    Plan {
+        name: "disk",
+        ports: None,
+        line: Some(FIRST_MESSAGE_LINE),
+        serves: Some(interfaces::disk::MAJOR),
+        calls: None,
+        device: Some(VIRTUAL_DISK),
     },
     Plan {
         name: "hardware",
@@ -67,6 +87,7 @@ const PLANS: [Plan; 6] = [
         line: None,
         serves: None,
         calls: Some(("pci", ONLY_LOOKING)),
+        device: None,
     },
     Plan {
         name: "keyboard",
@@ -74,6 +95,7 @@ const PLANS: [Plan; 6] = [
         line: Some(1),
         serves: Some(interfaces::keyboard::MAJOR),
         calls: None,
+        device: None,
     },
     Plan {
         name: "keys",
@@ -81,6 +103,7 @@ const PLANS: [Plan; 6] = [
         line: None,
         serves: None,
         calls: Some(("keyboard", 0)),
+        device: None,
     },
     // Two programs that only tests use.
     Plan {
@@ -89,6 +112,7 @@ const PLANS: [Plan; 6] = [
         line: None,
         serves: Some(interfaces::fragile::MAJOR),
         calls: None,
+        device: None,
     },
     Plan {
         name: "tester",
@@ -96,12 +120,16 @@ const PLANS: [Plan; 6] = [
         line: None,
         serves: None,
         calls: Some(("fragile", 0)),
+        device: None,
     },
 ];
 
 /// How long a program that offers an interface has to answer when the supervisor
 /// asks it, and how often the supervisor asks.
 const ANSWER_TIME: Duration = Duration::from_secs(1);
+
+/// A PCI device has up to this many areas of registers.
+const PCI_AREAS: u8 = 6;
 const TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
 
 /// What the supervisor needs to start a program.
@@ -111,6 +139,7 @@ struct System {
     /// All devices. Each driver gets only its own part of them.
     ports: Ports,
     lines: Interrupts,
+    memory: DeviceMemory,
     /// The channels of the programs that offer an interface, in the order of `PLANS`.
     /// They belong to the supervisor, so they outlive a restart of their program, and
     /// the handles of its callers stay valid.
@@ -127,11 +156,52 @@ impl System {
         self.channels[Self::plan(name)?.0].as_ref()
     }
 
+    /// Gives the driver of a PCI device what it needs besides its interrupt line and
+    /// its channel: the bus driver, memory for the device, and the registers of the
+    /// device. Returns false if the machine has no such device.
+    fn give_device(
+        &self,
+        process: &Process,
+        (maker, product, buffer): (u16, u16, usize),
+    ) -> Result<bool, CallError> {
+        let Some(channel) = self.channel("pci") else {
+            return Ok(false);
+        };
+        let calling = Channel::from(channel.handle().copy(Rights::CALL)?);
+        let bus = interfaces::pci::Client::with_limit(calling, ANSWER_TIME);
+        let mut found = None;
+        for index in 0..bus.count()? {
+            let device = bus.device(index)?;
+            if device.found && (device.maker, device.product) == (maker, product) {
+                found = Some(index);
+                break;
+            }
+        }
+        let Some(index) = found else {
+            return Ok(false);
+        };
+        // The label tells the bus driver which device this driver may use.
+        process.give_labelled(channel, Rights::CALL, u64::from(index) + 1)?;
+        let buffer = self.memory.buffer(buffer)?;
+        let for_device = Rights::READ | Rights::WRITE | Rights::ADDRESS;
+        process.give(buffer.handle(), for_device)?;
+        for area in 0..PCI_AREAS {
+            let registers = bus.registers(index, area)?;
+            if registers.size != 0 {
+                let memory = self.memory.registers(registers.address, registers.size)?;
+                process.give(memory.handle(), Rights::READ | Rights::WRITE)?;
+            }
+        }
+        Ok(true)
+    }
+
     /// Gives a new process what its plan lists. A program expects its handles in this
-    /// order: ports, interrupt line, own channel, channel of the program it calls.
-    fn give(&self, name: &str, process: &Process) -> Result<(), Error> {
+    /// order: ports, interrupt line, own channel, channel of the program it calls, and
+    /// then what the driver of a PCI device gets. Returns false if its device is
+    /// missing.
+    fn give(&self, name: &str, process: &Process) -> Result<bool, Error> {
         let Some((_, plan)) = Self::plan(name) else {
-            return Ok(());
+            return Ok(true);
         };
         // This program does not keep the handles for the device: a line is free
         // again only when no handle for it is left.
@@ -154,7 +224,12 @@ impl System {
                 label => process.give_labelled(channel, Rights::CALL, label)?,
             };
         }
-        Ok(())
+        match plan.device.map(|device| self.give_device(process, device)) {
+            None | Some(Ok(true)) => Ok(true),
+            Some(Ok(false)) => Ok(false),
+            Some(Err(CallError::Kernel(error))) => Err(error),
+            Some(Err(_)) => Err(Error::Unknown),
+        }
     }
 
     /// Asks a program for the version of its interface: after its start, and then
@@ -305,6 +380,7 @@ fn run() -> Result<(), Error> {
         events: Channel::create()?,
         ports: Ports::all(),
         lines: Interrupts::all(),
+        memory: DeviceMemory::all(),
         channels: [const { None }; PLANS.len()],
     };
     for (place, plan) in system.channels.iter_mut().zip(&PLANS) {
@@ -374,7 +450,10 @@ fn run() -> Result<(), Error> {
 fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
     let load = || -> Result<Option<Process>, LoadError> {
         let program = Program::load(file.name(), file.memory(), file.size())?;
-        system.give(file.name(), program.process())?;
+        if !system.give(file.name(), program.process())? {
+            println!("supervisor: {} has no device", file.name());
+            return Ok(None);
+        }
         program.process().watch(&system.events, bit)?;
         let process = program.start()?;
         // With the wrong version, it stays off. That was reported already.

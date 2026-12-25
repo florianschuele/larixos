@@ -55,6 +55,8 @@ impl Rights {
     pub const NOTIFY: Rights = Rights(1 << 6);
     /// Receive from a channel, as a service does.
     pub const RECEIVE: Rights = Rights(1 << 7);
+    /// Learn where memory is, to tell a device.
+    pub const ADDRESS: Rights = Rights(1 << 8);
 }
 
 impl BitOr for Rights {

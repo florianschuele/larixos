@@ -66,6 +66,8 @@ pub const HANDLE_FILE_LIST: u64 = 1;
 /// The next two are for all ports and all interrupt lines of devices.
 pub const HANDLE_ALL_PORTS: u64 = 2;
 pub const HANDLE_ALL_INTERRUPTS: u64 = 3;
+/// And one for all memory of devices.
+pub const HANDLE_DEVICE_MEMORY: u64 = 4;
 pub const MOST_FILES: usize = 16;
 
 /// A handle inside a message.
@@ -305,6 +307,26 @@ pub fn interrupt_allow(interrupts: u64) -> Result<(), Error> {
     unsafe { system_call(SystemCall::InterruptAllow, [interrupts, 0, 0, 0]) }.map(drop)
 }
 
+pub fn interrupt_message(interrupts: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::InterruptMessage, [interrupts, 0, 0, 0]) }
+}
+
+pub fn device_memory(all: u64, physical: u64, size: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses of this process.
+    unsafe { system_call(SystemCall::DeviceMemory, [all, physical, size, 0]) }
+}
+
+pub fn device_buffer(all: u64, size: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::DeviceBuffer, [all, size, 0, 0]) }
+}
+
+pub fn memory_address(memory: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses of this process.
+    unsafe { system_call(SystemCall::MemoryAddress, [memory, 0, 0, 0]) }
+}
+
 pub fn notify(channel: u64, bits: u64) -> Result<(), Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::Notify, [channel, bits, 0, 0]) }.map(drop)
@@ -377,6 +399,7 @@ mod tests {
         assert_value("HANDLE_FILE_LIST", HANDLE_FILE_LIST as i64);
         assert_value("HANDLE_ALL_PORTS", HANDLE_ALL_PORTS as i64);
         assert_value("HANDLE_ALL_INTERRUPTS", HANDLE_ALL_INTERRUPTS as i64);
+        assert_value("HANDLE_DEVICE_MEMORY", HANDLE_DEVICE_MEMORY as i64);
         assert_value("MOST_FILES", MOST_FILES as i64);
     }
 

@@ -29,6 +29,12 @@ request 2 device repeatable
         subclass: u8
         variant: u8
 
+# Returns the number of the device that the caller is the driver of.
+request 6 own_device repeatable
+    reply
+        found: bool
+        index: u32
+
 # Returns where one of the up to six areas of registers of a device is in memory.
 # The size is 0 if the device has no such area, or if the area uses ports.
 request 3 registers repeatable

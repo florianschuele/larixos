@@ -147,17 +147,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Sends a request and waits for the reply, which replaces the message. A request that
-/// can be repeated is sent again if the service disappears while it works on it.
-pub fn call(
-    channel: &Channel,
-    request: &Writer,
-    repeatable: bool,
-    message: &mut Message,
-) -> Result<(), CallError> {
-    call_within(channel, request, repeatable, message, None)
-}
-
 /// A reply to a caller that has stopped waiting is not an error for a service.
 pub fn unless_gone(result: Result<(), Error>) -> Result<(), Error> {
     match result {
@@ -172,7 +161,7 @@ pub fn version(channel: &Channel, limit: Option<Duration>) -> Result<(u16, u16),
     let mut request = Writer::new();
     request.put(VERSION_REQUEST.to_le_bytes());
     let mut message = Message::new();
-    call_within(channel, &request, true, &mut message, limit)?;
+    call(channel, &request, true, limit, &mut message)?;
     let mut reply = Reader::reply(&message);
     let major = u16::from_le_bytes(reply.take());
     let minor = u16::from_le_bytes(reply.take());
@@ -180,12 +169,15 @@ pub fn version(channel: &Channel, limit: Option<Duration>) -> Result<(u16, u16),
     Ok((major, minor))
 }
 
-fn call_within(
+/// Sends a request and waits for the reply, which replaces the message. A request that
+/// can be repeated is sent again if the service disappears while it works on it. With
+/// a time limit, the caller does not wait forever for a service that hangs.
+pub fn call(
     channel: &Channel,
     request: &Writer,
     repeatable: bool,
-    message: &mut Message,
     limit: Option<Duration>,
+    message: &mut Message,
 ) -> Result<(), CallError> {
     let tries = if repeatable { MOST_TRIES } else { 1 };
     let mut result = Err(Error::ServiceGone);

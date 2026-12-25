@@ -12,7 +12,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use interfaces::pci::{DeviceReply, ReadReply, RegistersReply, Service, serve};
+use interfaces::pci::{DeviceReply, OwnDeviceReply, ReadReply, RegistersReply, Service, serve};
 use larix::{Channel, Error, Handle, Ports, println};
 
 larix::main!(main);
@@ -201,7 +201,7 @@ impl Bus {
     }
 
     /// The device, if the caller may use its settings.
-    fn own_device(&self, index: u32) -> Option<Device> {
+    fn usable(&self, index: u32) -> Option<Device> {
         let allowed = self.caller == SUPERVISOR || self.caller == u64::from(index) + 1;
         self.known(index).filter(|_| allowed).copied()
     }
@@ -261,6 +261,14 @@ impl Service for Bus {
         reply
     }
 
+    fn own_device(&mut self) -> OwnDeviceReply {
+        let index = self.caller.wrapping_sub(1);
+        OwnDeviceReply {
+            found: index < self.count as u64,
+            index: index as u32,
+        }
+    }
+
     fn registers(&mut self, index: u32, area: u8) -> RegistersReply {
         let (address, size) = self
             .known(index)
@@ -272,7 +280,7 @@ impl Service for Bus {
 
     fn read(&mut self, index: u32, offset: u16, size: u8) -> ReadReply {
         let value = self
-            .own_device(index)
+            .usable(index)
             .filter(|_| fits(offset, size))
             .and_then(|device| {
                 let result = self.get(&device, offset, size);
@@ -289,7 +297,7 @@ impl Service for Bus {
         // something else.
         let areas = FIRST_AREA..FIRST_AREA + 4 * AREAS as u16;
         let touches_areas = offset < areas.end && offset + u16::from(size) > areas.start;
-        self.own_device(index)
+        self.usable(index)
             .filter(|_| fits(offset, size) && !touches_areas)
             .and_then(|device| {
                 let result = self.set(&device, offset, size, value);

@@ -26,6 +26,7 @@ Larix kernel started
 ^pci: found [1-9][0-9]* devices
 ^hardware: device [0-9]* at 00:[0-9a-f]*.0: 1af4:1042, class 01.00.00
 ^hardware:   registers 4 at [0-9a-f]*, 16384 bytes
+^disk: 32768 blocks of 512 bytes
 ^hardware: end of the list
 ^supervisor: hardware has ended with the result 0
 ^Hellp. .o, Larix!

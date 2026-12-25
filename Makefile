@@ -81,7 +81,7 @@ all: $(IMAGE)
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
 HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
-RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci calculator asker fragile tester
+RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci disk calculator asker fragile tester
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
                  $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
                  $(wildcard interfaces/*.larix tests/interfaces/*.larix)
@@ -310,7 +310,7 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys pci hardware hello)
+IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys pci disk hardware hello)
 
 $(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS)

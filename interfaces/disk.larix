@@ -1,0 +1,13 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What a disk driver offers. A disk is a row of blocks of the same size, numbered
+# from 0.
+
+interface disk 0.1
+
+# Returns how many blocks the disk has, and how many bytes a block.
+request 1 size repeatable
+    reply
+        blocks: u64
+        block_size: u32

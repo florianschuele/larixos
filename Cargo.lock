@@ -19,6 +19,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "disk"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "echo"
 version = "0.1.0"
 dependencies = [

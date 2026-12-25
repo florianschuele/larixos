@@ -4,6 +4,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "drivers/disk",
     "drivers/keyboard",
     "drivers/pci",
     "lib/interfaces",
@@ -21,6 +22,7 @@ members = [
 ]
 # The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
 default-members = [
+    "drivers/disk",
     "drivers/keyboard",
     "drivers/pci",
     "lib/interfaces",

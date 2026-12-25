@@ -27,6 +27,12 @@ impl Memory {
         &self.0
     }
 
+    /// Where the memory is physically. A driver tells this to its device. Only
+    /// possible for memory that was created for a device.
+    pub fn address(&self) -> Result<u64, Error> {
+        interface::memory_address(self.0.number())
+    }
+
     /// Makes the first bytes of the memory accessible, only for reading.
     pub fn map(&self, size: usize) -> Result<Mapping, Error> {
         Mapping::new(self, size, MEMORY_READ)
@@ -101,6 +107,31 @@ impl Mapping {
         unsafe { self.place(index).write_volatile(value) }
     }
 
+    /// The address of a value at a position in bytes, after checking that it is
+    /// inside and that the position suits the kind of value.
+    fn value<T>(&self, offset: usize) -> *mut T {
+        assert!(
+            offset.is_multiple_of(size_of::<T>()),
+            "a value at this position would not be aligned"
+        );
+        self.bytes(offset, size_of::<T>()).cast()
+    }
+
+    /// Reads a value at a position in bytes, with a single access of exactly its
+    /// size. The registers of devices need that.
+    pub fn get<T: Register>(&self, offset: usize) -> T {
+        // SAFETY: The address is inside the mapping and aligned, and every content
+        // is a valid number.
+        unsafe { self.value::<T>(offset).read_volatile() }
+    }
+
+    /// Writes a value at a position in bytes, with a single access.
+    pub fn set<T: Register>(&mut self, offset: usize, value: T) {
+        assert!(self.writable, "the memory is only for reading");
+        // SAFETY: As for get().
+        unsafe { self.value::<T>(offset).write_volatile(value) }
+    }
+
     /// The address of some bytes, after checking that all of them are inside.
     fn bytes(&self, offset: usize, length: usize) -> *mut u8 {
         let end = offset.checked_add(length);
@@ -136,6 +167,23 @@ impl Mapping {
             unsafe { to.add(i).write_volatile(from.add(i).read_volatile()) };
         }
     }
+}
+
+/// The kinds of numbers that a register of a device can hold.
+pub trait Register: Copy + sealed::Sealed {}
+impl Register for u8 {}
+impl Register for u16 {}
+impl Register for u32 {}
+impl Register for u64 {}
+
+/// Keeps programs from adding kinds of their own, which could have contents that
+/// are not valid.
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for u8 {}
+    impl Sealed for u16 {}
+    impl Sealed for u32 {}
+    impl Sealed for u64 {}
 }
 
 impl Drop for Mapping {

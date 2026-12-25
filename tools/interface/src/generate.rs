@@ -105,6 +105,7 @@ fn write_module(code: &mut String, interface: &Interface) -> Result {
     } = interface;
     writeln!(code, "/// The interface `{name}`, version {major}.{minor}.")?;
     writeln!(code, "pub mod {name} {{")?;
+    writeln!(code, "    use core::time::Duration;\n")?;
     writeln!(
         code,
         "    use larix::protocol::{{self, CallError, Reader, Writer}};"
@@ -290,7 +291,7 @@ fn write_client_function(code: &mut String, request: &Request) -> Result {
     writeln!(code, "            let mut message = Message::new();")?;
     writeln!(
         code,
-        "            protocol::call(&self.channel, &request, {repeatable}, &mut message)?;"
+        "            protocol::call(&self.channel, &request, {repeatable}, self.limit, &mut message)?;"
     )?;
     let changes = if request.reply.is_empty() { "" } else { "mut " };
     writeln!(
@@ -417,17 +418,29 @@ const CLIENT: &str = "    /// The side of the interface that sends requests.
     #[derive(Debug)]
     pub struct Client {
         channel: Channel,
+        limit: Option<Duration>,
     }
 
     impl Client {
         /// Uses a channel that leads to a service for this interface.
         pub fn new(channel: Channel) -> Client {
-            Client { channel }
+            Client {
+                channel,
+                limit: None,
+            }
+        }
+
+        /// The same, but no request waits longer than this for its reply.
+        pub fn with_limit(channel: Channel, limit: Duration) -> Client {
+            Client {
+                channel,
+                limit: Some(limit),
+            }
         }
 
         /// Asks the service for its major and minor version.
         pub fn version(&self) -> Result<(u16, u16), CallError> {
-            protocol::version(&self.channel, None)
+            protocol::version(&self.channel, self.limit)
         }
 ";
 
@@ -454,8 +467,8 @@ mod tests {
             "reply.put([u8::from(value.was_on)]);",
             "pub fn switch(&self, on: bool, level: i16) -> Result<SwitchReply, CallError> {",
             "request.put(3_u32.to_le_bytes());",
-            "protocol::call(&self.channel, &request, true, &mut message)?;",
-            "protocol::call(&self.channel, &request, false, &mut message)?;",
+            "protocol::call(&self.channel, &request, true, self.limit, &mut message)?;",
+            "protocol::call(&self.channel, &request, false, self.limit, &mut message)?;",
             "Ok(SwitchReply { was_on, hours })",
         ];
         for part in expected {

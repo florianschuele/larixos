@@ -27,11 +27,11 @@ mod start;
 mod time;
 
 pub use channel::{Caller, Channel, Received, Waiting};
-pub use device::{Interrupts, Ports};
+pub use device::{DeviceMemory, Interrupts, Ports};
 pub use error::Error;
 pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};
-pub use memory::{Mapping, Memory};
+pub use memory::{Mapping, Memory, Register};
 pub use message::Message;
 pub use print::print;
 pub use process::{Access, End, Process};

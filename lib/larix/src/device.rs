@@ -4,8 +4,8 @@
 //! Access to devices for drivers. A driver can use only the ports and the interrupt
 //! line that it was given.
 
-use crate::interface::{self, HANDLE_ALL_INTERRUPTS, HANDLE_ALL_PORTS};
-use crate::{Channel, Error, Handle};
+use crate::interface::{self, HANDLE_ALL_INTERRUPTS, HANDLE_ALL_PORTS, HANDLE_DEVICE_MEMORY};
+use crate::{Channel, Error, Handle, Memory};
 
 /// Some ports of devices in a row.
 #[derive(Debug)]
@@ -100,6 +100,40 @@ impl Interrupts {
     /// device afterwards what has happened. Otherwise it can miss an interrupt.
     pub fn allow(&self) -> Result<(), Error> {
         interface::interrupt_allow(self.0.number())
+    }
+}
+
+impl Interrupts {
+    /// What a device has to send to interrupt on this line: the address to send to,
+    /// and the value. Only for a single line that is not a wire. The driver writes
+    /// both into its device.
+    pub fn message(&self) -> Result<(u64, u16), Error> {
+        let message = interface::interrupt_message(self.0.number())?;
+        Ok((message >> 16, message as u16))
+    }
+}
+
+/// Stands for all memory of devices. Only the first program of the system has it.
+#[derive(Debug)]
+pub struct DeviceMemory(Handle);
+
+impl DeviceMemory {
+    /// Only the first program can ask for it, and only once.
+    pub fn all() -> DeviceMemory {
+        DeviceMemory(Handle::from_start(HANDLE_DEVICE_MEMORY))
+    }
+
+    /// Memory for the registers of one device, at these physical addresses.
+    pub fn registers(&self, address: u64, size: u64) -> Result<Memory, Error> {
+        interface::device_memory(self.0.number(), address, size)
+            .map(|number| Memory::from(Handle::from_start(number)))
+    }
+
+    /// Memory that a device can read and write by itself. Its driver can ask where
+    /// it is.
+    pub fn buffer(&self, size: usize) -> Result<Memory, Error> {
+        interface::device_buffer(self.0.number(), size as u64)
+            .map(|number| Memory::from(Handle::from_start(number)))
     }
 }
 
