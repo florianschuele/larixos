@@ -1,0 +1,47 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the pipe service offers. A pipe has two ends: what one program writes into the
+# one, another program reads from the other, in the same order. Each end is a handle,
+# which a program can give to others.
+#
+# Reading, writing and closing have the numbers and the fields that they have for
+# files, so a program can use an end of a pipe where it expects an open file. The
+# position has no meaning for a pipe.
+#
+# The pipe service forgets its pipes when it starts again after a failure. The
+# handles for them then stand for nothing, and their requests fail.
+
+interface pipes 0.1
+
+# Creates a pipe and returns its two ends. This needs the handle of the service
+# itself.
+request 1 create
+    reply
+        done: bool
+        reading: handle call give
+        writing: handle call give
+
+# Takes up to 1000 bytes out of the pipe. It waits as long as the pipe is empty. At
+# the end, when the pipe is empty and the end for writing is closed, it returns 0
+# bytes. It fails if the handle is not the end for reading of a pipe.
+request 2 read waits
+    position: u64
+    wanted: u32
+    reply
+        done: bool
+        count: u32
+        data: bytes 1000
+
+# Closes this end of the pipe, for everybody who has a handle for it.
+request 4 close
+
+# Puts up to 1000 bytes into the pipe, all of them or none. It waits as long as the
+# pipe has no room for them. It fails if the handle is not the end for writing of a
+# pipe, or if the end for reading is closed.
+request 5 write waits
+    position: u64
+    count: u32
+    data: bytes 1000
+    reply
+        done: bool

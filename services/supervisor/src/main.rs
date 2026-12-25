@@ -66,7 +66,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 14] = [
+const PLANS: [Plan; 16] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -91,6 +91,15 @@ const PLANS: [Plan; 14] = [
         line: None,
         serves: Some(interfaces::files::MAJOR),
         calls: Some(("disk", 0)),
+        device: None,
+        ends_others: false,
+    },
+    Plan {
+        name: "pipes",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::pipes::MAJOR),
+        calls: None,
         device: None,
         ends_others: false,
     },
@@ -166,6 +175,15 @@ const PLANS: [Plan; 14] = [
         calls: Some(("files", 0)),
         device: None,
         ends_others: true,
+    },
+    Plan {
+        name: "piper",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("pipes", 0)),
+        device: None,
+        ends_others: false,
     },
     Plan {
         name: "blocks",

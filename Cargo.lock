@@ -142,6 +142,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "piper"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "pipes"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "reader"
 version = "0.1.0"
 dependencies = [

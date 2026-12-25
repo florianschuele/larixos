@@ -95,6 +95,17 @@ The disk of the tests is created during the build with a few files. A test progr
 
 The device can still work on a request when its driver is ended, and then writes into memory that the driver does not own any more. The virtual machine does not show this, and only the IOMMU will prevent it (phase 9).
 
+
+## Pipes
+
+A pipe carries bytes from one program to another. The pipe service in `services/pipes` offers the interface in `interfaces/pipes.larix`: it creates a pipe and returns two handles, one for each end. Reading, writing and closing have the same numbers and fields as for files, so a program can use an end of a pipe where it expects an open file ([D12](decisions/D12-file-system.md)).
+
+- **Waiting:** reading waits as long as the pipe is empty, and writing as long as it has no room. A pipe holds 2048 bytes, and a piece of up to 1000 bytes goes in as a whole.
+- **The end:** when the end for writing is closed and the pipe is empty, reading returns 0 bytes. Writing fails when the end for reading is closed.
+- **Limits:** at most 8 pipes exist at once, and at most 8 requests wait at the same time. An end is closed by a request, for all handles that stand for it. The service does not notice when a program ends without closing, so a reader can then wait forever. A request that gave up waiting because of its time limit is still carried out later.
+
+A test sends bytes through pipes with one program. Two programs that talk through a pipe will come with the shell (phase 7).
+
 ## CPU support
 
 x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.

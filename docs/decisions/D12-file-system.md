@@ -52,6 +52,7 @@ Three additions for writing (2026-12-25):
 6. A program says when it opens a file whether it wants to write, and the handle remembers that. A program can therefore hand on a file that the receiver can only read (D9). The other choice was that every handle allows writing.
 7. A file cannot be removed as long as it is open. The other choices were to remove the name at once and the content with the last handle, as Unix does, or to let the handles stop working.
 8. After a restart of the file service, the handles for open files stand for nothing, and programs open their files again. The library for Unix programs will hide this. The other choice was that the file service writes down which files are open, and reads that after its restart.
+9. Pipes are in a service of their own, with the same requests for reading, writing and closing as files. A failure of the file service then leaves the pipes alone. The other choices were pipes inside the file service, or in the kernel.
 
 ## Why
 
