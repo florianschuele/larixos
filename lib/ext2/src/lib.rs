@@ -195,6 +195,11 @@ fn entry_size(name_length: usize) -> usize {
 }
 
 impl Inode {
+    /// Its number on the disk, which is the same for all names of a file.
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+
     /// Whether it is a directory.
     pub fn is_directory(&self) -> bool {
         self.kind == KIND_DIRECTORY

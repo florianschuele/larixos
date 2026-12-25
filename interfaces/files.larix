@@ -2,16 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # What the file service offers. A program opens a file or a directory by its path and
-# gets a handle that stands for it. The other requests go through that handle, which
+# gets a handle that stands for it. Reading and writing go through that handle, which
 # the program can also give to others.
 #
-# So far, files can only be read.
+# The requests with a path need the handle of the service itself. A handle for an open
+# file is not enough for them, so a program that gets one cannot reach other files.
 
-interface files 0.1
+interface files 0.2
 
-# Opens what a path from the top directory leads to, such as "/notes/today".
+# Opens what a path from the top directory leads to, such as "/notes/today". With
+# "write", the handle also allows to write to the file. A directory cannot be opened
+# like that.
 request 1 open repeatable
     path: text 255
+    write: bool
     reply
         found: bool
         directory: bool
@@ -38,3 +42,40 @@ request 3 entry repeatable
 
 # Tells the file service that the handle is not used any more.
 request 4 close
+
+# Writes up to 1000 bytes into the open file, from a position on. The file grows if
+# they end behind its end. When the reply says "done", the data is on the disk.
+# Writing the same data twice does no harm, so this can be repeated.
+request 5 write repeatable
+    offset: u64
+    count: u32
+    data: bytes 1000
+    reply
+        done: bool
+
+# Creates an empty file and opens it for writing. It fails if the name exists, or if
+# the directory that the path leads through does not.
+request 6 create
+    path: text 255
+    reply
+        done: bool
+        file: handle call give
+
+# Removes a file. It fails as long as the file is open.
+request 7 remove
+    path: text 255
+    reply
+        done: bool
+
+# Creates an empty directory.
+request 8 create_directory
+    path: text 255
+    reply
+        done: bool
+
+# Removes a directory. It fails if the directory contains something, and as long as
+# it is open.
+request 9 remove_directory
+    path: text 255
+    reply
+        done: bool

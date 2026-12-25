@@ -78,9 +78,16 @@ The first format on disks is ext2, and the code for it will be a part of the fil
 
 The library `lib/ext2` reads files and directories from a disk in this format, writes into files, and creates and removes files and directories. It sets no times, because the system has no clock for the time of day. It needs no operating system, so its tests run on a normal computer, against disks that the tools of Linux have created and filled. After our code has written to such a disk, the tests let `e2fsck` check it.
 
-The file service in `services/files` uses this library on top of the disk driver, and offers the interface in `interfaces/files.larix`: open a path, read a part of a file, list a directory, close. All handles for open files lead to the channel of the file service. They differ in their labels, which tell it which open file a request is about. At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files.
+The file service in `services/files` uses this library on top of the disk driver, and offers the interface in `interfaces/files.larix`:
 
-So far, files can only be read. The disk of the tests is created during the build with a few files, and a test program reads them through the whole chain: file service, disk driver, bus driver, device.
+- **With a path:** open a file or a directory, create a file, create a directory, remove either of them. These requests need the handle of the service itself.
+- **With an open file:** read a part of it, write a part of it, list a directory, close.
+
+All handles for open files lead to the channel of the file service. They differ in their labels, which tell it which open file a request is about and whether the handle allows writing. A program that is given an open file can therefore use this file only, and only write to it if the handle says so. A file or directory cannot be removed as long as it is open.
+
+At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files. A request only says whether it worked, not why it did not.
+
+The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of the tests forgets what was written when it ends.
 
 ## CPU support
 

@@ -46,6 +46,12 @@ Which format is on the disk, where does the code for it run, when is written dat
 3. A write is done when the data is on the disk.
 4. A program gets a handle for each file it opens.
 
+Three additions for writing (2026-12-25):
+
+5. Files and directories are created and removed by requests of their own, with a path. Creating fails if the name exists, and returns the open file. The other choice was a set of flags for the request that opens a file.
+6. A program says when it opens a file whether it wants to write, and the handle remembers that. A program can therefore hand on a file that the receiver can only read (D9). The other choice was that every handle allows writing.
+7. A file cannot be removed as long as it is open. The other choices were to remove the name at once and the content with the last handle, as Unix does, or to let the handles stop working.
+
 ## Why
 
 - A Unix-like system needs what ext2 stores. With FAT32, owners and permissions would have to be kept somewhere else.
@@ -63,6 +69,7 @@ Which format is on the disk, where does the code for it run, when is written dat
 
 ## Reconsider if
 
+- Programs that are ported need to remove files that are open, as Unix allows. Temporary files often work like that.
 - A second format is added. Then each format gets a process of its own.
 - The time that writes take holds back the programs that matter.
 - Repairing the disk after a stop becomes a real problem. A format that never overwrites data avoids it.

@@ -9,7 +9,7 @@
 
 LarixOS is a Unix-like operating system for x86-64 PCs. It is built around **Larix**, a small microkernel written in C. Drivers and system services run outside the kernel, as separate processes written in Rust.
 
-> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and shows a running clock. It runs several programs in C and Rust at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. A supervisor starts the other programs and restarts those that fail. The first driver runs as a process of its own: a keyboard driver in Rust, which other programs ask for the typed keys. There are no files yet.
+> **Status: early development.** The basic architecture is decided. The kernel boots in QEMU, prints the memory map on the screen and the serial port, and shows a running clock. It runs several programs in C and Rust at once, each in its own address space, and stops only the one that does something forbidden. Programs can start others, share memory and exchange messages. A supervisor starts the other programs and restarts those that fail. The first driver runs as a process of its own: a keyboard driver in Rust, which other programs ask for the typed keys. A driver for virtual disks and a file service read and change files on a disk in the ext2 format. Programs are not started from files yet.
 
 ![The boot screen of LarixOS in QEMU: the logo, the name, the uptime and the memory map](docs/boot-screen.png)
 
