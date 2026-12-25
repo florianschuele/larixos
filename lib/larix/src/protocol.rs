@@ -81,6 +81,20 @@ impl Writer {
         }
     }
 
+    /// A message with this data. Longer data is cut off, but the kernel carries none.
+    pub fn copy_of(data: &[u8]) -> Writer {
+        let mut writer = Writer::new();
+        let length = data.len().min(LARGEST_MESSAGE);
+        writer.data[..length].copy_from_slice(&data[..length]);
+        writer.length = length;
+        writer
+    }
+
+    /// The bytes that were collected so far.
+    pub fn data(&self) -> &[u8] {
+        &self.data[..self.length]
+    }
+
     /// Adds the bytes of a value at the end. The tool that generates the code has
     /// checked that all fields fit.
     pub fn put<const N: usize>(&mut self, bytes: [u8; N]) {

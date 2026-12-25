@@ -11,3 +11,18 @@ request 1 size repeatable
     reply
         blocks: u64
         block_size: u32
+
+# Reads a block. It fails for a block that the disk does not have, and if the disk
+# reports an error.
+request 2 read repeatable waits
+    block: u64
+    reply
+        done: bool
+        data: bytes 512
+
+# Writes a block. Writing the same data twice does no harm, so this can be repeated.
+request 3 write repeatable waits
+    block: u64
+    data: bytes 512
+    reply
+        done: bool

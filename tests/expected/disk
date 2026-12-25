@@ -1,0 +1,10 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^pci: found [1-9][0-9]* devices
+^disk: 32768 blocks of 512 bytes
+^blocks: everything that was written came back
+!^supervisor: disk has
+!^supervisor: pci has
+^supervisor: blocks has ended with the result 0

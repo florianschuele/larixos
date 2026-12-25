@@ -36,17 +36,19 @@ fn is_name(word: &str) -> bool {
         && !TAKEN_NAMES.contains(&word)
 }
 
-fn kind(word: &str) -> Option<Kind> {
-    Some(match word {
-        "u8" => Kind::Unsigned(1),
-        "u16" => Kind::Unsigned(2),
-        "u32" => Kind::Unsigned(4),
-        "u64" => Kind::Unsigned(8),
-        "i8" => Kind::Signed(1),
-        "i16" => Kind::Signed(2),
-        "i32" => Kind::Signed(4),
-        "i64" => Kind::Signed(8),
-        "bool" => Kind::Bool,
+/// "u32" is a number, and "bytes 512" is that many bytes.
+fn kind(words: &[&str]) -> Option<Kind> {
+    Some(match words {
+        ["u8"] => Kind::Unsigned(1),
+        ["u16"] => Kind::Unsigned(2),
+        ["u32"] => Kind::Unsigned(4),
+        ["u64"] => Kind::Unsigned(8),
+        ["i8"] => Kind::Signed(1),
+        ["i16"] => Kind::Signed(2),
+        ["i32"] => Kind::Signed(4),
+        ["i64"] => Kind::Signed(8),
+        ["bool"] => Kind::Bool,
+        ["bytes", count] => Kind::Bytes(count.parse().ok().filter(|&count| count > 0)?),
         _ => return None,
     })
 }
@@ -147,7 +149,7 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
                 }
                 in_reply = true;
             }
-            [name, kind_word] if name.ends_with(':') => {
+            [name, ref kind_words @ ..] if name.ends_with(':') && !kind_words.is_empty() => {
                 let name = name.trim_end_matches(':');
                 let Some(request) = interface.requests.last_mut() else {
                     return Err(fail("a field belongs to a request"));
@@ -155,10 +157,7 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
                 if !is_name(name) {
                     return Err(fail("this cannot be the name of a field"));
                 }
-                let kind = kind(kind_word).ok_or_else(|| fail("this kind of value is unknown"))?;
-                if request.waits && !in_reply {
-                    return Err(fail("a request that waits cannot have fields yet"));
-                }
+                let kind = kind(kind_words).ok_or_else(|| fail("this kind of value is unknown"))?;
                 let fields = if in_reply {
                     &mut request.reply
                 } else {
@@ -256,7 +255,10 @@ mod tests {
         assert_eq!(mistake("interface a 0.1\nrequest 1 b often").0, 2);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nrequest 1 c").0, 3);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nrequest 2 b").0, 3);
-        assert_eq!(mistake("interface a 0.1\nrequest 1 b waits\nx: u8").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: bytes").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: bytes 0").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: bytes 1021").0, 3);
+        assert!(parse("interface a 0.1\nrequest 1 b waits\nx: bytes 1020").is_ok());
         assert_eq!(mistake("interface a 0.1\nreply").0, 2);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nreply\nreply").0, 4);
         assert_eq!(mistake("interface a 0.1\nx: u8").0, 2);

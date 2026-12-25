@@ -78,13 +78,15 @@ pub enum Kind {
     Signed(usize),
     /// True or false, in one byte.
     Bool,
+    /// This many bytes, whatever they mean.
+    Bytes(usize),
 }
 
 impl Kind {
     /// How many bytes a value takes in a message.
     pub fn size(self) -> usize {
         match self {
-            Kind::Unsigned(size) | Kind::Signed(size) => size,
+            Kind::Unsigned(size) | Kind::Signed(size) | Kind::Bytes(size) => size,
             Kind::Bool => 1,
         }
     }

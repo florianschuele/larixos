@@ -10,6 +10,7 @@ fn rust_type(kind: Kind) -> String {
         Kind::Unsigned(size) => format!("u{}", size * 8),
         Kind::Signed(size) => format!("i{}", size * 8),
         Kind::Bool => "bool".to_string(),
+        Kind::Bytes(count) => format!("[u8; {count}]"),
     }
 }
 
@@ -24,6 +25,7 @@ fn type_name(name: &str) -> String {
 fn encode(value: &str, kind: Kind) -> String {
     match kind {
         Kind::Bool => format!("[u8::from({value})]"),
+        Kind::Bytes(_) => value.to_string(),
         _ => format!("{value}.to_le_bytes()"),
     }
 }
@@ -32,6 +34,7 @@ fn encode(value: &str, kind: Kind) -> String {
 fn decode(reader: &str, kind: Kind) -> String {
     match kind {
         Kind::Bool => format!("{reader}.take::<1>()[0] != 0"),
+        Kind::Bytes(count) => format!("{reader}.take::<{count}>()"),
         _ => format!("{}::from_le_bytes({reader}.take())", rust_type(kind)),
     }
 }
@@ -138,7 +141,6 @@ fn write_module(code: &mut String, interface: &Interface) -> Result {
     write_service(code, requests)?;
     code.push_str(SERVE);
     write_answer(code, requests)?;
-    write_answer_later(code, requests)?;
     code.push_str(CLIENT);
     for request in requests {
         write_client_function(code, request)?;
@@ -204,11 +206,7 @@ fn write_answer(code: &mut String, requests: &[Request]) -> Result {
                 "                let Some({}) = {call} else {{",
                 value_name(request)
             )?;
-            writeln!(
-                code,
-                "                    return Ok(Some({}));",
-                request.number
-            )?;
+            writeln!(code, "                    return Ok(false);")?;
             writeln!(code, "                }};")?;
         } else if request.reply.is_empty() {
             writeln!(code, "                {call};")?;
@@ -220,47 +218,6 @@ fn write_answer(code: &mut String, requests: &[Request]) -> Result {
     }
     code.push_str(ANSWER_END);
     Ok(())
-}
-
-/// The function that asks the service again for a caller that waits.
-fn write_answer_later(code: &mut String, requests: &[Request]) -> Result {
-    writeln!(
-        code,
-        "    /// Asks the service again for a caller that waits. Returns true if the"
-    )?;
-    writeln!(code, "    /// reply is written.")?;
-    let waiting: Vec<&Request> = requests.iter().filter(|request| request.waits).collect();
-    if waiting.is_empty() {
-        writeln!(
-            code,
-            "    fn answer_later(_: &mut impl Service, _: u32, _: &mut Writer) -> bool {{"
-        )?;
-        writeln!(code, "        false")?;
-        return writeln!(code, "    }}\n");
-    }
-    writeln!(code, "    fn answer_later(")?;
-    writeln!(code, "        service: &mut impl Service,")?;
-    writeln!(code, "        number: u32,")?;
-    writeln!(code, "        reply: &mut Writer,")?;
-    writeln!(code, "    ) -> bool {{")?;
-    writeln!(code, "        match number {{")?;
-    for request in waiting {
-        writeln!(code, "            {} => {{", request.number)?;
-        let value = value_name(request);
-        writeln!(
-            code,
-            "                let Some({value}) = service.{}() else {{",
-            request.name
-        )?;
-        writeln!(code, "                    return false;")?;
-        writeln!(code, "                }};")?;
-        write_reply(code, request)?;
-        writeln!(code, "                true")?;
-        writeln!(code, "            }}")?;
-    }
-    writeln!(code, "            _ => false,")?;
-    writeln!(code, "        }}")?;
-    writeln!(code, "    }}\n")
 }
 
 /// The function of a caller for one request.
@@ -317,13 +274,14 @@ fn write_client_function(code: &mut String, request: &Request) -> Result {
 
 const WAITS_COMMENT: &str = "        ///
         /// Returns `None` as long as there is no answer. The caller then waits, and
-        /// this function is called again whenever something has happened.
+        /// this function is called again with the same values whenever something has
+        /// happened.
 ";
 
 const SERVICE_END: &str =
     "        /// Called before each request, with the label of the handle that the caller
         /// has used. A service that gives out handles with labels knows from it who
-        /// calls. Not called again for a request that has waited.
+        /// calls.
         fn caller(&mut self, _label: u64) {}
 
         /// Called for notifications, which arrive between two requests.
@@ -342,22 +300,25 @@ const SERVE: &str =
     "    /// Answers requests until the service wants to end, or until an error occurs.
     pub fn serve(channel: &Channel, service: &mut impl Service) -> Result<(), Error> {
         let mut message = Message::new();
-        // Callers whose request the service could not answer yet.
+        // Callers whose request the service could not answer yet, with the labels of
+        // their handles and with their requests.
         let mut waiting = [const { None }; protocol::MOST_WAITING];
         while !service.stopped() {
             match channel.receive(&mut message, None)? {
                 Received::Notification(bits) => service.notified(bits),
                 Received::Call(caller) => {
-                    service.caller(message.label());
+                    let label = message.label();
+                    service.caller(label);
                     let mut reply = Writer::new();
                     let free = waiting.iter_mut().find(|place| place.is_none());
                     match (answer(service, message.data(), &mut reply), free) {
-                        (Ok(None), _) => {}
-                        (Ok(Some(number)), Some(place)) => {
-                            *place = Some((number, caller.keep()));
+                        (Ok(true), _) => {}
+                        (Ok(false), Some(place)) => {
+                            let request = Writer::copy_of(message.data());
+                            *place = Some((caller.keep(), label, request));
                             continue;
                         }
-                        (Ok(Some(_)), None) => {
+                        (Ok(false), None) => {
                             reply = Writer::new();
                             reply.put(protocol::BUSY.to_le_bytes());
                         }
@@ -370,14 +331,16 @@ const SERVE: &str =
                     protocol::unless_gone(caller.reply(&mut message))?;
                 }
             }
-            // What has just happened may be what a waiting caller wants.
+            // What has just happened may be what a waiting caller wants. The service
+            // gets its request once more.
             for place in &mut waiting {
-                let Some((number, _)) = place else {
+                let Some((_, label, request)) = place else {
                     continue;
                 };
+                service.caller(*label);
                 let mut reply = Writer::new();
-                if answer_later(service, *number, &mut reply)
-                    && let Some((_, caller)) = place.take()
+                if let Ok(true) = answer(service, request.data(), &mut reply)
+                    && let Some((caller, _, _)) = place.take()
                 {
                     reply.finish(&mut message)?;
                     protocol::unless_gone(channel.reply_later(caller, &mut message))?;
@@ -390,13 +353,13 @@ const SERVE: &str =
 ";
 
 const ANSWER_START: &str =
-    "    /// Reads a request, lets the service answer it and writes the reply. Returns the
-    /// number of the request if the service has no answer yet.
+    "    /// Reads a request, lets the service answer it and writes the reply. Returns
+    /// false if the service has no answer yet.
     fn answer(
         service: &mut impl Service,
         data: &[u8],
         reply: &mut Writer,
-    ) -> Result<Option<u32>, CallError> {
+    ) -> Result<bool, CallError> {
         let mut request = Reader::new(data);
         match u32::from_le_bytes(request.take()) {
             0 => {
@@ -409,7 +372,7 @@ const ANSWER_START: &str =
 
 const ANSWER_END: &str = "            _ => reply.put(protocol::UNKNOWN_REQUEST.to_le_bytes()),
         }
-        Ok(None)
+        Ok(true)
     }
 
 ";
@@ -461,8 +424,7 @@ mod tests {
             "pub hours: u64,",
             "/// Switches it.\n        fn switch(&mut self, on: bool, level: i16) -> SwitchReply;",
             "fn reset(&mut self) -> Option<()>;",
-            "let Some(()) = service.reset() else {\n                    return Ok(Some(4));",
-            "let Some(()) = service.reset() else {\n                    return false;",
+            "let Some(()) = service.reset() else {\n                    return Ok(false);",
             "let level = i16::from_le_bytes(request.take());",
             "reply.put([u8::from(value.was_on)]);",
             "pub fn switch(&self, on: bool, level: i16) -> Result<SwitchReply, CallError> {",

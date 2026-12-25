@@ -14,8 +14,8 @@ request 1 next_key repeatable waits
 - The first line names the interface and its version. A new minor version only adds requests. A new major version can change anything.
 - A request has a number, which never changes, and a name.
 - `repeatable` marks a request that may be sent again when the service has restarted in the middle of it.
-- `waits` marks a request that the service can answer later. Its function in the service returns nothing as long as there is no answer, and is called again whenever the service has received something. The caller waits in the meantime. Such a request cannot have fields of its own yet.
-- A field has a name and a kind: `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64` or `bool`. The fields after `reply` come back to the caller.
+- `waits` marks a request that the service can answer later. Its function in the service returns nothing as long as there is no answer, and is called again whenever the service has received something. The caller waits in the meantime. The function gets the same values each time.
+- A field has a name and a kind: `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `bool`, or `bytes` with a number, such as `bytes 512`. The fields after `reply` come back to the caller. All fields of a request together have to fit into one message, which carries 1020 bytes besides the number of the request.
 - Lines that start with `#` are comments. Those directly in front of a request become its documentation.
 - Indentation is only for the reader.
 

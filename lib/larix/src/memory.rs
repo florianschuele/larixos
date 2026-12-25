@@ -151,6 +151,16 @@ impl Mapping {
         }
     }
 
+    /// Copies bytes into the memory, starting at this position.
+    pub fn write_bytes(&mut self, offset: usize, bytes: &[u8]) {
+        assert!(self.writable, "the memory is only for reading");
+        let to = self.bytes(offset, bytes.len());
+        for (i, byte) in bytes.iter().enumerate() {
+            // SAFETY: All of these addresses are inside the mapping.
+            unsafe { to.add(i).write_volatile(*byte) };
+        }
+    }
+
     /// Copies bytes from another mapping into this one.
     pub fn copy_from(
         &mut self,

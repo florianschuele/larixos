@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "blocks"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "calculator"
 version = "0.1.0"
 dependencies = [

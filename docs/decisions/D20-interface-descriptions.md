@@ -71,8 +71,8 @@ A request can be marked as one that waits. The service then answers it later, wh
 ## What this makes harder
 
 - A request that turns out to need another value has to be replaced by a new one, and the old one stays for the rest of the major version.
-- Data of varying length and handles are not possible yet. They need new kinds of values in the tool.
-- At most eight callers can wait for a later answer of one service. A request that waits cannot have fields yet.
+- Data of varying length and handles are not possible yet. They need new kinds of values in the tool. Until then, larger data travels in pieces that fit into a message, such as single blocks of a disk.
+- At most eight callers can wait for a later answer of one service. The service keeps a copy of the request of each one.
 - If a caller stops waiting because its time limit is over, the service does not notice. The answer that was meant for it is lost.
 - The loop of a service uses two system calls for each request, where one would be enough. This has to be measured before many requests go through it.
 - Whoever reads the code of a service does not see the loop, only the functions that it calls.

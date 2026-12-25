@@ -8,7 +8,7 @@ use core::fmt;
 
 use interfaces::pci::Client;
 use larix::protocol::CallError;
-use larix::{Channel, Error, Handle, Mapping, Memory};
+use larix::{Channel, Error, Handle, Interrupts, Mapping, Memory};
 
 // Positions in the settings of every PCI device.
 const COMMAND: u16 = 0x04;
@@ -22,8 +22,10 @@ const STATUS_HAS_ENTRIES: u32 = 1 << 4;
 // position of the next one. A virtio device has one for each group of registers,
 // which says in which area the group is, and where.
 const ENTRY_VIRTIO: u32 = 0x09;
+const ENTRY_MESSAGES: u32 = 0x11; // For interrupts that the device sends as messages.
 const MOST_ENTRIES: u32 = 48;
 const GROUP_COMMON: u32 = 1;
+const GROUP_NOTIFY: u32 = 2;
 const GROUP_DEVICE: u32 = 4;
 
 // Registers that all virtio devices have, as positions in the common group.
@@ -31,12 +33,25 @@ const FEATURES_PART: usize = 0x00; // Selects one half of the 64 features.
 const FEATURES: usize = 0x04;
 const WANTED_PART: usize = 0x08;
 const WANTED: usize = 0x0c;
+const CHANGE_MESSAGE: usize = 0x10; // Which interrupt reports changed settings.
 const STATE: usize = 0x14;
+const QUEUE_NUMBER: usize = 0x16; // Selects the queue that the next ones are about.
+const QUEUE_SIZE: usize = 0x18;
+const QUEUE_MESSAGE: usize = 0x1a; // Which interrupt reports finished requests.
+const QUEUE_ON: usize = 0x1c;
+const QUEUE_NOTIFY_PLACE: usize = 0x1e;
+const QUEUE_DESCRIPTIONS: usize = 0x20; // Physical addresses of the three parts.
+const QUEUE_FROM_DRIVER: usize = 0x28;
+const QUEUE_FROM_DEVICE: usize = 0x30;
+
+const NO_MESSAGE: u16 = 0xffff;
+const MESSAGES_ON: u32 = 1 << 15;
 
 // Steps of the set-up, which the driver reports in the state register.
 const STATE_NOTICED: u8 = 1;
 const STATE_HAS_DRIVER: u8 = 2;
 const STATE_FEATURES_AGREED: u8 = 8;
+const STATE_READY: u8 = 4;
 
 /// The only feature that this driver needs: the device follows version 1 of the
 /// standard. It is bit 32, so bit 0 of the upper half.
@@ -86,10 +101,13 @@ struct Group {
 
 /// A virtio device whose features are agreed.
 pub struct Device {
+    settings: Settings,
     /// The areas of registers that the device has, mapped into this program.
     areas: [Option<Mapping>; AREAS],
     common: Group,
     specific: Group,
+    /// Where the driver writes to tell the device that a queue has new requests.
+    notify: Group,
 }
 
 /// The settings of the device, which only the bus driver can reach.
@@ -116,8 +134,9 @@ impl Settings {
         Ok(())
     }
 
-    /// Goes through the list of entries and returns where a group of registers is.
-    fn find_group(&self, wanted: u32) -> Result<Group, Problem> {
+    /// Goes through the list of entries and returns the position of one. For a
+    /// virtio entry, the group of registers has to match as well.
+    fn find_entry(&self, wanted: u32, group: Option<u32>) -> Result<u16, Problem> {
         if self.read(STATUS, 2)? & STATUS_HAS_ENTRIES == 0 {
             return Err(Problem::Device("it has no list of entries"));
         }
@@ -127,16 +146,21 @@ impl Settings {
                 break;
             }
             let kind = self.read(entry, 1)?;
-            let group = self.read(entry + 3, 1)?;
-            if kind == ENTRY_VIRTIO && group == wanted {
-                return Ok(Group {
-                    area: self.read(entry + 4, 1)? as usize,
-                    offset: self.read(entry + 8, 4)? as usize,
-                });
+            if kind == wanted && (group.is_none() || Some(self.read(entry + 3, 1)?) == group) {
+                return Ok(entry);
             }
             entry = self.read(entry + 1, 1)? as u16 & !3;
         }
-        Err(Problem::Device("a group of registers is missing"))
+        Err(Problem::Device("an entry in its settings is missing"))
+    }
+
+    /// Returns where a group of registers is.
+    fn find_group(&self, wanted: u32) -> Result<Group, Problem> {
+        let entry = self.find_entry(ENTRY_VIRTIO, Some(wanted))?;
+        Ok(Group {
+            area: self.read(entry + 4, 1)? as usize,
+            offset: self.read(entry + 8, 4)? as usize,
+        })
     }
 }
 
@@ -178,6 +202,8 @@ impl Device {
             areas,
             common: settings.find_group(GROUP_COMMON)?,
             specific: settings.find_group(GROUP_DEVICE)?,
+            notify: settings.find_group(GROUP_NOTIFY)?,
+            settings,
         };
         device.agree_on_features()?;
         Ok(device)
@@ -217,6 +243,66 @@ impl Device {
                 "it does not accept the features of this driver",
             ));
         }
+        Ok(())
+    }
+
+    /// Tells the device to interrupt by sending the message of this line. A device
+    /// has a table of messages, and this fills in the first one.
+    pub fn use_interrupt(&mut self, line: &Interrupts) -> Result<(), Problem> {
+        let (address, value) = line.message()?;
+        let entry = self.settings.find_entry(ENTRY_MESSAGES, None)?;
+        let table = self.settings.read(entry + 4, 4)?;
+        let place = Group {
+            area: (table & 7) as usize,
+            offset: (table & !7) as usize,
+        };
+        let (messages, at) = self.registers(place)?;
+        messages.set::<u32>(at, address as u32);
+        messages.set::<u32>(at + 4, (address >> 32) as u32);
+        messages.set::<u32>(at + 8, value.into());
+        messages.set::<u32>(at + 12, 0); // Not blocked.
+        let control = self.settings.read(entry + 2, 2)?;
+        self.settings.write(entry + 2, 2, control | MESSAGES_ON)?;
+
+        let (common, at) = self.registers(self.common)?;
+        common.set::<u16>(at + CHANGE_MESSAGE, NO_MESSAGE);
+        Ok(())
+    }
+
+    /// Tells the device where its first queue is and how many requests fit, and that
+    /// the driver is ready. The three addresses are physical ones.
+    pub fn use_queue(&mut self, entries: u16, parts: [u64; 3]) -> Result<(), Problem> {
+        let multiplier = {
+            let entry = self.settings.find_entry(ENTRY_VIRTIO, Some(GROUP_NOTIFY))?;
+            self.settings.read(entry + 16, 4)? as usize
+        };
+        let (common, at) = self.registers(self.common)?;
+        common.set::<u16>(at + QUEUE_NUMBER, 0);
+        if common.get::<u16>(at + QUEUE_SIZE) < entries {
+            return Err(Problem::Device("its queue is too small"));
+        }
+        common.set::<u16>(at + QUEUE_SIZE, entries);
+        common.set::<u16>(at + QUEUE_MESSAGE, 0);
+        if common.get::<u16>(at + QUEUE_MESSAGE) != 0 {
+            return Err(Problem::Device("it cannot interrupt for its queue"));
+        }
+        let places = [QUEUE_DESCRIPTIONS, QUEUE_FROM_DRIVER, QUEUE_FROM_DEVICE];
+        for (place, address) in places.into_iter().zip(parts) {
+            common.set::<u32>(at + place, address as u32);
+            common.set::<u32>(at + place + 4, (address >> 32) as u32);
+        }
+        let notify_place = usize::from(common.get::<u16>(at + QUEUE_NOTIFY_PLACE));
+        common.set::<u16>(at + QUEUE_ON, 1);
+        let ready = common.get::<u8>(at + STATE) | STATE_READY;
+        common.set::<u8>(at + STATE, ready);
+        self.notify.offset += notify_place * multiplier;
+        Ok(())
+    }
+
+    /// Tells the device that its first queue has a new request.
+    pub fn notify(&mut self) -> Result<(), Problem> {
+        let (notify, at) = self.registers(self.notify)?;
+        notify.set::<u16>(at, 0);
         Ok(())
     }
 
