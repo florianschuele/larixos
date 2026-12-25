@@ -76,7 +76,7 @@ A test service crashes and hangs when it is asked to. Its caller checks that the
 
 The first format on disks is ext2, and the code for it will be a part of the file service ([D12](decisions/D12-file-system.md)). A write is done when the data is on the disk, and a program gets a handle for each file it opens.
 
-The library `lib/ext2` reads files and directories from a disk in this format, writes into files, and creates and removes files. It cannot create or remove directories yet, and it sets no times, because the system has no clock for the time of day. It needs no operating system, so its tests run on a normal computer, against disks that the tools of Linux have created and filled. After our code has written to such a disk, the tests let `e2fsck` check it.
+The library `lib/ext2` reads files and directories from a disk in this format, writes into files, and creates and removes files and directories. It sets no times, because the system has no clock for the time of day. It needs no operating system, so its tests run on a normal computer, against disks that the tools of Linux have created and filled. After our code has written to such a disk, the tests let `e2fsck` check it.
 
 The file service in `services/files` uses this library on top of the disk driver, and offers the interface in `interfaces/files.larix`: open a path, read a part of a file, list a directory, close. All handles for open files lead to the channel of the file service. They differ in their labels, which tell it which open file a request is about. At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files.
 

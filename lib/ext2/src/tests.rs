@@ -370,6 +370,102 @@ fn check_creating(block_size: usize) {
     assert_eq!(checked(&volume, "/new"), content(50_000, 6));
 }
 
+fn check_directories(block_size: usize) {
+    let mut volume = Volume::open(image(block_size)).unwrap();
+    let mut root = volume.find("/").unwrap().unwrap();
+
+    // Directories in directories, with files in them.
+    let mut first = volume.create_directory(&mut root, b"first").unwrap();
+    assert!(first.is_directory());
+    assert_eq!(volume.find("/first/./../first").unwrap(), Some(first));
+    let mut second = volume.create_directory(&mut first, b"second").unwrap();
+    assert_eq!(volume.find("/first").unwrap(), Some(first));
+    assert_eq!(volume.find("/first/second/..").unwrap(), Some(first));
+    let mut file = volume.create(&mut second, b"file").unwrap();
+    volume.write(&mut file, 0, &content(30_000, 7)).unwrap();
+    assert_eq!(checked(&volume, "/first/second/file"), content(30_000, 7));
+
+    // A directory that grows and shrinks.
+    for i in 0..300 {
+        let name = format!("directory-with-a-long-name-{i}");
+        volume
+            .create_directory(&mut second, name.as_bytes())
+            .unwrap();
+    }
+    checked(&volume, "/first/second/file");
+    for i in 0..300 {
+        let name = format!("directory-with-a-long-name-{i}");
+        volume
+            .remove_directory(&mut second, name.as_bytes())
+            .unwrap();
+    }
+    assert_eq!(volume.find("/first/second").unwrap(), Some(second));
+
+    // What cannot be created or removed.
+    assert_eq!(
+        volume.create_directory(&mut root, b"first").err(),
+        Some(Error::Exists)
+    );
+    assert_eq!(
+        volume.create_directory(&mut root, b"..").err(),
+        Some(Error::BadName)
+    );
+    assert_eq!(
+        volume.create_directory(&mut file, b"x").err(),
+        Some(Error::NotADirectory)
+    );
+    assert_eq!(
+        volume.remove_directory(&mut root, b"first"),
+        Err(Error::NotEmpty)
+    );
+    assert_eq!(
+        volume.remove_directory(&mut first, b"second"),
+        Err(Error::NotEmpty)
+    );
+    assert_eq!(
+        volume.remove_directory(&mut root, b"missing"),
+        Err(Error::Missing)
+    );
+    assert_eq!(
+        volume.remove_directory(&mut root, b"hello.txt"),
+        Err(Error::NotADirectory)
+    );
+    assert_eq!(
+        volume.remove_directory(&mut first, b"."),
+        Err(Error::BadName)
+    );
+    assert_eq!(volume.remove(&first, b"second"), Err(Error::NotAFile));
+    checked(&volume, "/first/second/file");
+
+    // From the inside to the outside, everything goes again.
+    volume.remove(&second, b"file").unwrap();
+    volume.remove_directory(&mut first, b"second").unwrap();
+    volume.remove_directory(&mut root, b"first").unwrap();
+    assert_eq!(volume.find("/first").unwrap(), None);
+    assert_eq!(volume.find("/").unwrap(), Some(root));
+
+    // A directory that the tools have filled, after it is empty.
+    let mut many = volume.find("/many").unwrap().unwrap();
+    for i in (0..300).filter(|i| *i != 7) {
+        let name = format!("file-with-a-long-name-{i}");
+        volume.remove(&many, name.as_bytes()).unwrap();
+    }
+    volume.create_directory(&mut many, b"inner").unwrap();
+    volume.remove_directory(&mut many, b"inner").unwrap();
+    volume.remove_directory(&mut root, b"many").unwrap();
+    assert_eq!(checked(&volume, "/hello.txt"), b"Hello from a file.\n");
+}
+
+#[test]
+fn directories_small_blocks() {
+    check_directories(1024);
+}
+
+#[test]
+fn directories_large_blocks() {
+    check_directories(4096);
+}
+
 #[test]
 fn creating_small_blocks() {
     check_creating(1024);

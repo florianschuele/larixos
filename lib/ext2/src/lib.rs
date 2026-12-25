@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reads disks in the ext2 format, writes into the files on them, and creates and
-//! removes files. It cannot create or remove directories yet.
+//! removes files and directories.
 //!
 //! The format divides the disk into blocks, and the blocks into groups. Each file and
 //! each directory has an inode: a small record with its size and the numbers of the
@@ -55,8 +55,11 @@ pub enum Error {
     Exists,
     /// The name is not in the directory.
     Missing,
-    /// The name is empty, too long, or contains a slash or a 0.
+    /// The name is empty, too long, contains a slash or a 0, or is one of the two
+    /// names that every directory has.
     BadName,
+    /// The directory still contains something.
+    NotEmpty,
 }
 
 /// The largest block that this code can handle. Most disks use this size or less.
@@ -91,8 +94,20 @@ const KIND_FILE: u16 = 0x8000;
 /// A new file can be read by everybody and written by its owner.
 const NEW_FILE: u16 = KIND_FILE | 0o644;
 
-/// What an entry of a directory says about a normal file, on disks with that feature.
+/// A new directory can be read by everybody and changed by its owner.
+const NEW_DIRECTORY: u16 = KIND_DIRECTORY | 0o755;
+
+/// What an entry of a directory says about the kind of thing it names, on disks with
+/// that feature.
 const ENTRY_OF_FILE: u8 = 1;
+const ENTRY_OF_DIRECTORY: u8 = 2;
+
+/// A directory cannot contain more directories than this, because each of them
+/// counts as a name of it.
+const MOST_LINKS: u16 = 32000;
+
+/// Where the entry of a group counts its directories.
+const DIRECTORIES_AT: usize = 16;
 
 /// A mark at a directory: it has an index that finds names faster. This code does not
 /// keep such an index up to date, so it removes the mark when it changes a directory.
@@ -694,13 +709,15 @@ impl<D: Disk> Volume<D> {
     }
 
     /// Adds a name to a directory.
-    fn add_entry(&mut self, directory: &mut Inode, name: &[u8], inode: u32) -> Result<(), Error> {
+    fn add_entry(
+        &mut self,
+        directory: &mut Inode,
+        name: &[u8],
+        inode: u32,
+        kind: u8,
+    ) -> Result<(), Error> {
         let needed = entry_size(name.len());
-        let kind = if self.entries_with_kinds {
-            ENTRY_OF_FILE
-        } else {
-            0
-        };
+        let kind = if self.entries_with_kinds { kind } else { 0 };
         let fill = |entry: &mut [u8], length: usize| {
             put_u32(entry, 0, inode);
             put_u16(entry, 4, length as u16);
@@ -776,7 +793,12 @@ impl<D: Disk> Volume<D> {
         if !self.writable {
             return Err(Error::Unsupported("writing with a feature of the disk"));
         }
-        if name.is_empty() || name.len() > LONGEST_NAME || name.contains(&b'/') || name.contains(&0)
+        if name.is_empty()
+            || name.len() > LONGEST_NAME
+            || name.contains(&b'/')
+            || name.contains(&0)
+            || name == b"."
+            || name == b".."
         {
             return Err(Error::BadName);
         }
@@ -790,6 +812,30 @@ impl<D: Disk> Volume<D> {
         Ok(())
     }
 
+    /// Takes a free inode and writes it to the disk, without content. The caller
+    /// has checked that the name is new.
+    ///
+    /// There is no clock yet, so the times of the inode stay 0.
+    fn new_inode(&mut self, mode: u16, links: u16) -> Result<Inode, Error> {
+        let inode = Inode {
+            number: self.take(Pool::Inodes)? + 1,
+            kind: mode & KIND_MASK,
+            size: 0,
+            sectors: 0,
+            links,
+            blocks: [0; BLOCK_NUMBERS],
+        };
+        let (block, within) = self.inode_place(inode.number)?;
+        let inode_size = self.inode_size as usize;
+        self.change(block, true, |content| {
+            let raw = &mut content[within..within + inode_size];
+            raw.fill(0);
+            put_u16(raw, 0, mode);
+            put_u16(raw, 26, links);
+        })?;
+        Ok(inode)
+    }
+
     /// Creates an empty file in a directory.
     ///
     /// The order on the disk is: mark an inode as used, write the inode, add the name.
@@ -799,24 +845,68 @@ impl<D: Disk> Volume<D> {
         if self.lookup(directory, name)?.is_some() {
             return Err(Error::Exists);
         }
-        let inode = Inode {
-            number: self.take(Pool::Inodes)? + 1,
-            kind: KIND_FILE,
-            size: 0,
-            sectors: 0,
-            links: 1,
-            blocks: [0; BLOCK_NUMBERS],
+        let inode = self.new_inode(NEW_FILE, 1)?;
+        self.add_entry(directory, name, inode.number, ENTRY_OF_FILE)?;
+        Ok(inode)
+    }
+
+    /// Counts a directory more or less in the group of its inode.
+    fn count_directory(&mut self, number: u32, more: bool) -> Result<(), Error> {
+        let (table_block, entry) = self.group_entry((number - 1) / self.inodes_per_group);
+        self.change(table_block, true, |table| {
+            let count = u16_at(table, entry + DIRECTORIES_AT);
+            let count = if more {
+                count.saturating_add(1)
+            } else {
+                count.saturating_sub(1)
+            };
+            put_u16(table, entry + DIRECTORIES_AT, count);
+        })
+    }
+
+    /// Creates an empty directory in a directory.
+    ///
+    /// A directory starts with two names: `.` for itself and `..` for the directory
+    /// that contains it. Both count as names of those directories, like the name in
+    /// the directory above.
+    ///
+    /// The order on the disk is the one of a new file, with the first block of the
+    /// new directory before its inode.
+    pub fn create_directory(&mut self, parent: &mut Inode, name: &[u8]) -> Result<Inode, Error> {
+        self.prepare_change(parent, name)?;
+        if self.lookup(parent, name)?.is_some() {
+            return Err(Error::Exists);
+        }
+        if parent.links >= MOST_LINKS {
+            return Err(Error::Unsupported("so many directories in one"));
+        }
+        let mut inode = self.new_inode(NEW_DIRECTORY, 2)?;
+        self.count_directory(inode.number, true)?;
+
+        let block = self.new_block(&mut inode, false)?;
+        let kind = if self.entries_with_kinds {
+            ENTRY_OF_DIRECTORY
+        } else {
+            0
         };
-        // There is no clock yet, so the times of the file stay 0.
-        let (block, within) = self.inode_place(inode.number)?;
-        let inode_size = self.inode_size as usize;
-        self.change(block, true, |content| {
-            let raw = &mut content[within..within + inode_size];
-            raw.fill(0);
-            put_u16(raw, 0, NEW_FILE);
-            put_u16(raw, 26, inode.links);
+        let (itself, above) = (inode.number, parent.number);
+        self.change(block, false, |content| {
+            let first = entry_size(1);
+            put_u32(content, 0, itself);
+            put_u16(content, 4, first as u16);
+            content[6..9].copy_from_slice(&[1, kind, b'.']);
+            let second = &mut content[first..];
+            put_u32(second, 0, above);
+            put_u16(second, 4, second.len() as u16);
+            second[6..10].copy_from_slice(&[2, kind, b'.', b'.']);
         })?;
-        self.add_entry(directory, name, inode.number)?;
+        inode.blocks[0] = block;
+        inode.size = self.block_size as u64;
+        self.store_inode(&inode)?;
+
+        self.add_entry(parent, name, inode.number, ENTRY_OF_DIRECTORY)?;
+        parent.links += 1;
+        self.store_inode(parent)?;
         Ok(inode)
     }
 
@@ -834,6 +924,27 @@ impl<D: Disk> Volume<D> {
             }
         }
         self.free_block(table)
+    }
+
+    /// Clears an inode, and gives its blocks and the inode itself back.
+    ///
+    /// An inode that is free is all zeros, like one that was never used. Linux keeps
+    /// the content and adds the time of the removal, for which there is no clock yet.
+    fn release(&mut self, inode: &Inode) -> Result<(), Error> {
+        let (block, within) = self.inode_place(inode.number)?;
+        let inode_size = self.inode_size as usize;
+        self.change(block, true, |content| {
+            content[within..within + inode_size].fill(0);
+        })?;
+        for block in inode.blocks.into_iter().take(DIRECT_BLOCKS as usize) {
+            if block != 0 {
+                self.free_block(block)?;
+            }
+        }
+        self.free_table(inode.blocks[12], 0)?;
+        self.free_table(inode.blocks[13], 1)?;
+        self.search_group[Pool::Inodes as usize] = (inode.number - 1) / self.inodes_per_group;
+        self.mark(Pool::Inodes, inode.number - 1, false)
     }
 
     /// Removes a name of a file from a directory. With its last name, the file itself
@@ -857,24 +968,34 @@ impl<D: Disk> Volume<D> {
             inode.links -= 1;
             return self.store_inode(&inode);
         }
+        self.release(&inode)
+    }
 
-        // An inode that is free is all zeros, like one that was never used. Linux
-        // keeps the content and adds the time of the removal, for which there is no
-        // clock yet.
-        let (block, within) = self.inode_place(number)?;
-        let inode_size = self.inode_size as usize;
-        self.change(block, true, |content| {
-            content[within..within + inode_size].fill(0);
-        })?;
-        for block in inode.blocks.into_iter().take(DIRECT_BLOCKS as usize) {
-            if block != 0 {
-                self.free_block(block)?;
-            }
+    /// Removes an empty directory from a directory. The order on the disk is the one
+    /// of a file.
+    pub fn remove_directory(&mut self, parent: &mut Inode, name: &[u8]) -> Result<(), Error> {
+        self.prepare_change(parent, name)?;
+        let number = self.lookup(parent, name)?.ok_or(Error::Missing)?;
+        let inode = self.inode(number)?;
+        if !inode.is_directory() {
+            return Err(Error::NotADirectory);
         }
-        self.free_table(inode.blocks[12], 0)?;
-        self.free_table(inode.blocks[13], 1)?;
-        self.search_group[Pool::Inodes as usize] = (number - 1) / self.inodes_per_group;
-        self.mark(Pool::Inodes, number - 1, false)
+        if inode.blocks[14] != 0 {
+            return Err(Error::Unsupported("a directory this large"));
+        }
+        let mut position = 0;
+        while let Some((entry, next)) = self.entry(&inode, position)? {
+            if entry.name() != b"." && entry.name() != b".." {
+                return Err(Error::NotEmpty);
+            }
+            position = next;
+        }
+        self.remove_entry(parent, name)?;
+        // The directory above loses the name `..` that stood for it.
+        parent.links = parent.links.saturating_sub(1);
+        self.store_inode(parent)?;
+        self.release(&inode)?;
+        self.count_directory(number, false)
     }
 
     /// Returns the entry of a directory at a position in its content, and the position
