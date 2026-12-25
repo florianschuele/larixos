@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
@@ -51,9 +52,12 @@ const LARGE: usize = 5_000_000;
 /// Creates a disk with some files and directories, with tools that we have not
 /// written.
 fn image(block_size: usize) -> Image {
+    // The tests run at the same time, so each call needs a folder of its own.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
     let folder: PathBuf = std::env::temp_dir().join(format!(
-        "larix-ext2-test-{}-{block_size}",
-        std::process::id()
+        "larix-ext2-test-{}-{}",
+        std::process::id(),
+        CALLS.fetch_add(1, Ordering::Relaxed)
     ));
     fs::create_dir_all(&folder).unwrap();
     let file = |name: &str| folder.join(name).to_str().unwrap().to_string();
