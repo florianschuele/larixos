@@ -96,6 +96,8 @@ fn image(block_size: usize) -> Image {
         commands += &format!("write {} /many/file-with-a-long-name-{i}\n", file("small"));
     }
     commands += "rm /many/file-with-a-long-name-7\n";
+    // The tool adds the name only, without counting it.
+    commands += "ln /notes/medium /second-name\nsif /notes/medium links_count 2\n";
     fs::write(file("commands"), commands).unwrap();
 
     let size = format!("-b{block_size}");
@@ -269,6 +271,113 @@ fn small_blocks() {
 #[test]
 fn large_blocks() {
     check_disk(4096);
+}
+
+fn check_creating(block_size: usize) {
+    let mut volume = Volume::open(image(block_size)).unwrap();
+    let mut root = volume.find("/").unwrap().unwrap();
+    let mut many = volume.find("/many").unwrap().unwrap();
+    let blocks_of_many = many.size;
+
+    // A new file, in a directory that has room and in one that has to grow.
+    let mut new = volume.create(&mut root, b"new").unwrap();
+    assert!(new.is_file() && new.size == 0);
+    assert_eq!(volume.find("/new").unwrap(), Some(new));
+    assert_eq!(checked(&volume, "/new"), b"");
+    volume.write(&mut new, 0, &content(50_000, 6)).unwrap();
+    for i in 0..200 {
+        let name = format!("another-file-with-a-long-name-{i}");
+        let mut file = volume.create(&mut many, name.as_bytes()).unwrap();
+        volume.write(&mut file, 0, name.as_bytes()).unwrap();
+    }
+    assert!(many.size > blocks_of_many);
+    assert_eq!(volume.find("/many").unwrap(), Some(many));
+    assert_eq!(checked(&volume, "/new"), content(50_000, 6));
+    assert_eq!(
+        checked(&volume, "/many/another-file-with-a-long-name-199"),
+        b"another-file-with-a-long-name-199"
+    );
+    assert_eq!(
+        read_all(&mut volume, "/many/another-file-with-a-long-name-0"),
+        b"another-file-with-a-long-name-0"
+    );
+
+    // Names that cannot be created.
+    assert_eq!(volume.create(&mut root, b"new").err(), Some(Error::Exists));
+    assert_eq!(
+        volume.create(&mut root, b"notes").err(),
+        Some(Error::Exists)
+    );
+    assert_eq!(volume.create(&mut root, b"").err(), Some(Error::BadName));
+    assert_eq!(volume.create(&mut root, b"a/b").err(), Some(Error::BadName));
+    assert_eq!(
+        volume.create(&mut root, b"a\0b").err(),
+        Some(Error::BadName)
+    );
+    assert_eq!(
+        volume.create(&mut root, &[b'x'; 256]).err(),
+        Some(Error::BadName)
+    );
+    assert!(volume.create(&mut root, &[b'x'; 255]).is_ok());
+    assert_eq!(
+        volume.create(&mut new, b"x").err(),
+        Some(Error::NotADirectory)
+    );
+
+    // Names that cannot be removed.
+    assert_eq!(volume.remove(&root, b"missing"), Err(Error::Missing));
+    assert_eq!(volume.remove(&root, b"notes"), Err(Error::NotAFile));
+    assert_eq!(volume.remove(&new, b"x"), Err(Error::NotADirectory));
+
+    // A file with two names loses one of them and keeps its content.
+    volume.remove(&root, b"second-name").unwrap();
+    assert_eq!(volume.find("/second-name").unwrap(), None);
+    assert_eq!(checked(&volume, "/notes/medium"), content(100_000, 1));
+
+    // The first and the last entries of blocks, and entries in between.
+    for i in (0..300).filter(|i| *i != 7).step_by(3) {
+        let name = format!("file-with-a-long-name-{i}");
+        volume.remove(&many, name.as_bytes()).unwrap();
+    }
+    for i in 0..200 {
+        let name = format!("another-file-with-a-long-name-{i}");
+        volume.remove(&many, name.as_bytes()).unwrap();
+    }
+    assert_eq!(volume.find("/many/file-with-a-long-name-0").unwrap(), None);
+    assert_eq!(
+        checked(&volume, "/many/file-with-a-long-name-1"),
+        b"Hello from a file.\n"
+    );
+
+    // The room of a large file can be used again, several times.
+    let old = volume.find("/notes/old").unwrap().unwrap();
+    volume.remove(&old, b"large").unwrap();
+    assert_eq!(volume.find("/notes/old/large").unwrap(), None);
+    for round in 0..4 {
+        let mut large = volume.create(&mut root, b"large").unwrap();
+        volume.write(&mut large, 0, &content(LARGE, round)).unwrap();
+        assert_eq!(checked(&volume, "/large"), content(LARGE, round));
+        volume.remove(&root, b"large").unwrap();
+    }
+    checked(&volume, "/new");
+
+    // Until no inode is left.
+    let result = (0..).find_map(|i| {
+        let name = format!("{i}");
+        volume.create(&mut root, name.as_bytes()).err()
+    });
+    assert_eq!(result, Some(Error::Full));
+    assert_eq!(checked(&volume, "/new"), content(50_000, 6));
+}
+
+#[test]
+fn creating_small_blocks() {
+    check_creating(1024);
+}
+
+#[test]
+fn creating_large_blocks() {
+    check_creating(4096);
 }
 
 #[test]

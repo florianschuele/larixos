@@ -1,8 +1,8 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reads disks in the ext2 format, and writes into the files on them. It cannot create
-//! or remove files yet.
+//! Reads disks in the ext2 format, writes into the files on them, and creates and
+//! removes files. It cannot create or remove directories yet.
 //!
 //! The format divides the disk into blocks, and the blocks into groups. Each file and
 //! each directory has an inode: a small record with its size and the numbers of the
@@ -49,8 +49,14 @@ pub enum Error {
     NotADirectory,
     /// Something that has to be a normal file is something else.
     NotAFile,
-    /// The disk has no free block left.
+    /// The disk has no free block left, or no free inode.
     Full,
+    /// The name is in the directory already.
+    Exists,
+    /// The name is not in the directory.
+    Missing,
+    /// The name is empty, too long, or contains a slash or a 0.
+    BadName,
 }
 
 /// The largest block that this code can handle. Most disks use this size or less.
@@ -65,6 +71,7 @@ const ROOT: u32 = 2;
 /// Features that change how the disk has to be read. This code knows one of them:
 /// entries of directories that say what kind of thing they name.
 const KNOWN_FEATURES: u32 = 0x2;
+const ENTRIES_WITH_KINDS: u32 = 0x2;
 
 /// Features that only matter for writing. This code knows two of them: copies of the
 /// superblock in a few groups only, and files of 2 GiB and more.
@@ -80,6 +87,16 @@ const SUPERBLOCK_POSITION: usize = 1024;
 const KIND_MASK: u16 = 0xf000;
 const KIND_DIRECTORY: u16 = 0x4000;
 const KIND_FILE: u16 = 0x8000;
+
+/// A new file can be read by everybody and written by its owner.
+const NEW_FILE: u16 = KIND_FILE | 0o644;
+
+/// What an entry of a directory says about a normal file, on disks with that feature.
+const ENTRY_OF_FILE: u8 = 1;
+
+/// A mark at a directory: it has an index that finds names faster. This code does not
+/// keep such an index up to date, so it removes the mark when it changes a directory.
+const HAS_INDEX: u32 = 0x1000;
 
 /// An inode has room for 15 block numbers. The first 12 are blocks of content. The
 /// next one is a block full of further numbers, and the one after that a block full
@@ -117,7 +134,49 @@ pub struct Inode {
     /// How much of the disk it uses, in sectors. This includes the blocks full of
     /// block numbers.
     sectors: u32,
+    /// How many names stand for it.
+    links: u16,
     blocks: [u32; BLOCK_NUMBERS],
+}
+
+/// The two things that a disk hands out and counts: blocks and inodes. Each group has
+/// a block of bits for each of them, in which a 1 means "used".
+#[derive(Clone, Copy)]
+enum Pool {
+    Blocks,
+    Inodes,
+}
+
+impl Pool {
+    /// Where the entry of a group has the number of the block of bits.
+    fn bits_at(self) -> usize {
+        match self {
+            Pool::Blocks => 0,
+            Pool::Inodes => 4,
+        }
+    }
+
+    /// Where the entry of a group counts the free ones.
+    fn free_in_group_at(self) -> usize {
+        match self {
+            Pool::Blocks => 12,
+            Pool::Inodes => 14,
+        }
+    }
+
+    /// Where the superblock counts the free ones.
+    fn free_on_disk_at(self) -> usize {
+        match self {
+            Pool::Blocks => 12,
+            Pool::Inodes => 16,
+        }
+    }
+}
+
+/// How much room an entry of a directory needs for a name of this length. Entries
+/// start at multiples of 4.
+fn entry_size(name_length: usize) -> usize {
+    (ENTRY_HEADER + name_length + 3) & !3
 }
 
 impl Inode {
@@ -162,8 +221,10 @@ pub struct Volume<D> {
     /// Whether the disk has no feature that this code would break by writing.
     writable: bool,
     large_files: bool,
-    /// The group in which the search for a free block starts.
-    search_group: u32,
+    /// Whether the entries of directories say what kind of thing they name.
+    entries_with_kinds: bool,
+    /// The groups in which the search for a free block and a free inode starts.
+    search_group: [u32; 2],
     /// The block that was read last, to avoid reading it again right away.
     loaded: [u8; LARGEST_BLOCK],
     loaded_number: Option<u32>,
@@ -209,17 +270,18 @@ impl<D: Disk> Volume<D> {
             blocks_per_group: u32_at(&superblock, 32),
             writable: write_features & !KNOWN_WRITE_FEATURES == 0,
             large_files: write_features & LARGE_FILES != 0,
-            search_group: 0,
+            entries_with_kinds: newer_version && u32_at(&superblock, 96) & ENTRIES_WITH_KINDS != 0,
+            search_group: [0; 2],
             loaded: [0; LARGEST_BLOCK],
             loaded_number: None,
         };
         let inode_fits = volume.inode_size >= OLD_INODE_SIZE
             && volume.inode_size as usize <= block_size
             && volume.inode_size.is_power_of_two();
-        // The blocks of a group are marked as used or free in one block of bits.
-        let groups_fit =
-            volume.blocks_per_group != 0 && volume.blocks_per_group as usize <= 8 * block_size;
-        if !inode_fits || !groups_fit || volume.inodes_per_group == 0 {
+        // The blocks and the inodes of a group are marked as used or free in one block
+        // of bits each.
+        let fits = |per_group: u32| per_group != 0 && per_group as usize <= 8 * block_size;
+        if !inode_fits || !fits(volume.blocks_per_group) || !fits(volume.inodes_per_group) {
             return Err(Error::Damaged("the superblock"));
         }
         Ok(volume)
@@ -289,6 +351,7 @@ impl<D: Disk> Volume<D> {
             kind,
             size,
             sectors: u32_at(raw, 28),
+            links: u16_at(raw, 26),
             blocks,
         })
     }
@@ -371,44 +434,87 @@ impl<D: Disk> Volume<D> {
         Ok(())
     }
 
-    /// Takes a free block and marks it as used. Its content is whatever was there.
-    fn allocate(&mut self) -> Result<u32, Error> {
-        let all = self.block_count.saturating_sub(self.first_block);
-        let groups = all.div_ceil(self.blocks_per_group);
+    /// Marks a block or an inode as used or as free, and counts it. `index` counts
+    /// from 0 over the whole disk.
+    fn mark(&mut self, pool: Pool, index: u32, used: bool) -> Result<(), Error> {
+        let per_group = match pool {
+            Pool::Blocks => self.blocks_per_group,
+            Pool::Inodes => self.inodes_per_group,
+        };
+        let bit = (index % per_group) as usize;
+        let (table_block, entry) = self.group_entry(index / per_group);
+        let bits_block = u32_at(self.block(table_block)?, entry + pool.bits_at());
+        let mask = 1 << (bit % 8);
+        if (self.block(bits_block)?[bit / 8] & mask != 0) == used {
+            return Err(Error::Damaged("the marks for what is used"));
+        }
+        self.change(bits_block, true, |bits| bits[bit / 8] ^= mask)?;
+
+        // The disk also counts what is free, in the group and as a whole.
+        let step = |free: u32| {
+            if used {
+                free.saturating_sub(1)
+            } else {
+                free.saturating_add(1)
+            }
+        };
+        let within = entry + pool.free_in_group_at();
+        self.change(table_block, true, |table| {
+            let free = step(u16_at(table, within).into());
+            put_u16(table, within, free.try_into().unwrap_or(u16::MAX));
+        })?;
+        let block = (SUPERBLOCK_POSITION / self.block_size) as u32;
+        let within = SUPERBLOCK_POSITION % self.block_size + pool.free_on_disk_at();
+        self.change(block, true, |superblock| {
+            put_u32(superblock, within, step(u32_at(superblock, within)));
+        })
+    }
+
+    /// Takes a free block or a free inode and marks it as used. Returns its index,
+    /// counted from 0 over the whole disk.
+    fn take(&mut self, pool: Pool) -> Result<u32, Error> {
+        let (all, per_group) = match pool {
+            Pool::Blocks => (
+                self.block_count.saturating_sub(self.first_block),
+                self.blocks_per_group,
+            ),
+            Pool::Inodes => (self.inode_count, self.inodes_per_group),
+        };
+        let groups = all.div_ceil(per_group);
         for _ in 0..groups {
-            let group = self.search_group;
+            let group = self.search_group[pool as usize] % groups;
             let (table_block, entry) = self.group_entry(group);
-            let table = self.block(table_block)?;
-            let bits_block = u32_at(table, entry);
-            let free = u16_at(table, entry + 12);
+            let bits_block = u32_at(self.block(table_block)?, entry + pool.bits_at());
 
             // The last group can be shorter than the others.
-            let size = (all - group * self.blocks_per_group).min(self.blocks_per_group) as usize;
+            let size = (all - group * per_group).min(per_group) as usize;
             let bits = self.block(bits_block)?;
             let found = (0..size).find(|bit| bits[bit / 8] & (1 << (bit % 8)) == 0);
             if let Some(bit) = found {
-                // The disk also counts its free blocks, in the group and as a whole.
-                self.change(bits_block, true, |bits| bits[bit / 8] |= 1 << (bit % 8))?;
-                self.change(table_block, true, |table| {
-                    put_u16(table, entry + 12, free.saturating_sub(1));
-                })?;
-                let block = (SUPERBLOCK_POSITION / self.block_size) as u32;
-                let within = SUPERBLOCK_POSITION % self.block_size + 12;
-                self.change(block, true, |superblock| {
-                    let free = u32_at(superblock, within);
-                    put_u32(superblock, within, free.saturating_sub(1));
-                })?;
-                return Ok(self.first_block + group * self.blocks_per_group + bit as u32);
+                let index = group * per_group + bit as u32;
+                self.mark(pool, index, true)?;
+                return Ok(index);
             }
-            self.search_group = (group + 1) % groups;
+            self.search_group[pool as usize] = (group + 1) % groups;
         }
         Err(Error::Full)
+    }
+
+    /// Gives a block back.
+    fn free_block(&mut self, block: u32) -> Result<(), Error> {
+        if block < self.first_block || block >= self.block_count {
+            return Err(Error::Damaged("a block number behind the end of the disk"));
+        }
+        let index = block - self.first_block;
+        // The search for a free block finds it again.
+        self.search_group[Pool::Blocks as usize] = index / self.blocks_per_group;
+        self.mark(Pool::Blocks, index, false)
     }
 
     /// Takes a free block for an inode. A block that will hold block numbers starts
     /// as zeros, which means that it has no numbers yet.
     fn new_block(&mut self, inode: &mut Inode, for_numbers: bool) -> Result<u32, Error> {
-        let block = self.allocate()?;
+        let block = self.first_block + self.take(Pool::Blocks)?;
         inode.sectors += (self.block_size / SECTOR_SIZE) as u32;
         if for_numbers {
             self.change(block, false, |_| ())?;
@@ -512,7 +618,11 @@ impl<D: Disk> Volume<D> {
         self.change(block, true, |content| {
             let raw = &mut content[within..within + OLD_INODE_SIZE as usize];
             put_u32(raw, 4, inode.size as u32);
-            put_u32(raw, 108, (inode.size >> 32) as u32);
+            // Only files have a size of more than 32 bits.
+            if inode.is_file() {
+                put_u32(raw, 108, (inode.size >> 32) as u32);
+            }
+            put_u16(raw, 26, inode.links);
             put_u32(raw, 28, inode.sectors);
             for (i, block) in inode.blocks.iter().enumerate() {
                 put_u32(raw, 40 + 4 * i, *block);
@@ -545,6 +655,226 @@ impl<D: Disk> Volume<D> {
         let written = self.write_content(inode, offset, data);
         let stored = self.store_inode(inode);
         written.and(stored)
+    }
+
+    /// Looks through the entries in one block of a directory. For each entry, `check`
+    /// gets its place in the block, the place of the entry in front of it, and the
+    /// block. Returns the first value that `check` returns.
+    fn search_entries<T>(
+        &mut self,
+        block: u32,
+        mut check: impl FnMut(usize, Option<usize>, &[u8]) -> Option<T>,
+    ) -> Result<Option<T>, Error> {
+        let content = self.block(block)?;
+        let mut place = 0;
+        let mut before = None;
+        while place < content.len() {
+            let length = usize::from(u16_at(content, place + 4));
+            let name_length = usize::from(content[place + 6]);
+            if length < entry_size(name_length) || length % 4 != 0 || place + length > content.len()
+            {
+                return Err(Error::Damaged("an entry of a directory"));
+            }
+            if let Some(value) = check(place, before, content) {
+                return Ok(Some(value));
+            }
+            before = Some(place);
+            place += length;
+        }
+        Ok(None)
+    }
+
+    /// Returns the block that holds a part of a directory. Directories have no parts
+    /// that were never written.
+    fn directory_block(&mut self, directory: &Inode, index: u64) -> Result<u32, Error> {
+        match self.content_block(directory, index)? {
+            0 => Err(Error::Damaged("a directory with a part that is missing")),
+            block => Ok(block),
+        }
+    }
+
+    /// Adds a name to a directory.
+    fn add_entry(&mut self, directory: &mut Inode, name: &[u8], inode: u32) -> Result<(), Error> {
+        let needed = entry_size(name.len());
+        let kind = if self.entries_with_kinds {
+            ENTRY_OF_FILE
+        } else {
+            0
+        };
+        let fill = |entry: &mut [u8], length: usize| {
+            put_u32(entry, 0, inode);
+            put_u16(entry, 4, length as u16);
+            entry[6] = name.len() as u8;
+            entry[7] = kind;
+            entry[ENTRY_HEADER..ENTRY_HEADER + name.len()].copy_from_slice(name);
+        };
+
+        // An entry reaches up to the next one. If it is longer than it has to be, or
+        // if it is not in use, the new entry fits behind it or into it.
+        let block_count = directory.size / self.block_size as u64;
+        for index in 0..block_count {
+            let block = self.directory_block(directory, index)?;
+            let room = self.search_entries(block, |place, _, content| {
+                let length = usize::from(u16_at(content, place + 4));
+                let used = match u32_at(content, place) {
+                    0 => 0,
+                    _ => entry_size(content[place + 6].into()),
+                };
+                (length - used >= needed).then_some((place, used, length))
+            })?;
+            if let Some((place, used, length)) = room {
+                return self.change(block, true, |content| {
+                    if used != 0 {
+                        put_u16(content, place + 4, used as u16);
+                    }
+                    fill(&mut content[place + used..], length - used);
+                });
+            }
+        }
+
+        // Otherwise the directory grows by a block, which the new entry fills.
+        let (block, _) = self.content_block_for_writing(directory, block_count)?;
+        let length = self.block_size;
+        self.change(block, false, |content| fill(content, length))?;
+        directory.size += self.block_size as u64;
+        self.store_inode(directory)
+    }
+
+    /// Takes a name out of a directory. Returns the number of its inode, or `None` if
+    /// the name is not there.
+    fn remove_entry(&mut self, directory: &Inode, name: &[u8]) -> Result<Option<u32>, Error> {
+        for index in 0..directory.size / self.block_size as u64 {
+            let block = self.directory_block(directory, index)?;
+            let found = self.search_entries(block, |place, before, content| {
+                let inode = u32_at(content, place);
+                let name_length = usize::from(content[place + 6]);
+                let its_name = &content[place + ENTRY_HEADER..place + ENTRY_HEADER + name_length];
+                (inode != 0 && its_name == name).then_some((place, before, inode))
+            })?;
+            if let Some((place, before, inode)) = found {
+                self.change(block, true, |content| match before {
+                    // The entry in front of it takes over its room.
+                    Some(before) => {
+                        let sum = u16_at(content, before + 4) + u16_at(content, place + 4);
+                        put_u16(content, before + 4, sum);
+                    }
+                    // The first entry of a block stays, as one that is not in use.
+                    None => put_u32(content, place, 0),
+                })?;
+                return Ok(Some(inode));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Checks a directory and a name before the directory is changed, and removes the
+    /// mark for an index from the directory.
+    fn prepare_change(&mut self, directory: &Inode, name: &[u8]) -> Result<(), Error> {
+        if !directory.is_directory() {
+            return Err(Error::NotADirectory);
+        }
+        if !self.writable {
+            return Err(Error::Unsupported("writing with a feature of the disk"));
+        }
+        if name.is_empty() || name.len() > LONGEST_NAME || name.contains(&b'/') || name.contains(&0)
+        {
+            return Err(Error::BadName);
+        }
+        let (block, within) = self.inode_place(directory.number)?;
+        let flags = u32_at(self.block(block)?, within + 32);
+        if flags & HAS_INDEX != 0 {
+            self.change(block, true, |content| {
+                put_u32(content, within + 32, flags & !HAS_INDEX);
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Creates an empty file in a directory.
+    ///
+    /// The order on the disk is: mark an inode as used, write the inode, add the name.
+    /// If the machine stops in between, an inode can stay behind that has no name.
+    pub fn create(&mut self, directory: &mut Inode, name: &[u8]) -> Result<Inode, Error> {
+        self.prepare_change(directory, name)?;
+        if self.lookup(directory, name)?.is_some() {
+            return Err(Error::Exists);
+        }
+        let inode = Inode {
+            number: self.take(Pool::Inodes)? + 1,
+            kind: KIND_FILE,
+            size: 0,
+            sectors: 0,
+            links: 1,
+            blocks: [0; BLOCK_NUMBERS],
+        };
+        // There is no clock yet, so the times of the file stay 0.
+        let (block, within) = self.inode_place(inode.number)?;
+        let inode_size = self.inode_size as usize;
+        self.change(block, true, |content| {
+            let raw = &mut content[within..within + inode_size];
+            raw.fill(0);
+            put_u16(raw, 0, NEW_FILE);
+            put_u16(raw, 26, inode.links);
+        })?;
+        self.add_entry(directory, name, inode.number)?;
+        Ok(inode)
+    }
+
+    /// Gives back the blocks that a block full of block numbers leads to, and the
+    /// block itself. With `levels` above 0, the numbers stand for further such blocks.
+    fn free_table(&mut self, table: u32, levels: u32) -> Result<(), Error> {
+        if table == 0 {
+            return Ok(());
+        }
+        for index in 0..self.block_size / 4 {
+            match u32_at(self.block(table)?, index * 4) {
+                0 => (),
+                block if levels > 0 => self.free_table(block, levels - 1)?,
+                block => self.free_block(block)?,
+            }
+        }
+        self.free_block(table)
+    }
+
+    /// Removes a name of a file from a directory. With its last name, the file itself
+    /// goes, and its blocks are free again.
+    ///
+    /// The order on the disk is: remove the name, clear the inode, mark the blocks and
+    /// the inode as free. If the machine stops in between, an inode without a name or
+    /// blocks without a file can stay behind, but nothing points to what is free.
+    pub fn remove(&mut self, directory: &Inode, name: &[u8]) -> Result<(), Error> {
+        self.prepare_change(directory, name)?;
+        let number = self.lookup(directory, name)?.ok_or(Error::Missing)?;
+        let mut inode = self.inode(number)?;
+        if !inode.is_file() {
+            return Err(Error::NotAFile);
+        }
+        if inode.blocks[14] != 0 {
+            return Err(Error::Unsupported("a file this large"));
+        }
+        self.remove_entry(directory, name)?;
+        if inode.links > 1 {
+            inode.links -= 1;
+            return self.store_inode(&inode);
+        }
+
+        // An inode that is free is all zeros, like one that was never used. Linux
+        // keeps the content and adds the time of the removal, for which there is no
+        // clock yet.
+        let (block, within) = self.inode_place(number)?;
+        let inode_size = self.inode_size as usize;
+        self.change(block, true, |content| {
+            content[within..within + inode_size].fill(0);
+        })?;
+        for block in inode.blocks.into_iter().take(DIRECT_BLOCKS as usize) {
+            if block != 0 {
+                self.free_block(block)?;
+            }
+        }
+        self.free_table(inode.blocks[12], 0)?;
+        self.free_table(inode.blocks[13], 1)?;
+        self.search_group[Pool::Inodes as usize] = (number - 1) / self.inodes_per_group;
+        self.mark(Pool::Inodes, number - 1, false)
     }
 
     /// Returns the entry of a directory at a position in its content, and the position
