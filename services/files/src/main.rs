@@ -30,9 +30,15 @@ const LARGEST_WRITE: usize = 1000;
 
 /// The label of a handle for an open file is 1 more than: the place of the file in
 /// the lowest 8 bits, then a bit for the right to write, then the turn.
+///
+/// The turn is the time of the opening in microseconds since the start of the system,
+/// or 1 more than the turn before if that is not later. No two files get the same
+/// turn, also not after this service has started again and has forgotten the old
+/// ones. A handle from an earlier life therefore never leads to a new file.
 const PLACE_BITS: u64 = 0xff;
 const WRITE_BIT: u64 = 0x100;
 const TURN_SHIFT: u32 = 9;
+const TURN_MASK: u64 = u64::MAX >> (TURN_SHIFT + 1);
 
 /// The disk driver, as the code for the file system wants to see a disk.
 struct Blocks(disk::Client);
@@ -60,7 +66,7 @@ struct Open {
     write: bool,
     /// Counts how often this place was used, so that the handle of a file that was
     /// closed does not lead to the next file at the same place.
-    turn: u32,
+    turn: u64,
 }
 
 struct Files {
@@ -68,7 +74,7 @@ struct Files {
     /// A second handle for the channel of this service, to make labelled handles from.
     channel: Channel,
     open: [Option<Open>; MOST_OPEN],
-    turns: u32,
+    turns: u64,
     /// The place of the open file that the current request is about.
     current: Option<usize>,
     /// Whether the current request came through the handle of the service itself.
@@ -96,9 +102,10 @@ impl Files {
     /// Remembers an open file and returns a handle that stands for it.
     fn remember(&mut self, inode: Inode, write: bool) -> Option<Handle> {
         let place = self.open.iter().position(Option::is_none)?;
-        self.turns += 1;
+        let now = larix::now().as_micros() as u64 & TURN_MASK;
+        self.turns = now.max(self.turns + 1);
         let write_bit = if write { WRITE_BIT } else { 0 };
-        let label = (u64::from(self.turns) << TURN_SHIFT | write_bit | place as u64) + 1;
+        let label = (self.turns << TURN_SHIFT | write_bit | place as u64) + 1;
         let handle = self
             .channel
             .labelled(Rights::CALL | Rights::GIVE, label)
@@ -186,6 +193,7 @@ impl Service for Files {
 
     fn read(&mut self, offset: u64, wanted: u32) -> ReadReply {
         let mut reply = ReadReply {
+            done: false,
             count: 0,
             data: [0; LARGEST_READ],
         };
@@ -194,13 +202,17 @@ impl Service for Files {
             let result = self
                 .volume
                 .read(&open.inode, offset, &mut reply.data[..wanted]);
-            reply.count = self.note(result).unwrap_or(0) as u32;
+            if let Some(count) = self.note(result) {
+                reply.done = true;
+                reply.count = count as u32;
+            }
         }
         reply
     }
 
     fn entry(&mut self, position: u64) -> EntryReply {
         let mut reply = EntryReply {
+            done: false,
             found: false,
             next: 0,
             name: Text::new("").unwrap_or_else(|| unreachable!()),
@@ -209,10 +221,15 @@ impl Service for Files {
             return reply;
         };
         let result = self.volume.entry(&open.inode, position);
-        if let Some(Some((entry, next))) = self.note(result)
+        let Some(entry) = self.note(result) else {
+            return reply;
+        };
+        reply.done = true;
+        if let Some((entry, next)) = entry
             && let Some(name) = Text::from_bytes(entry.name())
         {
             reply = EntryReply {
+                done: true,
                 found: true,
                 next,
                 name,
@@ -315,7 +332,7 @@ impl Service for Files {
         let value = label.wrapping_sub(1);
         let place = (value & PLACE_BITS) as usize;
         let matches = |open: &Open| {
-            u64::from(open.turn) == value >> TURN_SHIFT && open.write == (value & WRITE_BIT != 0)
+            open.turn == value >> TURN_SHIFT && open.write == (value & WRITE_BIT != 0)
         };
         self.current = Some(place).filter(|&place| {
             label != 0

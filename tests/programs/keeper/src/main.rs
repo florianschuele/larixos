@@ -63,7 +63,7 @@ fn run() -> Result<(), CallError> {
     let mut same = reply.size == SIZE;
     for offset in (0..SIZE).step_by(1000) {
         let reply = file.read(offset, 1000)?;
-        same &= reply.count == 1000 && reply.data == letters(offset);
+        same &= reply.done && reply.count == 1000 && reply.data == letters(offset);
     }
     if same {
         println!("keeper: the file has kept its content");

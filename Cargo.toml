@@ -24,6 +24,7 @@ members = [
     "tests/programs/fragile",
     "tests/programs/keeper",
     "tests/programs/reader",
+    "tests/programs/reopener",
     "tests/programs/tester",
     "tools/interface",
 ]
@@ -49,6 +50,7 @@ default-members = [
     "tests/programs/fragile",
     "tests/programs/keeper",
     "tests/programs/reader",
+    "tests/programs/reopener",
     "tests/programs/tester",
 ]
 

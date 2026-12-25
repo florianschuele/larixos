@@ -87,6 +87,8 @@ The file service in `services/files` uses this library on top of the disk driver
 
 All handles for open files lead to the channel of the file service. They differ in their labels, which tell it which open file a request is about and whether the handle allows writing. A program that is given an open file can therefore use this file only, and only write to it if the handle says so. A file or directory cannot be removed as long as it is open.
 
+When the file service starts again after a failure, it has forgotten which files were open. The old handles then stand for nothing, also not for files that are opened later: their requests fail, and a program opens its files again ([D12](decisions/D12-file-system.md)). A test ends the file service while files are open and checks this.
+
 At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files. A request only says whether it worked, not why it did not.
 
 The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards. Another test copies a file again and again while the disk driver is ended three times. The file service notices nothing of it but the time it takes, because its requests to the driver are sent again, and all copies and the disk are right afterwards.

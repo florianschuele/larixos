@@ -7,8 +7,12 @@
 #
 # The requests with a path need the handle of the service itself. A handle for an open
 # file is not enough for them, so a program that gets one cannot reach other files.
+#
+# The file service forgets which files are open when it starts again after a failure.
+# The handles for them then stand for nothing: their requests fail, and a program has
+# to open its files again.
 
-interface files 0.2
+interface files 0.3
 
 # Opens what a path from the top directory leads to, such as "/notes/today". With
 # "write", the handle also allows to write to the file. A directory cannot be opened
@@ -23,19 +27,23 @@ request 1 open repeatable
         file: handle call give
 
 # Reads up to 1000 bytes of the open file, from a position on. Returns how many
-# there were, which is less than asked for at the end of the file.
+# there were, which is less than asked for at the end of the file. It fails if the
+# handle stands for no open file.
 request 2 read repeatable
     offset: u64
     wanted: u32
     reply
+        done: bool
         count: u32
         data: bytes 1000
 
 # Returns an entry of the open directory, and the position of the one behind it. A
-# listing starts at position 0.
+# listing starts at position 0, and ends with an entry that is not found. It fails if
+# the handle stands for no open directory.
 request 3 entry repeatable
     position: u64
     reply
+        done: bool
         found: bool
         next: u64
         name: text 255

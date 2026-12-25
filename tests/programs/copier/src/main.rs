@@ -67,6 +67,9 @@ fn copy(files: &Client, original: &Client, path: Text<255>) -> Result<bool, Call
     let mut done = true;
     loop {
         let piece = original.read(offset, 1000)?;
+        if !piece.done {
+            return Ok(false);
+        }
         if piece.count == 0 {
             break;
         }
@@ -83,7 +86,7 @@ fn same(first: &Client, second: &Client) -> Result<bool, CallError> {
     loop {
         let one = first.read(offset, 1000)?;
         let other = second.read(offset, 1000)?;
-        if one.count != other.count || one.data != other.data {
+        if !one.done || !other.done || one.count != other.count || one.data != other.data {
             return Ok(false);
         }
         if one.count == 0 {

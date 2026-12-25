@@ -93,10 +93,7 @@ fn run() -> Result<u32, CallError> {
         open(&files, "/hello.txt/more")?.is_none(),
         "a path through a file",
     );
-    expect(
-        files.read(0, 10)?.count == 0,
-        "reading without an open file",
-    );
+    expect(!files.read(0, 10)?.done, "reading without an open file");
 
     let Some((hello, directory, size)) = open(&files, "/hello.txt")? else {
         return Err(CallError::BadMessage);
@@ -108,8 +105,9 @@ fn run() -> Result<u32, CallError> {
         "its content",
     );
     expect(hello.read(6, 4)?.data[..4] == *b"from", "a part of it");
-    expect(hello.read(19, 10)?.count == 0, "its end");
-    expect(!hello.entry(0)?.found, "a file as a directory");
+    let end = hello.read(19, 10)?;
+    expect(end.done && end.count == 0, "its end");
+    expect(!hello.entry(0)?.done, "a file as a directory");
 
     // A file that needs many requests. Byte number i is the letter number i % 26.
     let Some((medium, _, size)) = open(&files, "/notes/medium")? else {
@@ -138,13 +136,14 @@ fn run() -> Result<u32, CallError> {
         return Err(CallError::BadMessage);
     };
     expect(directory, "a directory");
-    expect(many.read(0, 10)?.count == 0, "a directory as a file");
+    expect(!many.read(0, 10)?.done, "a directory as a file");
     let mut position = 0;
     let mut names = 0;
     let mut found_last = false;
     loop {
         let entry = many.entry(position)?;
         if !entry.found {
+            expect(entry.done, "the end of a directory");
             break;
         }
         names += 1;
@@ -239,7 +238,7 @@ fn run() -> Result<u32, CallError> {
     hello.close()?;
     let again = open(&files, "/notes/medium")?;
     expect(again.is_some(), "opening after closing");
-    expect(hello.read(0, 10)?.count == 0, "reading after closing");
+    expect(!hello.read(0, 10)?.done, "reading after closing");
     expect(medium.read(0, 10)?.count == 10, "another open file");
     Ok(wrong)
 }
