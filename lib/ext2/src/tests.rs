@@ -1,0 +1,185 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads disks that the usual tools of Linux have created and filled.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use super::*;
+
+/// A disk that is a file in memory.
+struct Image(Vec<u8>);
+
+impl Disk for Image {
+    fn read(&mut self, sector: u64, data: &mut [u8; SECTOR_SIZE]) -> bool {
+        let start = sector as usize * SECTOR_SIZE;
+        match self.0.get(start..start + SECTOR_SIZE) {
+            Some(content) => {
+                data.copy_from_slice(content);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+fn run(program: &str, arguments: &[&str]) {
+    // The tools are outside the search path of normal users on some systems.
+    let path = format!(
+        "{}:/usr/sbin:/sbin",
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let output = Command::new(program)
+        .args(arguments)
+        .env("PATH", path)
+        .output()
+        .unwrap_or_else(|error| panic!("{program} cannot run: {error}"));
+    assert!(output.status.success(), "{program} failed: {output:?}");
+}
+
+/// Content that is different at every position.
+fn content(size: usize, seed: usize) -> Vec<u8> {
+    (0..size).map(|i| (i * 31 + i / 256 + seed) as u8).collect()
+}
+
+/// The size of a file that needs the second level of block numbers, whatever the size
+/// of the blocks is.
+const LARGE: usize = 5_000_000;
+
+/// Creates a disk with some files and directories, with tools that we have not
+/// written.
+fn image(block_size: usize) -> Image {
+    let folder: PathBuf = std::env::temp_dir().join(format!(
+        "larix-ext2-test-{}-{block_size}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&folder).unwrap();
+    let file = |name: &str| folder.join(name).to_str().unwrap().to_string();
+
+    fs::write(file("small"), b"Hello from a file.\n").unwrap();
+    fs::write(file("medium"), content(100_000, 1)).unwrap();
+    fs::write(file("large"), content(LARGE, 2)).unwrap();
+    let mut commands = format!(
+        "mkdir /notes\nmkdir /notes/old\nwrite {} /hello.txt\nwrite {} /notes/medium\n\
+         write {} /notes/old/large\nmkdir /many\n",
+        file("small"),
+        file("medium"),
+        file("large")
+    );
+    for i in 0..300 {
+        commands += &format!("write {} /many/file-with-a-long-name-{i}\n", file("small"));
+    }
+    commands += "rm /many/file-with-a-long-name-7\n";
+    fs::write(file("commands"), commands).unwrap();
+
+    let size = format!("-b{block_size}");
+    run(
+        "mke2fs",
+        &["-q", "-t", "ext2", &size, "-F", &file("disk"), "16M"],
+    );
+    run("debugfs", &["-w", "-f", &file("commands"), &file("disk")]);
+    let image = Image(fs::read(file("disk")).unwrap());
+    fs::remove_dir_all(&folder).unwrap();
+    image
+}
+
+fn read_all(volume: &mut Volume<Image>, path: &str) -> Vec<u8> {
+    let inode = volume.find(path).unwrap().unwrap();
+    let mut data = vec![0xee; inode.size as usize + 10];
+    let count = volume.read(&inode, 0, &mut data).unwrap();
+    data.truncate(count);
+    data
+}
+
+fn check_disk(block_size: usize) {
+    let mut volume = Volume::open(image(block_size)).unwrap();
+
+    assert_eq!(read_all(&mut volume, "/hello.txt"), b"Hello from a file.\n");
+    assert_eq!(read_all(&mut volume, "hello.txt"), b"Hello from a file.\n");
+    assert_eq!(read_all(&mut volume, "/notes/medium"), content(100_000, 1));
+    assert_eq!(
+        read_all(&mut volume, "//notes//old/large"),
+        content(LARGE, 2)
+    );
+
+    assert_eq!(volume.find("/missing").unwrap(), None);
+    assert_eq!(volume.find("/notes/missing/file").unwrap(), None);
+    assert_eq!(volume.find("/hello.txt/x"), Err(Error::NotADirectory));
+    assert!(volume.find("/").unwrap().unwrap().is_directory());
+    assert!(volume.find("/notes/old").unwrap().unwrap().is_directory());
+    assert!(volume.find("/hello.txt").unwrap().unwrap().is_file());
+
+    // Parts of a file, across the borders of blocks and behind the end.
+    let large = volume.find("/notes/old/large").unwrap().unwrap();
+    let expected = content(LARGE, 2);
+    for offset in [
+        0,
+        1,
+        1023,
+        4095,
+        12 * 1024 - 3,
+        300_000,
+        4_500_000,
+        LARGE - 5,
+    ] {
+        let mut part = [0; 9000];
+        let count = volume.read(&large, offset as u64, &mut part).unwrap();
+        assert_eq!(count, part.len().min(LARGE - offset));
+        assert_eq!(
+            part[..count],
+            expected[offset..offset + count],
+            "at {offset}"
+        );
+    }
+    assert_eq!(volume.read(&large, LARGE as u64, &mut [0; 10]), Ok(0));
+    assert_eq!(volume.read(&large, u64::MAX - 5, &mut [0; 10]), Ok(0));
+
+    // A directory with more entries than fit into one block, one of them deleted.
+    let many = volume.find("/many").unwrap().unwrap();
+    let mut names = Vec::new();
+    let mut position = 0;
+    while let Some((entry, next)) = volume.entry(&many, position).unwrap() {
+        names.push(String::from_utf8(entry.name().to_vec()).unwrap());
+        position = next;
+    }
+    assert_eq!(names.len(), 2 + 299, "{names:?}");
+    assert!(names.contains(&".".to_string()) && names.contains(&"..".to_string()));
+    assert!(names.contains(&"file-with-a-long-name-299".to_string()));
+    assert!(!names.contains(&"file-with-a-long-name-7".to_string()));
+    assert_eq!(volume.find("/many/file-with-a-long-name-7").unwrap(), None);
+    assert_eq!(
+        read_all(&mut volume, "/many/file-with-a-long-name-8"),
+        b"Hello from a file.\n"
+    );
+    assert_eq!(volume.entry(&large, 0).err(), Some(Error::NotADirectory));
+}
+
+#[test]
+fn small_blocks() {
+    check_disk(1024);
+}
+
+#[test]
+fn large_blocks() {
+    check_disk(4096);
+}
+
+#[test]
+fn other_disks() {
+    assert_eq!(Volume::open(Image(vec![0; 100])).err(), Some(Error::Disk));
+    assert_eq!(
+        Volume::open(Image(vec![0; 8192])).err(),
+        Some(Error::NotExt2)
+    );
+
+    // A disk on which block numbers point behind its end.
+    let mut damaged = image(1024);
+    damaged.0.truncate(1_000_000);
+    let mut volume = Volume::open(damaged).unwrap();
+    assert_eq!(volume.find("/notes/old/large").map(|_| ()), Ok(()));
+    let large = volume.find("/notes/old/large").unwrap().unwrap();
+    let mut data = vec![0; LARGE];
+    assert_eq!(volume.read(&large, 0, &mut data), Err(Error::Disk));
+}

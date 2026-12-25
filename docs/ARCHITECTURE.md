@@ -72,6 +72,12 @@ A test service crashes and hangs when it is asked to. Its caller checks that the
 
 **IOMMU:** a separate process alone does not fully contain a driver. A faulty driver could still tell its device to overwrite kernel memory through DMA. Isolation is complete only once the IOMMU limits which memory each device can reach. This is planned for phase 9.
 
+## Files
+
+The first format on disks is ext2, and the code for it will be a part of the file service ([D12](decisions/D12-file-system.md)). A write is done when the data is on the disk, and a program gets a handle for each file it opens.
+
+So far, there is the library `lib/ext2`, which reads files and directories from a disk in this format. It needs no operating system, so its tests run on a normal computer, against disks that the tools of Linux have created and filled. It cannot write yet, and there is no file service yet.
+
 ## CPU support
 
 x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.
@@ -174,7 +180,7 @@ docs/decisions/      one file per decision
 | [D9](decisions/D09-security-model.md) | Security model | accepted |
 | [D10](decisions/D10-system-calls-and-messaging.md) | System calls and messaging | accepted |
 | [D11](decisions/D11-driver-model.md) | Driver model | accepted |
-| D12 | File system | open |
+| [D12](decisions/D12-file-system.md) | File system | accepted |
 | D13 | C library and base programs | open |
 | D14 | Reference machine | open |
 | D15 | Updates and packages | open |

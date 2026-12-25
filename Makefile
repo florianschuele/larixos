@@ -133,7 +133,7 @@ rust-lint:
 
 # Run on this computer, not on LarixOS.
 rust-test:
-	+@$(CARGO) test --package larix --package keyboard --package interface-tool --lib --target $(HOST_TARGET) --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
+	+@$(CARGO) test --package larix --package keyboard --package ext2 --package interface-tool --lib --target $(HOST_TARGET) --locked --quiet >$(BUILD)/rust-test.log 2>&1 || \
 	    { cat $(BUILD)/rust-test.log; exit 1; }
 	@echo "Rust tests: passed"
 

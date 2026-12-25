@@ -52,7 +52,7 @@ Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, 
 On Ubuntu 24.04, install the tools:
 
 ```bash
-sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk curl xz-utils
+sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk e2fsprogs curl xz-utils
 ```
 
 Rust comes from [rustup](https://rustup.rs). It installs the right version by itself during the first build.
