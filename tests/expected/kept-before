@@ -1,0 +1,10 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^files: ready
+^keeper: the file is written
+!^keeper: the file has kept
+!^files: problem
+!^supervisor: files has
+^supervisor: keeper has ended with the result 0

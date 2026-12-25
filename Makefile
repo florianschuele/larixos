@@ -73,7 +73,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test interface-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -81,7 +81,7 @@ all: $(IMAGE)
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
 HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
-RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile tester blocks reader
+RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile tester blocks reader keeper
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
                  $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
                  $(wildcard interfaces/*.larix tests/interfaces/*.larix)
@@ -113,7 +113,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test interface-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -253,6 +253,27 @@ files-test: $(BUILD)/files.img $(UEFI_VARS)
 
 $(BUILD)/files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS)
+
+# A file that is written before a restart of the machine has the same content after
+# it. The machine starts twice with a disk that keeps what is written, and a tool that
+# we have not written checks the disk afterwards. The disk and the settings of the
+# firmware are copies, because other tests read the originals at the same time.
+KEPT_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files keeper)
+KEPT_DISK     := $(BUILD)/kept-data.img
+KEPT_VARS     := $(BUILD)/kept-vars.fd
+KEPT_FLAGS    := $(subst $(UEFI_VARS),$(KEPT_VARS),$(subst $(DATA_DISK),$(KEPT_DISK),$(filter-out -snapshot,$(QEMU_FLAGS))))
+
+kept-test: $(BUILD)/kept.img $(UEFI_VARS)
+	@cp $(DATA_DISK) $(KEPT_DISK)
+	@cp $(UEFI_VARS) $(KEPT_VARS)
+	@tests/boot.sh tests/expected/kept-before $(KERNEL) $(QEMU) $(KEPT_FLAGS) -drive format=raw,snapshot=on,file=$<
+	@tests/boot.sh tests/expected/kept-after $(KERNEL) $(QEMU) $(KEPT_FLAGS) -drive format=raw,snapshot=on,file=$<
+	@PATH=$$PATH:/usr/sbin:/sbin e2fsck -f -n $(KEPT_DISK) >$(BUILD)/kept-check.log 2>&1 || \
+	    { echo "kept test: FAILED, the disk has errors"; cat $(BUILD)/kept-check.log; exit 1; }
+	@echo "kept test: passed, the disk has no errors"
+
+$(BUILD)/kept.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS)
 
 # A service and a program that talk through code generated from a description.
 INTERFACE_PROGRAMS := $(addprefix $(BUILD)/programs/,starter calculator asker)

@@ -20,6 +20,7 @@ members = [
     "tests/programs/calculator",
     "tests/programs/echo",
     "tests/programs/fragile",
+    "tests/programs/keeper",
     "tests/programs/reader",
     "tests/programs/tester",
     "tools/interface",
@@ -42,6 +43,7 @@ default-members = [
     "tests/programs/calculator",
     "tests/programs/echo",
     "tests/programs/fragile",
+    "tests/programs/keeper",
     "tests/programs/reader",
     "tests/programs/tester",
 ]

@@ -87,7 +87,7 @@ All handles for open files lead to the channel of the file service. They differ 
 
 At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files. A request only says whether it worked, not why it did not.
 
-The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of the tests forgets what was written when it ends.
+The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards.
 
 ## CPU support
 
