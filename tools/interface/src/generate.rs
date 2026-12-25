@@ -11,6 +11,8 @@ fn rust_type(kind: Kind) -> String {
         Kind::Signed(size) => format!("i{}", size * 8),
         Kind::Bool => "bool".to_string(),
         Kind::Bytes(count) => format!("[u8; {count}]"),
+        Kind::Text(count) => format!("protocol::Text<{count}>"),
+        Kind::Handle(_) => "Option<larix::Handle>".to_string(),
     }
 }
 
@@ -21,12 +23,16 @@ fn type_name(name: &str) -> String {
         .collect()
 }
 
-/// Code that turns a value into the bytes of a message.
-fn encode(value: &str, kind: Kind) -> String {
+/// Code that adds a value to a message.
+fn put(writer: &str, value: &str, kind: Kind) -> String {
     match kind {
-        Kind::Bool => format!("[u8::from({value})]"),
-        Kind::Bytes(_) => value.to_string(),
-        _ => format!("{value}.to_le_bytes()"),
+        Kind::Bool => format!("{writer}.put([u8::from({value})]);"),
+        Kind::Bytes(_) => format!("{writer}.put({value});"),
+        Kind::Text(_) => format!("{writer}.put_text(&{value});"),
+        Kind::Handle(rights) => {
+            format!("{writer}.put_handle({value}, larix::Rights::from_bits({rights}));")
+        }
+        _ => format!("{writer}.put({value}.to_le_bytes());"),
     }
 }
 
@@ -35,6 +41,8 @@ fn decode(reader: &str, kind: Kind) -> String {
     match kind {
         Kind::Bool => format!("{reader}.take::<1>()[0] != 0"),
         Kind::Bytes(count) => format!("{reader}.take::<{count}>()"),
+        Kind::Text(count) => format!("{reader}.take_text::<{count}>()"),
+        Kind::Handle(_) => format!("{reader}.take_handle()"),
         _ => format!("{}::from_le_bytes({reader}.take())", rust_type(kind)),
     }
 }
@@ -124,7 +132,16 @@ fn write_module(code: &mut String, interface: &Interface) -> Result {
 
     for request in requests.iter().filter(|request| request.reply.len() > 1) {
         writeln!(code, "    /// What `{}` returns.", request.name)?;
-        writeln!(code, "    #[derive(Clone, Copy, Debug, PartialEq, Eq)]")?;
+        // A handle is neither copied nor compared.
+        if request
+            .reply
+            .iter()
+            .any(|field| matches!(field.kind, Kind::Handle(_)))
+        {
+            writeln!(code, "    #[derive(Debug)]")?;
+        } else {
+            writeln!(code, "    #[derive(Clone, Copy, Debug, PartialEq, Eq)]")?;
+        }
         writeln!(code, "    pub struct {} {{", reply_type(request))?;
         for field in &request.reply {
             writeln!(code, "        #[allow(missing_docs)]")?;
@@ -178,11 +195,11 @@ fn write_reply(code: &mut String, request: &Request) -> Result {
     let indent = "                ";
     writeln!(code, "{indent}reply.put(protocol::OK.to_le_bytes());")?;
     match &request.reply[..] {
-        [field] => writeln!(code, "{indent}reply.put({});", encode("value", field.kind))?,
+        [field] => writeln!(code, "{indent}{}", put("reply", "value", field.kind))?,
         fields => {
             for field in fields {
                 let value = format!("value.{}", field.name);
-                writeln!(code, "{indent}reply.put({});", encode(&value, field.kind))?;
+                writeln!(code, "{indent}{}", put("reply", &value, field.kind))?;
             }
         }
     }
@@ -240,20 +257,20 @@ fn write_client_function(code: &mut String, request: &Request) -> Result {
     for field in &request.fields {
         writeln!(
             code,
-            "            request.put({});",
-            encode(&field.name, field.kind)
+            "            {}",
+            put("request", &field.name, field.kind)
         )?;
     }
     let repeatable = request.repeatable;
     writeln!(code, "            let mut message = Message::new();")?;
     writeln!(
         code,
-        "            protocol::call(&self.channel, &request, {repeatable}, self.limit, &mut message)?;"
+        "            protocol::call(&self.channel, &mut request, {repeatable}, self.limit, &mut message)?;"
     )?;
     let changes = if request.reply.is_empty() { "" } else { "mut " };
     writeln!(
         code,
-        "            let {changes}reply = Reader::reply(&message);"
+        "            let {changes}reply = Reader::reply(&mut message);"
     )?;
     for field in &request.reply {
         writeln!(
@@ -311,7 +328,8 @@ const SERVE: &str =
                     service.caller(label);
                     let mut reply = Writer::new();
                     let free = waiting.iter_mut().find(|place| place.is_none());
-                    match (answer(service, message.data(), &mut reply), free) {
+                    let handles = protocol::take_handles(&mut message);
+                    match (answer(service, message.data(), handles, &mut reply), free) {
                         (Ok(true), _) => {}
                         (Ok(false), Some(place)) => {
                             let request = Writer::copy_of(message.data());
@@ -339,7 +357,8 @@ const SERVE: &str =
                 };
                 service.caller(*label);
                 let mut reply = Writer::new();
-                if let Ok(true) = answer(service, request.data(), &mut reply)
+                let handles = Default::default();
+                if let Ok(true) = answer(service, request.data(), handles, &mut reply)
                     && let Some((caller, _, _)) = place.take()
                 {
                     reply.finish(&mut message)?;
@@ -358,9 +377,10 @@ const ANSWER_START: &str =
     fn answer(
         service: &mut impl Service,
         data: &[u8],
+        handles: protocol::Handles,
         reply: &mut Writer,
     ) -> Result<bool, CallError> {
-        let mut request = Reader::new(data);
+        let mut request = Reader::new(data, handles);
         match u32::from_le_bytes(request.take()) {
             0 => {
                 request.finish()?;
@@ -429,8 +449,8 @@ mod tests {
             "reply.put([u8::from(value.was_on)]);",
             "pub fn switch(&self, on: bool, level: i16) -> Result<SwitchReply, CallError> {",
             "request.put(3_u32.to_le_bytes());",
-            "protocol::call(&self.channel, &request, true, self.limit, &mut message)?;",
-            "protocol::call(&self.channel, &request, false, self.limit, &mut message)?;",
+            "protocol::call(&self.channel, &mut request, true, self.limit, &mut message)?;",
+            "protocol::call(&self.channel, &mut request, false, self.limit, &mut message)?;",
             "Ok(SwitchReply { was_on, hours })",
         ];
         for part in expected {

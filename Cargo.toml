@@ -13,12 +13,14 @@ members = [
     "programs/hardware",
     "programs/hello",
     "programs/keys",
+    "services/files",
     "services/supervisor",
     "tests/programs/asker",
     "tests/programs/blocks",
     "tests/programs/calculator",
     "tests/programs/echo",
     "tests/programs/fragile",
+    "tests/programs/reader",
     "tests/programs/tester",
     "tools/interface",
 ]
@@ -33,12 +35,14 @@ default-members = [
     "programs/hardware",
     "programs/hello",
     "programs/keys",
+    "services/files",
     "services/supervisor",
     "tests/programs/asker",
     "tests/programs/blocks",
     "tests/programs/calculator",
     "tests/programs/echo",
     "tests/programs/fragile",
+    "tests/programs/reader",
     "tests/programs/tester",
 ]
 
@@ -49,6 +53,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+ext2 = { path = "lib/ext2" }
 interfaces = { path = "lib/interfaces" }
 larix = { path = "lib/larix" }
 

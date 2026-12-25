@@ -46,6 +46,15 @@ name = "ext2"
 version = "0.1.0"
 
 [[package]]
+name = "files"
+version = "0.1.0"
+dependencies = [
+ "ext2",
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "fragile"
 version = "0.1.0"
 dependencies = [
@@ -102,6 +111,14 @@ version = "0.1.0"
 
 [[package]]
 name = "pci"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "reader"
 version = "0.1.0"
 dependencies = [
  "interfaces",

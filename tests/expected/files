@@ -1,0 +1,9 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^files: ready
+^reader: all files have the right content
+!^files: problem
+!^supervisor: files has
+^supervisor: reader has ended with the result 0

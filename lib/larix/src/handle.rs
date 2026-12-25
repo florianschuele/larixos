@@ -59,6 +59,13 @@ impl Rights {
     pub const ADDRESS: Rights = Rights(1 << 8);
 }
 
+impl Rights {
+    /// The rights for these bits, as the kernel numbers them. For generated code.
+    pub const fn from_bits(bits: u64) -> Rights {
+        Rights(bits)
+    }
+}
+
 impl BitOr for Rights {
     type Output = Rights;
 

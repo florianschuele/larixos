@@ -80,6 +80,12 @@ pub enum Kind {
     Bool,
     /// This many bytes, whatever they mean.
     Bytes(usize),
+    /// A text of up to this many bytes. It always takes the room of the longest one,
+    /// and two bytes for its length.
+    Text(usize),
+    /// A handle that the receiver gets with these rights, as the kernel numbers
+    /// them, or none. It takes one byte in the message, which says whether it is there.
+    Handle(u64),
 }
 
 impl Kind {
@@ -87,7 +93,8 @@ impl Kind {
     pub fn size(self) -> usize {
         match self {
             Kind::Unsigned(size) | Kind::Signed(size) | Kind::Bytes(size) => size,
-            Kind::Bool => 1,
+            Kind::Bool | Kind::Handle(_) => 1,
+            Kind::Text(size) => size + 2,
         }
     }
 }

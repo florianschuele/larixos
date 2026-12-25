@@ -4,7 +4,7 @@
 use core::time::Duration;
 
 use crate::interface::{self, RECEIVED_CALL};
-use crate::{Error, Handle, Message, time};
+use crate::{Error, Handle, Message, Rights, time};
 
 /// Carries messages from programs to a service, and its replies back.
 #[derive(Debug)]
@@ -19,6 +19,13 @@ impl Channel {
     /// The handle, for example to make a copy.
     pub fn handle(&self) -> &Handle {
         &self.0
+    }
+
+    /// A second handle for a channel in which this program can receive, with a label.
+    /// The program gets the label with every call that uses this handle or a copy of
+    /// it, so it knows what the handle stands for. The label cannot be 0.
+    pub fn labelled(&self, rights: Rights, label: u64) -> Result<Handle, Error> {
+        interface::give_to_self_labelled(self.0.number(), rights.0, label).map(Handle::from_start)
     }
 
     /// Sends a message and waits for the reply, which replaces the message. Without a

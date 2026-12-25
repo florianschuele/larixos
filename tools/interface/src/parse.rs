@@ -36,7 +36,16 @@ fn is_name(word: &str) -> bool {
         && !TAKEN_NAMES.contains(&word)
 }
 
-/// "u32" is a number, and "bytes 512" is that many bytes.
+/// The rights of a handle, in the order of their bits in the kernel.
+const RIGHTS: [&str; 9] = [
+    "read", "write", "execute", "control", "give", "call", "notify", "receive", "address",
+];
+
+/// A message carries no more handles than this.
+const MOST_HANDLES: usize = 4;
+
+/// "u32" is a number, "bytes 512" is that many bytes, and "handle call" is a handle
+/// that allows calling.
 fn kind(words: &[&str]) -> Option<Kind> {
     Some(match words {
         ["u8"] => Kind::Unsigned(1),
@@ -49,6 +58,14 @@ fn kind(words: &[&str]) -> Option<Kind> {
         ["i64"] => Kind::Signed(8),
         ["bool"] => Kind::Bool,
         ["bytes", count] => Kind::Bytes(count.parse().ok().filter(|&count| count > 0)?),
+        ["text", count] => Kind::Text(count.parse().ok().filter(|&count| count > 0)?),
+        ["handle", rights @ ..] if !rights.is_empty() => {
+            let mut bits = 0;
+            for right in rights {
+                bits |= 1 << RIGHTS.iter().position(|name| name == right)?;
+            }
+            Kind::Handle(bits)
+        }
         _ => return None,
     })
 }
@@ -173,6 +190,18 @@ pub fn parse(text: &str) -> Result<Interface, Error> {
                 if size(fields) > LARGEST_MESSAGE {
                     return Err(fail("the fields do not fit into one message"));
                 }
+                let is_handle = |field: &&Field| matches!(field.kind, Kind::Handle(_));
+                if fields.iter().filter(is_handle).count() > MOST_HANDLES {
+                    return Err(fail("a message carries no more than four handles"));
+                }
+                // A handle can be sent only once, and is not kept for a caller that
+                // waits.
+                let sends_handle = request.fields.iter().any(|field| is_handle(&field));
+                if sends_handle && (request.repeatable || request.waits) {
+                    return Err(fail(
+                        "a request with a handle can neither be repeated nor wait",
+                    ));
+                }
             }
             _ => {
                 return Err(fail(
@@ -259,6 +288,25 @@ mod tests {
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: bytes 0").0, 3);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: bytes 1021").0, 3);
         assert!(parse("interface a 0.1\nrequest 1 b waits\nx: bytes 1020").is_ok());
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: text 0").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: handle").0, 3);
+        assert_eq!(mistake("interface a 0.1\nrequest 1 b\nx: handle fly").0, 3);
+        assert_eq!(
+            mistake("interface a 0.1\nrequest 1 b repeatable\nx: handle call").0,
+            3
+        );
+        assert_eq!(
+            mistake("interface a 0.1\nrequest 1 b waits\nx: handle call").0,
+            3
+        );
+        let handles = "x1: handle call\nx2: handle call\nx3: handle call\nx4: handle call\n";
+        let many = format!("interface a 0.1\nrequest 1 b\n{handles}x5: handle read");
+        assert_eq!(mistake(&many).0, 7);
+        let good =
+            "interface a 0.1\nrequest 1 b repeatable\nn: text 40\nreply\nh: handle read give";
+        let request = &parse(good).unwrap().requests[0];
+        assert_eq!(request.fields[0].kind, Kind::Text(40));
+        assert_eq!(request.reply[0].kind, Kind::Handle(1 << 0 | 1 << 4));
         assert_eq!(mistake("interface a 0.1\nreply").0, 2);
         assert_eq!(mistake("interface a 0.1\nrequest 1 b\nreply\nreply").0, 4);
         assert_eq!(mistake("interface a 0.1\nx: u8").0, 2);

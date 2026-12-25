@@ -11,8 +11,8 @@
 use core::fmt;
 use core::time::Duration;
 
-use crate::interface::LARGEST_MESSAGE;
-use crate::{Channel, Error, Message};
+use crate::interface::{LARGEST_MESSAGE, MOST_PASSED_HANDLES};
+use crate::{Channel, Error, Handle, Message, Rights};
 
 /// The service has answered the request.
 pub const OK: u32 = 0;
@@ -65,11 +65,55 @@ impl fmt::Display for CallError {
     }
 }
 
-/// Collects the bytes of a message.
+/// A text of limited length as a value in a message. It takes the same room in the
+/// message whatever its length is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Text<const N: usize> {
+    bytes: [u8; N],
+    length: usize,
+}
+
+impl<const N: usize> Text<N> {
+    /// Returns `None` if the text is too long.
+    pub fn new(text: &str) -> Option<Text<N>> {
+        Text::from_bytes(text.as_bytes())
+    }
+
+    /// The same for bytes that may not be a valid text, such as the name of a file.
+    pub fn from_bytes(text: &[u8]) -> Option<Text<N>> {
+        let mut bytes = [0; N];
+        bytes.get_mut(..text.len())?.copy_from_slice(text);
+        Some(Text {
+            bytes,
+            length: text.len(),
+        })
+    }
+
+    /// The bytes of the text.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+
+    /// The text. If its bytes are not a valid text, it is a question mark.
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(self.as_bytes()).unwrap_or("?")
+    }
+}
+
+/// The handles that travel with a message.
+pub type Handles = [Option<Handle>; MOST_PASSED_HANDLES];
+
+/// Takes the handles out of a received message.
+pub fn take_handles(message: &mut Message) -> Handles {
+    core::array::from_fn(|_| message.take_handle())
+}
+
+/// Collects the bytes and the handles of a message.
 #[derive(Debug)]
 pub struct Writer {
     data: [u8; LARGEST_MESSAGE],
     length: usize,
+    handles: [Option<(Handle, Rights)>; MOST_PASSED_HANDLES],
 }
 
 impl Writer {
@@ -78,6 +122,27 @@ impl Writer {
         Writer {
             data: [0; LARGEST_MESSAGE],
             length: 0,
+            handles: [const { None }; MOST_PASSED_HANDLES],
+        }
+    }
+
+    /// Adds a text. Its length comes first, then the room for the longest one.
+    pub fn put_text<const N: usize>(&mut self, text: &Text<N>) {
+        self.put((text.length as u16).to_le_bytes());
+        self.put(text.bytes);
+    }
+
+    /// Adds a handle that the receiver gets with these rights, or the note that there
+    /// is none. The handle is closed here once the message has been sent. More
+    /// handles than a message can carry are left out.
+    pub fn put_handle(&mut self, handle: Option<Handle>, rights: Rights) {
+        let free = self.handles.iter_mut().find(|place| place.is_none());
+        match (handle, free) {
+            (Some(handle), Some(place)) => {
+                *place = Some((handle, rights));
+                self.put([1]);
+            }
+            _ => self.put([0]),
         }
     }
 
@@ -102,8 +167,11 @@ impl Writer {
         self.length += N;
     }
 
-    /// Makes the collected bytes the data of a message.
-    pub fn finish(&self, message: &mut Message) -> Result<(), Error> {
+    /// Makes the collected bytes the data of a message, and attaches the handles.
+    pub fn finish(&mut self, message: &mut Message) -> Result<(), Error> {
+        for (handle, rights) in self.handles.iter_mut().filter_map(Option::take) {
+            message.attach(handle, rights)?;
+        }
         message.set_data(&self.data[..self.length])
     }
 }
@@ -120,22 +188,47 @@ impl Default for Writer {
 pub struct Reader<'a> {
     data: &'a [u8],
     failed: bool,
+    handles: Handles,
 }
 
 impl<'a> Reader<'a> {
-    /// Starts at the first byte of the data.
-    pub fn new(data: &'a [u8]) -> Reader<'a> {
+    /// Starts at the first byte of the data, with the handles that came with it.
+    pub fn new(data: &'a [u8], handles: Handles) -> Reader<'a> {
         Reader {
             data,
             failed: false,
+            handles,
         }
     }
 
     /// Starts behind the result at the beginning of a reply.
-    pub fn reply(message: &'a Message) -> Reader<'a> {
-        let mut reader = Reader::new(message.data());
+    pub fn reply(message: &'a mut Message) -> Reader<'a> {
+        let handles = take_handles(message);
+        let mut reader = Reader::new(message.data(), handles);
         reader.take::<4>();
         reader
+    }
+
+    /// Takes a text. One that is longer than its room, which no generated code sends,
+    /// counts as a mistake.
+    pub fn take_text<const N: usize>(&mut self) -> Text<N> {
+        let length = usize::from(u16::from_le_bytes(self.take()));
+        let bytes = self.take::<N>();
+        self.failed |= length > N;
+        Text {
+            bytes,
+            length: length.min(N),
+        }
+    }
+
+    /// Takes a handle, if the sender has attached one at this place.
+    pub fn take_handle(&mut self) -> Option<Handle> {
+        if self.take::<1>() == [0] {
+            return None;
+        }
+        let handle = self.handles.iter_mut().find_map(Option::take);
+        self.failed |= handle.is_none();
+        handle
     }
 
     /// Takes the bytes of the next value.
@@ -175,8 +268,8 @@ pub fn version(channel: &Channel, limit: Option<Duration>) -> Result<(u16, u16),
     let mut request = Writer::new();
     request.put(VERSION_REQUEST.to_le_bytes());
     let mut message = Message::new();
-    call(channel, &request, true, limit, &mut message)?;
-    let mut reply = Reader::reply(&message);
+    call(channel, &mut request, true, limit, &mut message)?;
+    let mut reply = Reader::reply(&mut message);
     let major = u16::from_le_bytes(reply.take());
     let minor = u16::from_le_bytes(reply.take());
     reply.finish()?;
@@ -188,7 +281,7 @@ pub fn version(channel: &Channel, limit: Option<Duration>) -> Result<(u16, u16),
 /// a time limit, the caller does not wait forever for a service that hangs.
 pub fn call(
     channel: &Channel,
-    request: &Writer,
+    request: &mut Writer,
     repeatable: bool,
     limit: Option<Duration>,
     message: &mut Message,
@@ -203,7 +296,7 @@ pub fn call(
         }
     }
     result?;
-    let mut reply = Reader::new(message.data());
+    let mut reply = Reader::new(message.data(), Default::default());
     match u32::from_le_bytes(reply.take()) {
         OK if !reply.failed => Ok(()),
         UNKNOWN_REQUEST => Err(CallError::UnknownRequest),
@@ -227,7 +320,7 @@ mod tests {
         assert_eq!(message.data().len(), 11);
         assert_eq!(message.data()[..3], [0x34, 0x12, 1]);
 
-        let mut reader = Reader::new(message.data());
+        let mut reader = Reader::new(message.data(), Default::default());
         assert_eq!(u16::from_le_bytes(reader.take()), 0x1234);
         assert_eq!(reader.take::<1>(), [1]);
         assert_eq!(

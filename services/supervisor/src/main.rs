@@ -64,7 +64,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 8] = [
+const PLANS: [Plan; 10] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -80,6 +80,14 @@ const PLANS: [Plan; 8] = [
         serves: Some(interfaces::disk::MAJOR),
         calls: None,
         device: Some(VIRTUAL_DISK),
+    },
+    Plan {
+        name: "files",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::files::MAJOR),
+        calls: Some(("disk", 0)),
+        device: None,
     },
     Plan {
         name: "hardware",
@@ -106,6 +114,14 @@ const PLANS: [Plan; 8] = [
         device: None,
     },
     // Programs that only tests use.
+    Plan {
+        name: "reader",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("files", 0)),
+        device: None,
+    },
     Plan {
         name: "blocks",
         ports: None,
@@ -222,7 +238,9 @@ impl System {
             process.give(line.handle(), Rights::CONTROL)?;
         }
         if let Some(channel) = self.channel(name) {
-            process.give(channel.handle(), Rights::RECEIVE | Rights::NOTIFY)?;
+            // With the last two rights, a service can make handles for its callers.
+            let rights = Rights::RECEIVE | Rights::NOTIFY | Rights::CALL | Rights::GIVE;
+            process.give(channel.handle(), rights)?;
         }
         if let Some((service, label)) = plan.calls
             && let Some(channel) = self.channel(service)

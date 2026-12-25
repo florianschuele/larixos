@@ -50,9 +50,10 @@ fn run() -> Result<u32, CallError> {
     expect(size.blocks == 32768, "size of the disk");
     let last = size.blocks - 1;
 
-    // The disk is empty at first.
-    let first = disk.read(0)?;
-    expect(first.done && first.data == [0; BLOCK_SIZE], "empty block");
+    // The disk has content, which this test overwrites in some places. The virtual
+    // machine forgets that when it ends.
+    let untouched = disk.read(3)?;
+    expect(untouched.done, "reading before any writing");
 
     // Blocks at both ends and in the middle, written in one order and read in another.
     let blocks = [0, 1, 2, 1000, 20000, last - 1, last];
@@ -72,7 +73,7 @@ fn run() -> Result<u32, CallError> {
     expect(disk.read(0)?.data == pattern(0, 0), "block before it");
     expect(disk.read(2)?.data == pattern(2, 0), "block behind it");
     expect(
-        disk.read(3)?.data == [0; BLOCK_SIZE],
+        disk.read(3)?.data == untouched.data,
         "block that was never written",
     );
 

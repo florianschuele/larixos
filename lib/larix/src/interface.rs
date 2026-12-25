@@ -153,6 +153,16 @@ pub fn give_to_self(handle: u64, rights: u64) -> Result<u64, Error> {
     unsafe { system_call(SystemCall::ProcessGive, [HANDLE_SELF, handle, rights, 0]) }
 }
 
+pub fn give_to_self_labelled(handle: u64, rights: u64, label: u64) -> Result<u64, Error> {
+    // SAFETY: No addresses.
+    unsafe {
+        system_call(
+            SystemCall::ProcessGive,
+            [HANDLE_SELF, handle, rights, label],
+        )
+    }
+}
+
 pub fn create_memory(size: u64) -> Result<u64, Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::MemoryCreate, [size, 0, 0, 0]) }

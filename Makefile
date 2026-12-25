@@ -73,7 +73,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test interface-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -81,7 +81,7 @@ all: $(IMAGE)
 # Programs in Rust. Cargo itself knows which files have changed. The + lets it share
 # the parallel jobs of make.
 HOST_TARGET   := $(shell uname -m)-unknown-linux-gnu
-RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci disk calculator asker fragile tester blocks
+RUST_PROGRAMS := hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile tester blocks reader
 RUST_FILES    := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml \
                  $(shell find drivers lib programs services tests/programs tools/interface -name '*.rs' -o -name Cargo.toml) \
                  $(wildcard interfaces/*.larix tests/interfaces/*.larix)
@@ -113,7 +113,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test interface-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -245,6 +245,15 @@ disk-test: $(BUILD)/disk.img $(UEFI_VARS)
 $(BUILD)/disk.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(DISK_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(DISK_PROGRAMS)
 
+# The file service, and a program that reads files and directories through it.
+FILES_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files reader)
+
+files-test: $(BUILD)/files.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/files $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS)
+
 # A service and a program that talk through code generated from a description.
 INTERFACE_PROGRAMS := $(addprefix $(BUILD)/programs/,starter calculator asker)
 
@@ -319,7 +328,8 @@ $(LIMINE_EFI): $(LIMINE_ARCHIVE)
 	@mkdir -p $(@D)
 	tar -xJf $< -C $(@D) --strip-components=1 -m limine-binary/BOOTX64.EFI
 
-IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys pci disk hardware hello)
+IMAGE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard keys pci disk files \
+                    hardware hello)
 
 $(IMAGE): $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(IMAGE_PROGRAMS)
@@ -330,11 +340,11 @@ $(UEFI_VARS): $(OVMF_VARS) | $(DATA_DISK)
 	@mkdir -p $(@D)
 	cp $< $@
 
-# A second, empty disk for the virtual machine. The first one only holds what the
-# boot loader reads.
-$(DATA_DISK):
+# A second disk for the virtual machine, with a file system and a few files. The first
+# one only holds what the boot loader reads.
+$(DATA_DISK): tools/make-data-disk.sh
 	@mkdir -p $(@D)
-	truncate -s 16M $@
+	tools/make-data-disk.sh $@
 
 # The font and the logo are converted to C code and then compiled like the rest.
 $(BUILD)/kernel/font.c: $(FONT) tools/bdf-to-c.awk

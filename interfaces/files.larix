@@ -1,0 +1,40 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the file service offers. A program opens a file or a directory by its path and
+# gets a handle that stands for it. The other requests go through that handle, which
+# the program can also give to others.
+#
+# So far, files can only be read.
+
+interface files 0.1
+
+# Opens what a path from the top directory leads to, such as "/notes/today".
+request 1 open repeatable
+    path: text 255
+    reply
+        found: bool
+        directory: bool
+        size: u64
+        file: handle call give
+
+# Reads up to 1000 bytes of the open file, from a position on. Returns how many
+# there were, which is less than asked for at the end of the file.
+request 2 read repeatable
+    offset: u64
+    wanted: u32
+    reply
+        count: u32
+        data: bytes 1000
+
+# Returns an entry of the open directory, and the position of the one behind it. A
+# listing starts at position 0.
+request 3 entry repeatable
+    position: u64
+    reply
+        found: bool
+        next: u64
+        name: text 255
+
+# Tells the file service that the handle is not used any more.
+request 4 close
