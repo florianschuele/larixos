@@ -19,7 +19,7 @@
 use core::time::Duration;
 
 use larix::println;
-use larix::protocol::{self, CallError};
+use larix::protocol::{self, CallError, Text};
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
 use larix::{DeviceMemory, Interrupts, Ports, Rights};
 
@@ -51,6 +51,8 @@ struct Plan {
     /// The PCI device that it drives: the numbers of its maker and of the product,
     /// and how much memory the device gets to read and write by itself.
     device: Option<(u16, u16, usize)>,
+    /// Whether it can ask the supervisor to end other programs.
+    ends_others: bool,
 }
 
 /// For the bus driver for PCI, this label marks a caller that can only look at the
@@ -64,7 +66,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 11] = [
+const PLANS: [Plan; 13] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -72,6 +74,7 @@ const PLANS: [Plan; 11] = [
         serves: Some(interfaces::pci::MAJOR),
         calls: None,
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "disk",
@@ -80,6 +83,7 @@ const PLANS: [Plan; 11] = [
         serves: Some(interfaces::disk::MAJOR),
         calls: None,
         device: Some(VIRTUAL_DISK),
+        ends_others: false,
     },
     Plan {
         name: "files",
@@ -88,6 +92,7 @@ const PLANS: [Plan; 11] = [
         serves: Some(interfaces::files::MAJOR),
         calls: Some(("disk", 0)),
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "hardware",
@@ -96,6 +101,7 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("pci", ONLY_LOOKING)),
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "keyboard",
@@ -104,6 +110,7 @@ const PLANS: [Plan; 11] = [
         serves: Some(interfaces::keyboard::MAJOR),
         calls: None,
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "keys",
@@ -112,6 +119,7 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("keyboard", 0)),
         device: None,
+        ends_others: false,
     },
     // Programs that only tests use.
     Plan {
@@ -121,6 +129,7 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("files", 0)),
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "keeper",
@@ -129,6 +138,25 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("files", 0)),
         device: None,
+        ends_others: false,
+    },
+    Plan {
+        name: "copier",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("files", 0)),
+        device: None,
+        ends_others: false,
+    },
+    Plan {
+        name: "breaker",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: None,
+        device: None,
+        ends_others: true,
     },
     Plan {
         name: "blocks",
@@ -137,6 +165,7 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("disk", 0)),
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "fragile",
@@ -145,6 +174,7 @@ const PLANS: [Plan; 11] = [
         serves: Some(interfaces::fragile::MAJOR),
         calls: None,
         device: None,
+        ends_others: false,
     },
     Plan {
         name: "tester",
@@ -153,6 +183,7 @@ const PLANS: [Plan; 11] = [
         serves: None,
         calls: Some(("fragile", 0)),
         device: None,
+        ends_others: false,
     },
 ];
 
@@ -228,8 +259,8 @@ impl System {
     }
 
     /// Gives a new process what its plan lists. A program expects its handles in this
-    /// order: ports, interrupt line, own channel, channel of the program it calls, and
-    /// then what the driver of a PCI device gets. Returns false if its device is
+    /// order: ports, interrupt line, own channel, channel of the program it calls,
+    /// channel of the supervisor, and then what the driver of a PCI device gets. Returns false if its device is
     /// missing.
     fn give(&self, name: &str, process: &Process) -> Result<bool, Error> {
         let Some((_, plan)) = Self::plan(name) else {
@@ -257,6 +288,11 @@ impl System {
                 0 => process.give(channel.handle(), Rights::CALL)?,
                 label => process.give_labelled(channel, Rights::CALL, label)?,
             };
+        }
+        // The supervisor receives requests in the channel in which the kernel reports
+        // the end of programs.
+        if plan.ends_others {
+            process.give(self.events.handle(), Rights::CALL)?;
         }
         match plan.device.map(|device| self.give_device(process, device)) {
             None | Some(Ok(true)) => Ok(true),
@@ -403,6 +439,25 @@ impl Child {
     }
 }
 
+/// The requests of the programs that can ask the supervisor for something.
+struct Requests<'a> {
+    children: &'a [Option<Child>],
+}
+
+impl interfaces::supervisor::Service for Requests<'_> {
+    fn end(&mut self, name: Text<32>) -> bool {
+        let running = self.children.iter().flatten().find_map(|child| {
+            match (&child.state, child.file.name() == name.as_str()) {
+                (State::Running(process), true) => Some(process),
+                _ => None,
+            }
+        });
+        // The kernel reports the end like every other one, and the program starts
+        // again from there.
+        running.is_some_and(|process| process.end().is_ok())
+    }
+}
+
 fn main() {
     if let Err(error) = run() {
         println!("supervisor: stopped, because {error}");
@@ -445,8 +500,13 @@ fn run() -> Result<(), Error> {
         let limit = shortest_pause.map_or(until_check, |pause| pause.min(until_check));
         let bits = match system.events.receive(&mut message, Some(limit)) {
             Ok(Received::Notification(bits)) => bits,
-            // Nobody else has this channel, so nobody can call.
-            Ok(Received::Call(_)) => 0,
+            Ok(Received::Call(caller)) => {
+                let mut requests = Requests {
+                    children: &children,
+                };
+                interfaces::supervisor::answer_call(&mut requests, &mut message, caller)?;
+                0
+            }
             Err(Error::TimeOver) => 0,
             Err(error) => return Err(error),
         };

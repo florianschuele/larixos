@@ -123,7 +123,7 @@ fn write_module(code: &mut String, interface: &Interface) -> Result {
     )?;
     writeln!(
         code,
-        "    use larix::{{Channel, Error, Message, Received}};\n"
+        "    use larix::{{Caller, Channel, Error, Message, Received}};\n"
     )?;
     writeln!(code, "    /// A new major version can change anything.")?;
     writeln!(code, "    pub const MAJOR: u16 = {major};")?;
@@ -367,6 +367,31 @@ const SERVE: &str =
             }
         }
         Ok(())
+    }
+
+    /// Answers one request, for a program that receives its messages by itself. A
+    /// request that the service cannot answer yet is refused.
+    pub fn answer_call(
+        service: &mut impl Service,
+        message: &mut Message,
+        caller: Caller<'_>,
+    ) -> Result<(), Error> {
+        service.caller(message.label());
+        let mut reply = Writer::new();
+        let handles = protocol::take_handles(message);
+        match answer(service, message.data(), handles, &mut reply) {
+            Ok(true) => {}
+            Ok(false) => {
+                reply = Writer::new();
+                reply.put(protocol::BUSY.to_le_bytes());
+            }
+            Err(_) => {
+                reply = Writer::new();
+                reply.put(protocol::BAD_MESSAGE.to_le_bytes());
+            }
+        }
+        reply.finish(message)?;
+        protocol::unless_gone(caller.reply(message))
     }
 
 ";

@@ -56,6 +56,8 @@ So far, the supervisor exists as the first program of the system. It starts the 
 
 The channel of a driver belongs to the supervisor and outlives a restart of the driver. After each start, the supervisor asks the driver for the version of its interface. A driver with another major version than expected stays off, and one that does not answer within a second counts as failed. When a driver will not run again, the supervisor closes its channel, so that callers get an error. Once a second, the supervisor asks every driver again. One that does not answer within a second is ended and counts as failed, like after a crash.
 
+The supervisor has a small interface of its own, in `interfaces/supervisor.larix`: a program that its list names for it can ask it to end another program, which then starts again as after a crash. So far, only a test uses this, to end the disk driver while files are copied.
+
 A test service crashes and hangs when it is asked to. Its caller checks that the service is there again each time, behind the same handle, and that a request which can be repeated succeeds although the service crashed while working on it.
 
 - **Supervisor:** a service starts every driver, and the kernel notifies it when one ends. It also asks every driver regularly whether it still answers, and ends one that does not.
@@ -87,7 +89,9 @@ All handles for open files lead to the channel of the file service. They differ 
 
 At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files. A request only says whether it worked, not why it did not.
 
-The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards.
+The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards. Another test copies a file again and again while the disk driver is ended three times. The file service notices nothing of it but the time it takes, because its requests to the driver are sent again, and all copies and the disk are right afterwards.
+
+The device can still work on a request when its driver is ended, and then writes into memory that the driver does not own any more. The virtual machine does not show this, and only the IOMMU will prevent it (phase 9).
 
 ## CPU support
 

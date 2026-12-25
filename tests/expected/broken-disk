@@ -1,0 +1,15 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+^files: ready
+^supervisor: disk was ended
+^supervisor: disk starts again at once
+^supervisor: disk starts again in 100 ms
+^supervisor: disk starts again in 200 ms
+^breaker: the disk driver was ended 3 times
+^copier: all copies have the right content
+!^files: problem
+!^supervisor: files has
+!^supervisor: disk has failed
+^supervisor: copier has ended with the result 0

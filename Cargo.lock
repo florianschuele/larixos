@@ -19,7 +19,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "breaker"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "calculator"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "copier"
 version = "0.1.0"
 dependencies = [
  "interfaces",

@@ -1,0 +1,22 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "breaker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+interfaces.workspace = true
+larix.workspace = true
+
+[lints]
+workspace = true
+
+# There is no test framework without an operating system underneath.
+[[bin]]
+name = "breaker"
+test = false
+bench = false
