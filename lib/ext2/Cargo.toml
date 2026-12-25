@@ -3,7 +3,7 @@
 
 [package]
 name = "ext2"
-description = "Reads disks in the ext2 format"
+description = "Reads and writes disks in the ext2 format"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -37,6 +37,10 @@ impl Disk for Blocks {
             _ => false,
         }
     }
+
+    fn write(&mut self, sector: u64, data: &[u8; SECTOR_SIZE]) -> bool {
+        matches!(self.0.write(sector, *data), Ok(true))
+    }
 }
 
 #[derive(Clone, Copy)]
