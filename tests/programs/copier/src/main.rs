@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Copies a file again and again for a few seconds, and compares each copy with the
-//! original. Meanwhile, the program `breaker` ends the disk driver several times. The
-//! copies have to be right all the same.
+//! original. Meanwhile, the program `breaker` ends the disk driver and the bus driver
+//! several times. The copies have to be right all the same.
 
 #![no_std]
 #![no_main]
@@ -18,8 +18,8 @@ use larix::{Channel, Handle, println};
 
 larix::main!(main);
 
-/// Longer than the program `breaker` needs for its work.
-const TIME: Duration = Duration::from_secs(4);
+/// Longer than the program `breaker` needs for these two drivers.
+const TIME: Duration = Duration::from_secs(6);
 const ORIGINAL: &str = "/notes/medium";
 
 fn main() {

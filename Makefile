@@ -73,7 +73,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-drivers-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -113,7 +113,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-drivers-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -275,24 +275,25 @@ kept-test: $(BUILD)/kept.img $(UEFI_VARS)
 $(BUILD)/kept.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS)
 
-# Ending the disk driver during a copy does not stop the copy from finishing
-# correctly. One program copies a file again and again, another one asks the
-# supervisor to end the disk driver meanwhile. The disk keeps what is written, so
-# that a tool that we have not written can check it afterwards.
-BROKEN_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files copier breaker)
+# Ending drivers during work does not stop the work from finishing correctly. One
+# program copies a file again and again, another one asks the supervisor to end the
+# disk driver, the bus driver and the keyboard driver meanwhile. Keys that are typed
+# afterwards still arrive. The disk keeps what is written, so that a tool that we
+# have not written can check it afterwards.
+BROKEN_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files keyboard keys copier breaker)
 BROKEN_DISK     := $(BUILD)/broken-data.img
 BROKEN_VARS     := $(BUILD)/broken-vars.fd
 BROKEN_FLAGS    := $(subst $(UEFI_VARS),$(BROKEN_VARS),$(subst $(DATA_DISK),$(BROKEN_DISK),$(filter-out -snapshot,$(QEMU_FLAGS))))
 
-broken-disk-test: $(BUILD)/broken-disk.img $(UEFI_VARS)
+broken-drivers-test: $(BUILD)/broken-drivers.img $(UEFI_VARS)
 	@cp $(DATA_DISK) $(BROKEN_DISK)
 	@cp $(UEFI_VARS) $(BROKEN_VARS)
-	@tests/boot.sh tests/expected/broken-disk $(KERNEL) $(QEMU) $(BROKEN_FLAGS) -drive format=raw,snapshot=on,file=$<
+	@tests/boot.sh tests/expected/broken-drivers $(KERNEL) $(QEMU) $(BROKEN_FLAGS) -drive format=raw,snapshot=on,file=$<
 	@PATH=$$PATH:/usr/sbin:/sbin e2fsck -f -n $(BROKEN_DISK) >$(BUILD)/broken-check.log 2>&1 || \
-	    { echo "broken-disk test: FAILED, the disk has errors"; cat $(BUILD)/broken-check.log; exit 1; }
-	@echo "broken-disk test: passed, the disk has no errors"
+	    { echo "broken-drivers test: FAILED, the disk has errors"; cat $(BUILD)/broken-check.log; exit 1; }
+	@echo "broken-drivers test: passed, the disk has no errors"
 
-$(BUILD)/broken-disk.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PROGRAMS) tools/make-image.sh
+$(BUILD)/broken-drivers.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PROGRAMS)
 
 # When the file service is ended, it forgets which files are open. A program finds

@@ -91,9 +91,11 @@ When the file service starts again after a failure, it has forgotten which files
 
 At most 32 files can be open at once, and the file service does not notice when a program ends without closing its files. A request only says whether it worked, not why it did not.
 
-The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards. Another test copies a file again and again while the disk driver is ended three times. The file service notices nothing of it but the time it takes, because its requests to the driver are sent again, and all copies and the disk are right afterwards.
+The disk of the tests is created during the build with a few files. A test program reads and changes them through the whole chain: file service, disk driver, bus driver, device. The virtual machine of most tests forgets what was written when it ends. One test keeps it: a program writes a file, the machine starts again, the program compares the content, and `e2fsck` checks the disk afterwards. Another test copies a file again and again while the disk driver, the bus driver and the keyboard driver are ended three times each. The file service notices nothing of it but the time it takes, because its requests to the disk driver are sent again, and all copies and the disk are right afterwards. Keys that are typed after that still arrive at the program that waited for them all the time.
 
 The device can still work on a request when its driver is ended, and then writes into memory that the driver does not own any more. The virtual machine does not show this, and only the IOMMU will prevent it (phase 9).
+
+When the bus driver starts again, it measures the registers of all devices again. For that, it switches each device off for a moment, also one whose driver is working. A request to the device can get lost in that moment. Its driver then does not answer any more, and the supervisor ends it and starts it again.
 
 
 ## Pipes

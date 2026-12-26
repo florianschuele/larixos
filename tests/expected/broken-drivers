@@ -1,0 +1,33 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+#
+# The typing starts when the keyboard driver has been ended three times and is
+# ready again.
+# Keys: l a r i x ret
+# Keys after: ^breaker: each driver was ended
+^files: ready
+^supervisor: disk was ended
+^supervisor: disk starts again at once
+^supervisor: disk starts again in 100 ms
+^supervisor: disk starts again in 200 ms
+^supervisor: pci was ended
+^supervisor: pci starts again at once
+^supervisor: pci starts again in 100 ms
+^supervisor: pci starts again in 200 ms
+^supervisor: keyboard was ended
+^supervisor: keyboard starts again at once
+^supervisor: keyboard starts again in 100 ms
+^supervisor: keyboard starts again in 200 ms
+^breaker: each driver was ended 3 times
+^copier: all copies have the right content
+^supervisor: copier has ended with the result 0
+!^files: problem
+!^keys: stopped
+!^supervisor: files has
+!^supervisor: keys has
+!^supervisor: disk has
+!^supervisor: pci has
+!^supervisor: keyboard has
+^larix$
