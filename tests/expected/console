@@ -1,7 +1,7 @@
 # Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 #
-# Read by boot.sh. The last line ends the test.
+# Read by boot.py. The last line ends the test.
 #
 # Types "hellp", corrects the last letter, and types a second line. A dot in the
 # pattern stands for the backspace character.

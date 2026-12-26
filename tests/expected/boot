@@ -1,7 +1,7 @@
 # Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 #
-# Read by boot.sh. The last line ends the test.
+# Read by boot.py. The last line ends the test.
 # The virtual machine has 256 MiB, and most of it must be free. The timer of its
 # local APIC runs at 1000 MHz. On a busy computer, the kernel measures too much,
 # but never too little.

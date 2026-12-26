@@ -1,7 +1,7 @@
 # Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 #
-# Read by boot.sh. The last line ends the test.
+# Read by boot.py. The last line ends the test.
 ^spy: reading the memory of the kernel
 ^PROGRAM CRASH: page fault
 Cause: reading from ffffffff80000000, but the access rights forbid it

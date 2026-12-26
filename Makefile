@@ -73,6 +73,9 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
+# Boots an image in QEMU and checks the messages on the serial port.
+BOOT := tests/boot.py
+
 .PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-drivers-test broken-files-test pipes-test console-test start-test priority-test lending-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
@@ -161,7 +164,7 @@ $(UNIT_TESTS): $(wildcard kernel/include/*.h) Makefile
 	$(CC) $(TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 boot-test: $(IMAGE) $(UEFI_VARS)
-	@tests/boot.sh tests/expected/boot $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE)
+	@$(BOOT) tests/expected/boot $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$(IMAGE)
 
 # Kernels with another file in place of kernel/main.c. Most of them crash on
 # purpose, one for each kind of crash in tests/crash.c.
@@ -177,11 +180,11 @@ kernel-test: $(KERNEL_TESTS)
 
 # Allocates and frees memory at random for one hour. Not part of "make check".
 endurance-test: $(BUILD)/test-kernels/memory-hour.img $(UEFI_VARS)
-	@BOOT_TIMEOUT=4500 tests/boot.sh tests/expected/memory $(BUILD)/test-kernels/memory-hour.elf \
+	@BOOT_TIMEOUT=4500 $(BOOT) tests/expected/memory $(BUILD)/test-kernels/memory-hour.elf \
 	    $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(KERNEL_TESTS): kernel-test-%: $(BUILD)/test-kernels/%.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/$* $(BUILD)/test-kernels/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/$* $(BUILD)/test-kernels/$*.elf $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(CRASHES:%=$(BUILD)/test-kernels/%.o): $(BUILD)/test-kernels/%.o: tests/crash.c
 $(BUILD)/test-kernels/registers.o: tests/registers.c
@@ -215,14 +218,14 @@ PROGRAM_CFLAGS := --target=x86_64-unknown-none-elf -std=c17 -ffreestanding -O2 -
                   -fno-asynchronous-unwind-tables -Ikernel/include
 
 program-test: $(BUILD)/programs.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/programs $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 # The supervisor as the first program. It starts programs that end in different ways,
 # and two files that cannot start.
 SUPERVISOR_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor hello count spy nowhere broken)
 
 supervisor-test: $(BUILD)/supervisor.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/supervisor $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/supervisor $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/supervisor.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PROGRAMS)
@@ -231,7 +234,7 @@ $(BUILD)/supervisor.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(SUPERVISOR_PRO
 RESTART_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor fragile tester)
 
 restart-test: $(BUILD)/restart.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/restart $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/restart $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/restart.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(RESTART_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(RESTART_PROGRAMS)
@@ -240,7 +243,7 @@ $(BUILD)/restart.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(RESTART_PROGRAMS)
 DISK_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk blocks)
 
 disk-test: $(BUILD)/disk.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/disk $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/disk $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/disk.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(DISK_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(DISK_PROGRAMS)
@@ -249,7 +252,7 @@ $(BUILD)/disk.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(DISK_PROGRAMS) tools
 FILES_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files reader)
 
 files-test: $(BUILD)/files.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/files $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/files $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS)
@@ -259,18 +262,10 @@ $(BUILD)/files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(FILES_PROGRAMS) too
 # we have not written checks the disk afterwards. The disk and the settings of the
 # firmware are copies, because other tests read the originals at the same time.
 KEPT_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files keeper)
-KEPT_DISK     := $(BUILD)/kept-data.img
-KEPT_VARS     := $(BUILD)/kept-vars.fd
-KEPT_FLAGS    := $(subst $(UEFI_VARS),$(KEPT_VARS),$(subst $(DATA_DISK),$(KEPT_DISK),$(filter-out -snapshot,$(QEMU_FLAGS))))
 
 kept-test: $(BUILD)/kept.img $(UEFI_VARS)
-	@cp $(DATA_DISK) $(KEPT_DISK)
-	@cp $(UEFI_VARS) $(KEPT_VARS)
-	@tests/boot.sh tests/expected/kept-before $(KERNEL) $(QEMU) $(KEPT_FLAGS) -drive format=raw,snapshot=on,file=$<
-	@tests/boot.sh tests/expected/kept-after $(KERNEL) $(QEMU) $(KEPT_FLAGS) -drive format=raw,snapshot=on,file=$<
-	@PATH=$$PATH:/usr/sbin:/sbin e2fsck -f -n $(KEPT_DISK) >$(BUILD)/kept-check.log 2>&1 || \
-	    { echo "kept test: FAILED, the disk has errors"; cat $(BUILD)/kept-check.log; exit 1; }
-	@echo "kept test: passed, the disk has no errors"
+	@tests/kept.py kept tests/expected/kept-before,tests/expected/kept-after $(KERNEL) \
+	    $(DATA_DISK) $(UEFI_VARS) $(QEMU) $(QEMU_FLAGS) -drive format=raw,snapshot=on,file=$<
 
 $(BUILD)/kept.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS)
@@ -281,17 +276,10 @@ $(BUILD)/kept.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(KEPT_PROGRAMS) tools
 # afterwards still arrive. The disk keeps what is written, so that a tool that we
 # have not written can check it afterwards.
 BROKEN_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files keyboard keys copier breaker)
-BROKEN_DISK     := $(BUILD)/broken-data.img
-BROKEN_VARS     := $(BUILD)/broken-vars.fd
-BROKEN_FLAGS    := $(subst $(UEFI_VARS),$(BROKEN_VARS),$(subst $(DATA_DISK),$(BROKEN_DISK),$(filter-out -snapshot,$(QEMU_FLAGS))))
 
 broken-drivers-test: $(BUILD)/broken-drivers.img $(UEFI_VARS)
-	@cp $(DATA_DISK) $(BROKEN_DISK)
-	@cp $(UEFI_VARS) $(BROKEN_VARS)
-	@tests/boot.sh tests/expected/broken-drivers $(KERNEL) $(QEMU) $(BROKEN_FLAGS) -drive format=raw,snapshot=on,file=$<
-	@PATH=$$PATH:/usr/sbin:/sbin e2fsck -f -n $(BROKEN_DISK) >$(BUILD)/broken-check.log 2>&1 || \
-	    { echo "broken-drivers test: FAILED, the disk has errors"; cat $(BUILD)/broken-check.log; exit 1; }
-	@echo "broken-drivers test: passed, the disk has no errors"
+	@tests/kept.py broken-drivers tests/expected/broken-drivers $(KERNEL) \
+	    $(DATA_DISK) $(UEFI_VARS) $(QEMU) $(QEMU_FLAGS) -drive format=raw,snapshot=on,file=$<
 
 $(BUILD)/broken-drivers.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PROGRAMS)
@@ -301,7 +289,7 @@ $(BUILD)/broken-drivers.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BROKEN_PRO
 REOPEN_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files reopener)
 
 broken-files-test: $(BUILD)/broken-files.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/broken-files $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/broken-files $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/broken-files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(REOPEN_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(REOPEN_PROGRAMS)
@@ -310,7 +298,7 @@ $(BUILD)/broken-files.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(REOPEN_PROGR
 PIPES_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pipes piper)
 
 pipes-test: $(BUILD)/pipes.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/pipes $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/pipes $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/pipes.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PIPES_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PIPES_PROGRAMS)
@@ -319,7 +307,7 @@ $(BUILD)/pipes.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PIPES_PROGRAMS) too
 CONSOLE_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor keyboard console liner)
 
 console-test: $(BUILD)/console.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/console $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/console $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/console.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(CONSOLE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(CONSOLE_PROGRAMS)
@@ -329,7 +317,7 @@ $(BUILD)/console.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(CONSOLE_PROGRAMS)
 START_PROGRAMS := $(addprefix $(BUILD)/programs/,supervisor pci disk files keyboard console launcher)
 
 start-test: $(BUILD)/start.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/start $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/start $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/start.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(START_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(START_PROGRAMS)
@@ -338,7 +326,7 @@ $(BUILD)/start.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(START_PROGRAMS) too
 INTERFACE_PROGRAMS := $(addprefix $(BUILD)/programs/,starter calculator asker)
 
 interface-test: $(BUILD)/interface.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/interface $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/interface $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/interface.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS)
@@ -350,13 +338,13 @@ PRIORITY_PROGRAMS := $(addprefix $(BUILD)/programs/,starter urgency)
 LENDING_PROGRAMS  := $(addprefix $(BUILD)/programs/,starter lending)
 
 priority-test: $(BUILD)/priority.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/priority $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/priority $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/priority.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PRIORITY_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PRIORITY_PROGRAMS)
 
 lending-test: $(BUILD)/lending.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/lending $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/lending $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/lending.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(LENDING_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(LENDING_PROGRAMS)
@@ -367,10 +355,10 @@ SPEED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter speed echo)
 BLOCKED_PROGRAMS := $(addprefix $(BUILD)/programs/,starter blocked echo)
 
 speed-test: $(BUILD)/speed.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/speed $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/speed $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 blocked-test: $(BUILD)/blocked.img $(UEFI_VARS)
-	@tests/boot.sh tests/expected/blocked $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+	@$(BOOT) tests/expected/blocked $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/blocked.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BLOCKED_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(BLOCKED_PROGRAMS)

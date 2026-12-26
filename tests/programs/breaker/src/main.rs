@@ -21,9 +21,6 @@ larix::main!(main);
 const TIMES: u32 = 3;
 const DRIVERS: [&str; 3] = ["disk", "pci", "keyboard"];
 
-/// Longer than the longest pause before a driver starts again. The test types only
-/// after the message that follows it, when the keyboard driver is ready again.
-const TIME_AFTER: Duration = Duration::from_secs(1);
 const TIME_BETWEEN: Duration = Duration::from_millis(700);
 
 fn main() {
@@ -44,7 +41,6 @@ fn run() -> Result<bool, CallError> {
             done &= supervisor.end(name)?;
         }
     }
-    larix::sleep(TIME_AFTER);
     let missing = Text::new("missing").ok_or(CallError::BadMessage)?;
     Ok(done && !supervisor.end(missing)?)
 }

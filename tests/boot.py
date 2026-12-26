@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+"""Boots an image in QEMU without a window and checks the messages of the kernel
+on the serial port.
+
+usage: boot.py EXPECTED KERNEL QEMU [QEMU_OPTION...]
+
+A file in tests/expected/ lists the messages, one pattern per line, as Python
+reads patterns. The last one ends the test. A restart ends QEMU, a hang ends at
+the time limit, which is BOOT_TIMEOUT seconds from the environment, or 180.
+
+A line that starts with "!" is a pattern for a message that must not appear.
+
+A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
+driver is ready. A line "# Keys after: PATTERN" names another message to wait
+for. The names are those of the "sendkey" command of QEMU.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NAME_ADDRESSES = ROOT / "tools" / "name-addresses.py"
+MEASUREMENTS = ROOT / "build" / "measurements.log"
+
+# After any of these messages, the kernel stops.
+END = "Larix cannot start|The system is halted|Another crash"
+# Tests print these when something happens that must not happen.
+WRONG = "NOT STOPPED|WRONG RESULT|WOKE UP"
+MEASUREMENT = r"^(speed|blocked): .* ns"
+KEYBOARD_READY = "^keyboard: ready"
+TIME_BETWEEN_LOOKS = 0.2
+
+
+class Expected:
+    """What a file in tests/expected/ asks for."""
+
+    def __init__(self, path):
+        self.patterns = []
+        self.forbidden = []
+        self.keys = []
+        self.keys_after = KEYBOARD_READY
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.startswith("# Keys: "):
+                self.keys = line.removeprefix("# Keys: ").split()
+            elif line.startswith("# Keys after: "):
+                self.keys_after = line.removeprefix("# Keys after: ")
+            elif line.startswith("!"):
+                self.forbidden.append(line[1:])
+            elif line and not line.startswith("#"):
+                self.patterns.append(line)
+
+
+def found(pattern, lines):
+    """Whether a pattern matches one of the lines."""
+    compiled = re.compile(pattern)
+    return any(compiled.search(line) for line in lines)
+
+
+def read_lines(path):
+    """The lines of a log. It can contain any bytes."""
+    text = path.read_bytes().decode("utf-8", errors="surrogateescape")
+    return text.replace("\r", "").splitlines()
+
+
+def visible(line):
+    """A line with its control characters made visible, as "cat -v" shows them."""
+
+    def shown(character):
+        if character.isprintable():
+            return character
+        if ord(character) < 0x80:
+            return "^" + chr(ord(character) ^ 0x40)
+        return "?"
+
+    return "".join(shown(character) for character in line)
+
+
+def run_qemu(command, expected, serial, qemu_log):
+    """Lets QEMU run until the last message appears, the kernel stops, QEMU ends
+    or the time is over."""
+    limit = time.monotonic() + float(os.environ.get("BOOT_TIMEOUT", "180"))
+    keys = list(expected.keys)
+    last = expected.patterns[-1] if expected.patterns else END
+    command = command + ["-display", "none", "-serial", f"file:{serial}", "-monitor", "stdio"]
+    with open(qemu_log, "wb") as errors:
+        qemu = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors
+        )
+        try:
+            while time.monotonic() < limit and qemu.poll() is None:
+                lines = read_lines(serial)
+                if found(last, lines) or found(END, lines):
+                    break
+                if keys and found(expected.keys_after, lines):
+                    for key in keys:
+                        qemu.stdin.write(f"sendkey {key}\n".encode())
+                    qemu.stdin.flush()
+                    keys = []
+                time.sleep(TIME_BETWEEN_LOOKS)
+        finally:
+            qemu.kill()
+            qemu.wait()
+
+
+def note_measurements(lines):
+    """Prints the measurements of a test, and keeps them in a file that holds the
+    newest value of each one."""
+    new = [line for line in lines if re.search(MEASUREMENT, line)]
+    if not new:
+        return
+    for line in new:
+        print(line)
+
+    def kind(line):
+        return re.sub(r"[0-9]+", "N", line)
+
+    kinds = {kind(line) for line in new}
+    old = []
+    if MEASUREMENTS.exists():
+        old = MEASUREMENTS.read_text(encoding="utf-8").splitlines()
+    kept = [line for line in old if kind(line) not in kinds]
+    MEASUREMENTS.parent.mkdir(parents=True, exist_ok=True)
+    MEASUREMENTS.write_text("".join(line + "\n" for line in kept + new), encoding="utf-8")
+
+
+def main():
+    if len(sys.argv) < 4:
+        print(f"usage: {sys.argv[0]} EXPECTED KERNEL QEMU [QEMU_OPTION...]", file=sys.stderr)
+        return 2
+    expected_path, kernel = sys.argv[1], sys.argv[2]
+    name = f"{Path(expected_path).name} test"
+    expected = Expected(expected_path)
+
+    with tempfile.TemporaryDirectory() as directory:
+        serial = Path(directory) / "serial.log"
+        qemu_log = Path(directory) / "qemu.log"
+        serial.write_bytes(b"")
+        run_qemu(sys.argv[3:], expected, serial, qemu_log)
+        named = subprocess.run(
+            [sys.executable, NAME_ADDRESSES, kernel],
+            input=serial.read_bytes(),
+            capture_output=True,
+            check=False,
+        )
+        lines = named.stdout.decode("utf-8", errors="surrogateescape").splitlines()
+        qemu_lines = read_lines(qemu_log)
+
+    failed = False
+    for pattern in expected.patterns:
+        if not found(pattern, lines):
+            print(f"{name}: missing message: {pattern}", file=sys.stderr)
+            failed = True
+    for pattern in expected.forbidden:
+        if found(pattern, lines):
+            print(f"{name}: message that must not appear: {pattern}", file=sys.stderr)
+            failed = True
+    for line in lines:
+        if re.search(WRONG, line):
+            print(visible(line), file=sys.stderr)
+            failed = True
+
+    if failed:
+        print(f"{name}: FAILED", file=sys.stderr)
+        for line in qemu_lines + lines:
+            print(visible(line), file=sys.stderr)
+        return 1
+    print(f"{name}: passed")
+    # Measurements are part of the result.
+    note_measurements(lines)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

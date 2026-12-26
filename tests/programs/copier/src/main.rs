@@ -18,8 +18,9 @@ use larix::{Channel, Handle, println};
 
 larix::main!(main);
 
-/// Longer than the program `breaker` needs for these two drivers.
-const TIME: Duration = Duration::from_secs(6);
+/// Longer than the program `breaker` needs for all of its work. The test types its
+/// keys when this program has ended.
+const TIME: Duration = Duration::from_secs(9);
 const ORIGINAL: &str = "/notes/medium";
 
 fn main() {
