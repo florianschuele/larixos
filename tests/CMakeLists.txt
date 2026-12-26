@@ -5,7 +5,7 @@
 
 # --- Checks of the source code -------------------------------------------------
 
-add_test(NAME rules COMMAND ${CMAKE_SOURCE_DIR}/tools/check-rules.sh)
+add_test(NAME rules COMMAND ${CMAKE_SOURCE_DIR}/tools/check-rules.py)
 
 file(GLOB kernel_c_files CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/kernel/*.c ${CMAKE_SOURCE_DIR}/kernel/boot/*.c

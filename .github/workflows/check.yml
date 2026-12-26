@@ -41,7 +41,7 @@ jobs:
         run: |
           {
             echo '```'
-            tools/kernel-size.sh build/larix.elf
+            tools/kernel-size.py build/larix.elf
             cat build/measurements.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

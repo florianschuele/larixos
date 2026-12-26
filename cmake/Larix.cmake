@@ -61,10 +61,10 @@ function(larix_image name)
     endif()
     add_custom_command(
         OUTPUT ${image}
-        COMMAND ${CMAKE_SOURCE_DIR}/tools/make-image.sh ${image} $<TARGET_FILE:kernel_${arg_KERNEL}>
+        COMMAND ${CMAKE_SOURCE_DIR}/tools/make-image.py ${image} $<TARGET_FILE:kernel_${arg_KERNEL}>
                 ${LARIX_LIMINE_EFI} ${LARIX_LIMINE_CONF} ${arg_PROGRAMS}
         DEPENDS kernel_${arg_KERNEL} ${LARIX_LIMINE_EFI} ${LARIX_LIMINE_CONF} ${arg_PROGRAMS}
-                ${CMAKE_SOURCE_DIR}/tools/make-image.sh ${rust}
+                ${CMAKE_SOURCE_DIR}/tools/make-image.py ${rust}
         VERBATIM)
     # Other folders can depend on a target, but not on a file that is made here.
     string(REPLACE "/" "_" target image_${name})

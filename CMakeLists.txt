@@ -62,14 +62,14 @@ set(LARIX_LOGO ${CMAKE_BINARY_DIR}/kernel/logo.c)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/kernel)
 add_custom_command(
     OUTPUT ${LARIX_FONT}
-    COMMAND awk -f ${CMAKE_SOURCE_DIR}/tools/bdf-to-c.awk
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/bdf-to-c.py
             ${CMAKE_SOURCE_DIR}/third_party/spleen/spleen-8x16.bdf > ${LARIX_FONT}
-    DEPENDS tools/bdf-to-c.awk third_party/spleen/spleen-8x16.bdf)
+    DEPENDS tools/bdf-to-c.py third_party/spleen/spleen-8x16.bdf)
 add_custom_command(
     OUTPUT ${LARIX_LOGO}
-    COMMAND awk -f ${CMAKE_SOURCE_DIR}/tools/logo-to-c.awk
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/logo-to-c.py
             ${CMAKE_SOURCE_DIR}/docs/logo-dark.svg > ${LARIX_LOGO}
-    DEPENDS tools/logo-to-c.awk docs/logo-dark.svg)
+    DEPENDS tools/logo-to-c.py docs/logo-dark.svg)
 
 # Everything of the kernel but its main file. The kernels for tests have another
 # main file and share the rest.
@@ -149,9 +149,9 @@ set(LARIX_DATA_DISK ${CMAKE_BINARY_DIR}/data.img)
 set(LARIX_PROGRAMS_ON_DISK ${LARIX_PROGRAMS_DIR}/teller)
 add_custom_command(
     OUTPUT ${LARIX_DATA_DISK}
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.sh ${LARIX_DATA_DISK}
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.py ${LARIX_DATA_DISK}
             ${LARIX_PROGRAMS_ON_DISK}
-    DEPENDS tools/make-data-disk.sh ${LARIX_PROGRAMS_ON_DISK})
+    DEPENDS tools/make-data-disk.py ${LARIX_PROGRAMS_ON_DISK})
 add_custom_target(machine_files ALL DEPENDS ${LARIX_UEFI_VARS} ${LARIX_DATA_DISK})
 
 # With -snapshot, QEMU only reads the files and forgets everything that is written.
@@ -195,7 +195,7 @@ gdb -q -x ${CMAKE_SOURCE_DIR}/tools/debug.gdb $<TARGET_FILE:kernel_larix>; kill 
 
 # Reports the size of the kernel.
 add_custom_target(size
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/kernel-size.sh ${LARIX_KERNEL}
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/kernel-size.py ${LARIX_KERNEL}
     DEPENDS kernel_larix
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
@@ -207,7 +207,7 @@ add_custom_target(check
     COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --output-on-failure
             --parallel ${processors} --label-exclude endurance
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_BINARY_DIR}/measurements.log
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/kernel-size.sh ${LARIX_KERNEL}
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/kernel-size.py ${LARIX_KERNEL}
     DEPENDS images machine_files rust_programs unit_tests
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     USES_TERMINAL)

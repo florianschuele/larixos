@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reads and changes files and directories through the file service. The disk of the
-//! tests is filled by tools/make-data-disk.sh, which says what has to be there.
+//! tests is filled by tools/make-data-disk.py, which says what has to be there.
 
 #![no_std]
 #![no_main]
