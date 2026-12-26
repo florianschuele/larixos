@@ -85,8 +85,11 @@ def broken_rules():
         ),
         (
             "C code belongs in kernel/, its tests in tests/, header files of the C library in"
-            " lib/c/include/",
-            files("*.c", "*.h", ":!kernel/", ":!tests/", ":!third_party/", ":!lib/c/include/"),
+            " lib/c/include/, and nothing but lib/c/variadic.c beside them",
+            files(
+                "*.c", "*.h", ":!kernel/", ":!tests/", ":!third_party/", ":!lib/c/include/",
+                ":!lib/c/variadic.c",
+            ),
         ),
         ("Rust code belongs outside the kernel", files("kernel/*.rs")),
         (

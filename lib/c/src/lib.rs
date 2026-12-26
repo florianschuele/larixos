@@ -19,6 +19,7 @@
 
 mod errno;
 mod files;
+mod format;
 mod processes;
 mod start;
 mod state;

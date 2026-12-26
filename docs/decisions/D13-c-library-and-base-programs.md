@@ -39,6 +39,8 @@ Five additions for phase 7 (2026-12-26):
 7. Ctrl+C: the console tells the shell, and the shell ends the program that it has started. A program cannot catch this or clean up first. The other choices were a message to the program itself, or Unix signals in the kernel.
 8. The current directory of a program is a text that the library keeps and puts in front of paths that do not start with a slash. A new program gets it from its starter, in the page with the arguments. The other choice was a handle for an open directory, relative to which the file service opens paths. That one protects: a program with such a handle reaches nothing above it. It can follow later, to confine programs.
 
+9. The printf family starts in one C file of our own, `lib/c/variadic.c`, which only takes the arguments apart. Rust does the formatting. This is the one exception to the rule that our own C is in the kernel only (D3). The other choice was an unfinished feature of the Rust compiler, which would have meant another compiler for all drivers and services (2026-12-26).
+
 ## Why
 
 - Learning is the first goal of the project, and phase 7 needs little: a shell, pipes, sending output into a file, and a few tools.

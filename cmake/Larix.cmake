@@ -62,7 +62,7 @@ function(larix_program_with_c_library name)
         # The library contains much that a single program does not use.
         -Wl,--gc-sections)
     target_link_libraries(program_${name} PRIVATE ${LARIX_C_LIBRARY})
-    add_dependencies(program_${name} rust_programs)
+    add_dependencies(program_${name} c_library)
     set_target_properties(program_${name} PROPERTIES
         OUTPUT_NAME ${name}
         RUNTIME_OUTPUT_DIRECTORY ${LARIX_PROGRAMS_DIR}

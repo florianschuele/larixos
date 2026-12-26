@@ -92,6 +92,20 @@ int main(int count, char *arguments[])
            "starting a missing program");
     expect(waitpid(child, &status, 0) == -1 && errno == ECHILD, "waiting for nothing");
 
+    // The printf family: numbers in several forms, padding, a star for the width,
+    // and a buffer that is too small.
+    char text[64];
+    int length = snprintf(text, sizeof text, "%d|%5s|%-4x|%03u|%c|%ld|%%|%#X|%*d|%.2s", -42, "ab",
+                          255U, 7U, 'z', 1234567890123L, 255U, 4, 9, "xyz");
+    expect(strcmp(text, "-42|   ab|ff  |007|z|1234567890123|%|0XFF|   9|xy") == 0, "a format");
+    expect(length == (int)strlen(text), "the length of a formatted text");
+    expect(snprintf(text, 4, "%s", "too long") == 8, "the length of a text without room");
+    expect(strcmp(text, "too") == 0, "a text that is cut off");
+    expect(snprintf(NULL, 0, "%+d %p", 5, (void *)0x1000) == 9, "a length without a buffer");
+    expect(printf("cdemo: %s has %d arguments\n", arguments[0], count) == 29, "printf");
+    expect(dprintf(STDERR_FILENO, "cdemo: %s\n", "to the place for errors") == 31, "dprintf");
+    expect(dprintf(12, "nothing") == -1 && errno == EBADF, "dprintf without a file");
+
     puts("cdemo: everything works");
     return 3;
 }

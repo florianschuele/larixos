@@ -34,7 +34,7 @@ File systems, network protocols and device drivers are not part of the kernel. T
 
 The kernel is written in C with a small amount of assembly. Drivers and services are written in Rust ([D3](decisions/D03-language.md)). The two languages meet only at the process boundary: they exchange messages and are never linked into the same program.
 
-Ported C code, such as a C library, may run outside the kernel. It is listed as an exception in [third_party](../third_party/README.md).
+Ported C code, such as a C library, may run outside the kernel. It is listed as an exception in [third_party](../third_party/README.md). Our own C outside the kernel is one file, `lib/c/variadic.c`: it takes the arguments of `printf` apart, which Rust cannot do ([D13](decisions/D13-c-library-and-base-programs.md)).
 
 ## Messaging
 
@@ -138,10 +138,11 @@ The supervisor gives the first such program the console three times, the file se
 
 The library `lib/c` gives programs in C the functions with their usual names. The build makes one file of it, `libc.a`, and links it to every such program. The header files are in `lib/c/include`.
 
-- **What is there:** `open`, `read`, `write`, `close`, `pipe`, `chdir`, `getcwd`, `posix_spawn`, `waitpid`, `exit`, `puts`, `putchar`, `strlen`, `strcmp`, the functions for plain memory such as `memcpy`, and `errno`. A program gets its arguments in `main`.
+- **What is there:** `open`, `read`, `write`, `close`, `pipe`, `chdir`, `getcwd`, `posix_spawn`, `waitpid`, `exit`, `puts`, `putchar`, `printf`, `dprintf`, `snprintf`, `strlen`, `strcmp`, the functions for plain memory such as `memcpy`, and `errno`. A program gets its arguments in `main`.
 - **A thin layer:** each function turns pointers and numbers from C into the values of `lib/unix` and calls it. Only this layer needs `unsafe` Rust. It keeps the table that gives open files their numbers.
+- **One C file:** a function that takes any number of arguments, such as `printf`, cannot be written in the Rust that the project uses. So `lib/c/variadic.c` takes these arguments apart, each one into a number of 64 bits, and a Rust function reads the format and writes the text. The build puts both parts into `libc.a`.
 - **No `fork`:** a program starts another one with `posix_spawn` ([D8](decisions/D08-unix-compatibility.md)). The new program gets the input, the output and the place for errors of its starter.
-- **Limits:** there is no `printf`, because a function with any number of arguments cannot be written in the Rust that the project uses. There is no `malloc` and no `FILE`. At most 16 files are open at once. `posix_spawn` takes no settings and no environment. Closing one of the three files from the start only gives up the number.
+- **Limits:** `printf` knows no numbers with a fraction, and at most 16 values in one call. There is no `malloc` and no `FILE`. At most 16 files are open at once. `posix_spawn` takes no settings and no environment. Closing one of the three files from the start only gives up the number.
 
 A test program in C uses all of this. The shell starts it from the disk in its test.
 

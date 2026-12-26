@@ -23,6 +23,8 @@ Which languages are used for the kernel, the drivers and the services, and where
 
 Option 1. The whole kernel is written in C, all drivers and services in Rust. They exchange only messages.
 
+One exception (2026-12-26): the C library has one C file of our own, which takes the arguments of `printf` apart (D13).
+
 ## Why
 
 - C maps directly to the machine, has mature tools and is used by most existing kernels and hardware documentation.

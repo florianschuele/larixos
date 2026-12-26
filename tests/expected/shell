@@ -31,6 +31,8 @@
 ^cdemo: argument 1 is one$
 ^cdemo: argument 2 is two$
 ^test$
+^cdemo: cdemo has 3 arguments$
+^cdemo: to the place for errors$
 ^cdemo: everything works$
 ^shell: cdemo has ended with the result 3$
 ^/notes$

@@ -124,11 +124,11 @@ foreach(program ${LARIX_RUST_PROGRAMS})
         ${CMAKE_SOURCE_DIR}/build/cargo/x86_64-unknown-none/release/${program}
         ${LARIX_PROGRAMS_DIR}/${program})
 endforeach()
-# The C library is written in Rust too (D13). Programs in C are linked to this file.
-set(LARIX_C_LIBRARY ${CMAKE_BINARY_DIR}/lib/libc.a)
-list(APPEND rust_files ${LARIX_C_LIBRARY})
+# The C library is written in Rust too (D13). Cargo builds this part of it.
+set(rust_c_library ${CMAKE_BINARY_DIR}/lib/libc-rust.a)
+list(APPEND rust_files ${rust_c_library})
 list(APPEND rust_copies COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    ${CMAKE_SOURCE_DIR}/build/cargo/x86_64-unknown-none/release/libc.a ${LARIX_C_LIBRARY})
+    ${CMAKE_SOURCE_DIR}/build/cargo/x86_64-unknown-none/release/libc.a ${rust_c_library})
 file(MAKE_DIRECTORY ${LARIX_PROGRAMS_DIR} ${CMAKE_BINARY_DIR}/test-kernels
     ${CMAKE_BINARY_DIR}/lib)
 add_custom_target(rust_programs ALL
@@ -137,6 +137,22 @@ add_custom_target(rust_programs ALL
     BYPRODUCTS ${rust_files}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Building the Rust programs")
+
+# The one C file of the C library takes the arguments of printf apart, which Rust
+# cannot do. Programs in C are linked to the file that holds both parts.
+set(LARIX_C_LIBRARY ${CMAKE_BINARY_DIR}/lib/libc.a)
+add_library(c_variadic OBJECT lib/c/variadic.c)
+target_compile_options(c_variadic PRIVATE
+    ${LARIX_TARGET} -std=c17 -ffreestanding -O2 -g ${LARIX_WARNINGS} ${LARIX_PATHS}
+    -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables)
+target_include_directories(c_variadic PRIVATE lib/c/include)
+add_custom_command(
+    OUTPUT ${LARIX_C_LIBRARY}
+    COMMAND ${CMAKE_COMMAND} -E copy ${rust_c_library} ${LARIX_C_LIBRARY}
+    COMMAND llvm-ar rs ${LARIX_C_LIBRARY} $<TARGET_OBJECTS:c_variadic>
+    DEPENDS ${rust_c_library} c_variadic $<TARGET_OBJECTS:c_variadic>
+    COMMAND_EXPAND_LISTS)
+add_custom_target(c_library DEPENDS ${LARIX_C_LIBRARY})
 
 # UEFI firmware for QEMU. It stores its settings in the second file, so each build
 # tree uses its own copy.
