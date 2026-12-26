@@ -8,8 +8,12 @@
 #include <stdint.h>
 
 #include "heap.h"
+#include "lock.h"
 #include "object.h"
 #include "pages.h"
+
+// How many pages are cleared without a pause.
+enum { PAGES_AT_ONCE = 64 };
 
 static struct memory *create(uint64_t physical, size_t pages, bool allocated)
 {
@@ -31,10 +35,17 @@ struct memory *memory_create(size_t pages)
     if (physical == 0) {
         return NULL;
     }
-    // Otherwise, a program could read what another one has left behind.
+    // Otherwise, a program could read what another one has left behind. Clearing
+    // much memory takes long, so more urgent threads get a chance in between. Nobody
+    // else knows these pages yet.
     uint64_t *words = memory_at(physical);
-    for (size_t i = 0; i < pages * PAGE_SIZE / sizeof(*words); i++) {
-        words[i] = 0;
+    for (size_t page = 0; page < pages; page++) {
+        if (page != 0 && page % PAGES_AT_ONCE == 0) {
+            kernel_pause();
+        }
+        for (size_t i = 0; i < PAGE_SIZE / sizeof(*words); i++) {
+            words[page * (PAGE_SIZE / sizeof(*words)) + i] = 0;
+        }
     }
     struct memory *memory = create(physical, pages, true);
     if (memory == NULL) {

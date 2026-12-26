@@ -53,6 +53,12 @@ void kernel_unlock(void)
     arch_allow_interrupts();
 }
 
+void kernel_pause(void)
+{
+    kernel_unlock();
+    kernel_lock();
+}
+
 void kernel_wait_for_interrupt(void)
 {
     release();

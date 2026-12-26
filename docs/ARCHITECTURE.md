@@ -146,7 +146,7 @@ Kernel code is never interrupted by another thread. So every kernel operation mu
 |---|---|---|
 | Times in system calls are in nanoseconds | 5b | done |
 | The checks report the longest time with interrupts blocked | 5b | done |
-| Long kernel operations are split up | 6 | planned |
+| Long kernel operations are split up | 6 | started |
 | A program gets its priority from the program that starts it | 6 | done |
 | A service runs with the priority of its most urgent caller | 6 | done |
 | The kernel lock serves the cores in the order in which they ask | 8 | planned |
@@ -161,6 +161,8 @@ A service is as urgent as its most urgent caller. Without this, a program of mid
 - **Lending:** a caller lends its priority to the thread that has received from the channel last, for as long as it waits. If that thread waits for a reply itself, the priority goes on to the service that it has called, through up to eight services.
 - **Giving back:** when a caller has its reply or gives up, the service gets the priority of its most urgent remaining caller, or its own.
 - **Limits:** a service that has never received yet gets nothing lent. A service that receives from several channels can lose what callers of another channel have lent it when it answers one. Both cost time, not correctness.
+
+Long work in the kernel releases the kernel lock for a moment at points where everything is in a valid state. Interrupts can occur there, and a more urgent thread can run. So far, only one operation does this: new memory is cleared in pieces of 256 KiB. Mapping and unmapping much memory, the end of a process with many mappings, and printing long texts still block for as long as they take.
 
 ## Programs and system calls
 

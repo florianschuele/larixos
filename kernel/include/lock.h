@@ -19,6 +19,11 @@
 void kernel_lock(void);
 void kernel_unlock(void);
 
+// Releases the lock for a moment in the middle of long work, so that interrupts can
+// occur and a more urgent thread can run. Everything must be in a valid state, and
+// can have changed afterwards. Only for threads, not while an interrupt is handled.
+void kernel_pause(void);
+
 // Releases the lock and sleeps until an interrupt has been handled.
 void kernel_wait_for_interrupt(void);
 
