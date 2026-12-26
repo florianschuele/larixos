@@ -125,7 +125,7 @@ A test types two lines and corrects one of them. A program reads them through th
 
 ## Programs for people
 
-The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-base-programs.md)). Its lower layer is the library `lib/unix`, for programs in Rust. It contains no `unsafe` code and builds on the library for drivers and services. The interface for C on top of it does not exist yet.
+The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-base-programs.md)). Its lower layer is the library `lib/unix`, for programs in Rust. It contains no `unsafe` code and builds on the library for drivers and services. The upper layer, `lib/c`, is the interface for programs in C.
 
 - **Five handles:** a program finds its input, its output, its place for errors, the file service and the pipe service at its first five places. Whoever starts it decides what the first three lead to: the console, a file or an end of a pipe. The program uses all of them in the same way and cannot tell them apart.
 - **Files:** a program opens and creates files by their path, and reads and writes where the last access has ended. The file service itself knows no positions, so the library keeps them.
@@ -135,6 +135,15 @@ The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-
 - **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes.
 
 The supervisor gives the first such program the console three times, the file service and the pipe service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
+
+The library `lib/c` gives programs in C the functions with their usual names. The build makes one file of it, `libc.a`, and links it to every such program. The header files are in `lib/c/include`.
+
+- **What is there:** `open`, `read`, `write`, `close`, `pipe`, `chdir`, `getcwd`, `posix_spawn`, `waitpid`, `exit`, `puts`, `putchar`, `strlen`, `strcmp`, the functions for plain memory such as `memcpy`, and `errno`. A program gets its arguments in `main`.
+- **A thin layer:** each function turns pointers and numbers from C into the values of `lib/unix` and calls it. Only this layer needs `unsafe` Rust. It keeps the table that gives open files their numbers.
+- **No `fork`:** a program starts another one with `posix_spawn` ([D8](decisions/D08-unix-compatibility.md)). The new program gets the input, the output and the place for errors of its starter.
+- **Limits:** there is no `printf`, because a function with any number of arguments cannot be written in the Rust that the project uses. There is no `malloc` and no `FILE`. At most 16 files are open at once. `posix_spawn` takes no settings and no environment. Closing one of the three files from the start only gives up the number.
+
+A test program in C uses all of this. The shell starts it from the disk in its test.
 
 The shell in `programs/shell` reads lines and runs the programs that they name. A name without a slash stands for the file with this name in `/bin`.
 

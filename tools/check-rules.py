@@ -84,8 +84,9 @@ def broken_rules():
             search("#include.*arch/|__x86_64|__amd64", "kernel/*.c", "kernel/*.h", ":!kernel/arch/"),
         ),
         (
-            "C code belongs in kernel/, its tests in tests/",
-            files("*.c", "*.h", ":!kernel/", ":!tests/", ":!third_party/"),
+            "C code belongs in kernel/, its tests in tests/, header files of the C library in"
+            " lib/c/include/",
+            files("*.c", "*.h", ":!kernel/", ":!tests/", ":!third_party/", ":!lib/c/include/"),
         ),
         ("Rust code belongs outside the kernel", files("kernel/*.rs")),
         (

@@ -102,6 +102,10 @@ larix_c_program(nowhere SOURCES programs/start.c programs/count.c
     LINK_OPTIONS -Wl,-e,0x8000000000000000)
 file(WRITE ${LARIX_PROGRAMS_DIR}/broken "This is only text.\n")
 
+# A program that uses the C library, and nothing of the kernel directly. The shell
+# starts it from the disk.
+larix_program_with_c_library(cdemo SOURCES programs/cdemo.c)
+
 set(programs
     starter math1 math2 count spy rights ender devices ping victim crowd1 crowd2 crowd3
     nowhere broken echo)
@@ -115,7 +119,8 @@ foreach(name ${crashes} registers memory threads preemption waiting user)
     larix_boot_test(${name} IMAGE test-kernels/${name} KERNEL ${name})
 endforeach()
 larix_image(test-kernels/leaks KERNEL leaks PROGRAMS ${programs})
-larix_boot_test(leaks IMAGE test-kernels/leaks KERNEL leaks)
+# The programs in it measure times and wait for interrupts of a device.
+larix_boot_test(leaks IMAGE test-kernels/leaks KERNEL leaks ALONE)
 
 # Not a part of the target "check".
 larix_image(test-kernels/memory-hour KERNEL memory-hour)
@@ -127,7 +132,7 @@ set_tests_properties(endurance PROPERTIES
     LABELS endurance ENVIRONMENT BOOT_TIMEOUT=4500 TIMEOUT 5000)
 
 larix_image(programs PROGRAMS ${programs})
-larix_boot_test(programs)
+larix_boot_test(programs ALONE)
 
 # The supervisor as the first program. It starts programs that end in different
 # ways, and two files that cannot start.

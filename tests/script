@@ -29,6 +29,9 @@ cat /notes/medium | grep there-is-no-such-text
 ls /bin | missing-program
 | grep nothing
 
+# A program in C, which uses the C library.
+cdemo one two
+
 # The current directory: programs start in it, and paths without a slash at the
 # start begin there.
 cd /notes

@@ -27,6 +27,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "c"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "calculator"
 version = "0.1.0"
 dependencies = [

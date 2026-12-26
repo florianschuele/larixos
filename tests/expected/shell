@@ -11,6 +11,7 @@
 ^shell$
 ^teller$
 ^grep$
+^cdemo$
 ^/hello\.txt$
 ^ls: /missing: there is nothing with this name$
 ^shell: ls has ended with the result 1$
@@ -26,6 +27,12 @@
 ^shell: grep has ended with the result 1$
 ^shell: missing-program: there is no such program$
 ^shell: a command is missing before \|, or there are too many$
+^cdemo: argument 0 is cdemo$
+^cdemo: argument 1 is one$
+^cdemo: argument 2 is two$
+^test$
+^cdemo: everything works$
+^shell: cdemo has ended with the result 3$
 ^/notes$
 ^found$
 ^/$

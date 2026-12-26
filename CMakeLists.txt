@@ -124,7 +124,13 @@ foreach(program ${LARIX_RUST_PROGRAMS})
         ${CMAKE_SOURCE_DIR}/build/cargo/x86_64-unknown-none/release/${program}
         ${LARIX_PROGRAMS_DIR}/${program})
 endforeach()
-file(MAKE_DIRECTORY ${LARIX_PROGRAMS_DIR} ${CMAKE_BINARY_DIR}/test-kernels)
+# The C library is written in Rust too (D13). Programs in C are linked to this file.
+set(LARIX_C_LIBRARY ${CMAKE_BINARY_DIR}/lib/libc.a)
+list(APPEND rust_files ${LARIX_C_LIBRARY})
+list(APPEND rust_copies COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_SOURCE_DIR}/build/cargo/x86_64-unknown-none/release/libc.a ${LARIX_C_LIBRARY})
+file(MAKE_DIRECTORY ${LARIX_PROGRAMS_DIR} ${CMAKE_BINARY_DIR}/test-kernels
+    ${CMAKE_BINARY_DIR}/lib)
 add_custom_target(rust_programs ALL
     COMMAND ${CARGO} build --release --locked --quiet
     ${rust_copies}
@@ -149,7 +155,7 @@ set(LARIX_DATA_DISK ${CMAKE_BINARY_DIR}/data.img)
 set(LARIX_PROGRAMS_ON_DISK
     ${LARIX_PROGRAMS_DIR}/teller ${LARIX_PROGRAMS_DIR}/shell ${LARIX_PROGRAMS_DIR}/cat
     ${LARIX_PROGRAMS_DIR}/ls ${LARIX_PROGRAMS_DIR}/grep
-    ${LARIX_PROGRAMS_DIR}/endless)
+    ${LARIX_PROGRAMS_DIR}/endless ${LARIX_PROGRAMS_DIR}/cdemo)
 add_custom_command(
     OUTPUT ${LARIX_DATA_DISK}
     COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.py ${LARIX_DATA_DISK}

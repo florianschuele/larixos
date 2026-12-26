@@ -1,0 +1,23 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "c"
+description = "The C library of LarixOS: the usual functions for programs in C, on top of the library unix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The build links this file to every program in C.
+[lib]
+crate-type = ["staticlib"]
+test = false
+bench = false
+
+[dependencies]
+larix.workspace = true
+unix.workspace = true
+
+[lints]
+workspace = true

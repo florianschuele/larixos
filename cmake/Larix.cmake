@@ -44,6 +44,31 @@ function(larix_c_program name)
         RUNTIME_OUTPUT_DIRECTORY ${LARIX_PROGRAMS_DIR})
 endfunction()
 
+# larix_program_with_c_library(NAME SOURCES ...)
+#
+# A program in C for LarixOS that uses the C library and its header files, and
+# nothing of the kernel. The target is program_NAME, the file is NAME in the folder
+# of the programs.
+function(larix_program_with_c_library name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES")
+    add_executable(program_${name} ${arg_SOURCES})
+    target_compile_options(program_${name} PRIVATE
+        ${LARIX_TARGET} -std=c17 -ffreestanding -O2 -g ${LARIX_WARNINGS} ${LARIX_PATHS}
+        -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables)
+    target_include_directories(program_${name} PRIVATE ${CMAKE_SOURCE_DIR}/lib/c/include)
+    target_link_options(program_${name} PRIVATE
+        ${LARIX_TARGET} -fuse-ld=lld -nostdlib -static
+        -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug
+        # The library contains much that a single program does not use.
+        -Wl,--gc-sections)
+    target_link_libraries(program_${name} PRIVATE ${LARIX_C_LIBRARY})
+    add_dependencies(program_${name} rust_programs)
+    set_target_properties(program_${name} PROPERTIES
+        OUTPUT_NAME ${name}
+        RUNTIME_OUTPUT_DIRECTORY ${LARIX_PROGRAMS_DIR}
+        LINK_DEPENDS ${LARIX_C_LIBRARY})
+endfunction()
+
 # larix_image(NAME [KERNEL KERNEL_NAME] [PROGRAMS ...])
 #
 # A disk image NAME.img that boots a kernel and gives it these programs, in this
