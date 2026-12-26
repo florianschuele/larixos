@@ -24,7 +24,9 @@ use larix::LoadError;
 use larix::protocol::CallError;
 
 pub use directory::{LONGEST_PATH, change_directory, current_directory};
-pub use file::{Directory, File, create, errors, input, list, open, output, pipe, remove};
+pub use file::{
+    Directory, File, create, errors, input, list, open, output, pipe, remove, watch_interrupt,
+};
 pub use lines::{LONGEST_LINE, Lines};
 pub use print::{print, print_error};
 pub use start::start;

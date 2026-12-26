@@ -304,6 +304,10 @@ const SERVICE_END: &str =
         /// Called for notifications, which arrive between two requests.
         fn notified(&mut self, _bits: u64) {}
 
+        /// Called each time after the waiting callers were asked again. What the
+        /// service has set for them in the meantime can be taken back here.
+        fn asked_again(&mut self) {}
+
         /// Whether the service wants to end. Asked after each message.
         fn stopped(&self) -> bool {
             false
@@ -365,6 +369,7 @@ const SERVE: &str =
                     protocol::unless_gone(channel.reply_later(caller, &mut message))?;
                 }
             }
+            service.asked_again();
         }
         Ok(())
     }

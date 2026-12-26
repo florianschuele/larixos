@@ -5,7 +5,9 @@
 //! to, with the requests that files and pipes have.
 //!
 //! It shows what is typed and lets the person at the keyboard correct the line with
-//! backspace. A program that reads gets a line only when Enter has ended it.
+//! backspace. A program that reads gets a line only when Enter has ended it. Ctrl+D
+//! ends the input, and Ctrl+C stops what is going on: the readers get nothing more,
+//! and the shell that has asked for it is notified.
 //!
 //! The keyboard driver notifies the console when keys have arrived, and the console
 //! then fetches them. So it never waits for the keyboard, and programs can write
@@ -29,6 +31,9 @@ const LARGEST_PIECE: usize = 1000;
 
 const ENTER: char = '\n';
 const BACKSPACE: char = '\x08';
+/// What the keyboard driver sends for Ctrl+C and Ctrl+D.
+const INTERRUPT: char = '\x03';
+const END_OF_INPUT: char = '\x04';
 /// Moves one place back, covers the character there with a space, and moves back
 /// again.
 const ERASE: &[u8] = b"\x08 \x08";
@@ -43,6 +48,13 @@ struct Console {
     room: [u8; ROOM],
     first: usize,
     count: usize,
+    /// Ctrl+D was typed at the start of a line. The next reader that finds nothing
+    /// gets 0 bytes, which says that the input has ended.
+    ended: bool,
+    /// Ctrl+C was typed just now. The readers that wait get 0 bytes.
+    interrupted: bool,
+    /// Who wants a notification for Ctrl+C, and with which bits.
+    watcher: Option<(Channel, u64)>,
 }
 
 impl Console {
@@ -57,22 +69,45 @@ impl Console {
         }
     }
 
+    /// Moves the first bytes of the line that is being typed to the complete ones.
+    /// Returns false if there is no room for them.
+    fn hand_over(&mut self, length: usize) -> bool {
+        if ROOM - self.count < length {
+            return false;
+        }
+        for (i, byte) in self.line[..length].iter().enumerate() {
+            self.room[(self.first + self.count + i) % ROOM] = *byte;
+        }
+        self.count += length;
+        self.line_length = 0;
+        true
+    }
+
     /// Takes one typed character into the line, and shows what it changes.
     fn typed(&mut self, character: char) {
         match character {
             ENTER => {
                 // A line for which there is no room stays as it is. Enter works again
                 // when a program has read.
-                if ROOM - self.count <= self.line_length {
-                    return;
-                }
                 self.line[self.line_length] = b'\n';
-                for (i, byte) in self.line[..=self.line_length].iter().enumerate() {
-                    self.room[(self.first + self.count + i) % ROOM] = *byte;
+                if self.hand_over(self.line_length + 1) {
+                    print_bytes(b"\n");
                 }
-                self.count += self.line_length + 1;
+            }
+            END_OF_INPUT if self.line_length == 0 => self.ended = true,
+            END_OF_INPUT => {
+                self.hand_over(self.line_length);
+            }
+            INTERRUPT => {
+                print_bytes(b"^C\n");
                 self.line_length = 0;
-                print_bytes(b"\n");
+                self.count = 0;
+                self.ended = false;
+                self.interrupted = true;
+                if let Some((watcher, bits)) = &self.watcher {
+                    // The program that has asked can be gone.
+                    let _ = watcher.notify(*bits);
+                }
             }
             BACKSPACE => {
                 if self.line_length == 0 {
@@ -108,14 +143,21 @@ impl Console {
 /// returns nothing is called again later, with the same values.
 impl Service for Console {
     fn read(&mut self, _position: u64, wanted: u32) -> Option<ReadReply> {
-        if self.count == 0 && wanted != 0 {
-            return None;
-        }
         let mut reply = ReadReply {
             done: true,
             count: 0,
             data: [0; LARGEST_PIECE],
         };
+        if self.count == 0 && wanted != 0 {
+            if self.interrupted {
+                return Some(reply);
+            }
+            if !self.ended {
+                return None;
+            }
+            self.ended = false;
+            return Some(reply);
+        }
         // Not more than one line at a time, as programs expect it from a terminal.
         let most = self.count.min(wanted as usize).min(LARGEST_PIECE);
         let mut count = 0;
@@ -143,9 +185,20 @@ impl Service for Console {
         true
     }
 
+    fn watch_interrupt(&mut self, watcher: Option<Handle>, bits: u64) -> bool {
+        self.watcher = watcher.map(|handle| (Channel::from(handle), bits));
+        self.watcher.is_some()
+    }
+
     /// The only notifications come from the keyboard driver, when keys have arrived.
     fn notified(&mut self, _bits: u64) {
         self.take_keys();
+    }
+
+    /// The readers that waited when Ctrl+C was typed have their answer now. Later
+    /// ones wait again.
+    fn asked_again(&mut self) {
+        self.interrupted = false;
     }
 }
 
@@ -165,6 +218,9 @@ fn run() -> Result<(), Error> {
         room: [0; ROOM],
         first: 0,
         count: 0,
+        ended: false,
+        interrupted: false,
+        watcher: None,
     };
     println!("console: ready");
     // Keys that were typed before this start are waiting in the driver.

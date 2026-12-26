@@ -8,6 +8,7 @@ const RELEASED: u8 = 0x80; // This bit is set when a key comes up.
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
 const CAPS_LOCK: u8 = 0x3a;
+const CONTROL: u8 = 0x1d; // The right one sends the same code as an additional key.
 const EXTENDED: u8 = 0xe0;
 
 /// A row of keys from left to right: the code of the first one, and the characters
@@ -29,6 +30,8 @@ pub struct Decoder {
     left_shift: bool,
     right_shift: bool,
     caps_lock: bool,
+    left_control: bool,
+    right_control: bool,
     /// The next code belongs to an additional key.
     extended: bool,
 }
@@ -40,27 +43,34 @@ impl Decoder {
             left_shift: false,
             right_shift: false,
             caps_lock: false,
+            left_control: false,
+            right_control: false,
             extended: false,
         }
     }
 
     /// Takes the next code. Returns the typed character if there is one. Enter is
-    /// `\n` and backspace is `\x08`.
+    /// `\n` and backspace is `\x08`. A letter with the control key is the character
+    /// with the number of the letter in the alphabet: 3 for C and 4 for D.
     pub fn decode(&mut self, code: u8) -> Option<char> {
         // Additional keys, such as the arrows, send this code first and then the one
-        // of an older key. None of them is supported yet.
+        // of an older key. Only the right control key is supported.
         if code == EXTENDED {
             self.extended = true;
             return None;
         }
         if self.extended {
             self.extended = false;
+            if code & !RELEASED == CONTROL {
+                self.right_control = code & RELEASED == 0;
+            }
             return None;
         }
 
         let down = code & RELEASED == 0;
         let key = code & !RELEASED;
         match key {
+            CONTROL => self.left_control = down,
             LEFT_SHIFT => self.left_shift = down,
             RIGHT_SHIFT => self.right_shift = down,
             CAPS_LOCK if down => self.caps_lock = !self.caps_lock,
@@ -76,6 +86,9 @@ impl Decoder {
             let Some(&plain) = key.checked_sub(first).and_then(|i| normal.get(i as usize)) else {
                 continue;
             };
+            if (self.left_control || self.right_control) && plain.is_ascii_lowercase() {
+                return Some((plain & 0x1f) as char);
+            }
             // Caps lock only affects letters.
             let mut shift = self.left_shift || self.right_shift;
             if self.caps_lock && plain.is_ascii_lowercase() {
@@ -123,11 +136,26 @@ mod tests {
     }
 
     #[test]
+    fn control_key() {
+        assert_eq!(
+            typed(b"\x1d\x2e\xae\x9d\x2e"),
+            "\x03c",
+            "left control and C"
+        );
+        assert_eq!(
+            typed(b"\xe0\x1d\x20\xe0\x9d\x20"),
+            "\x04d",
+            "right control and D"
+        );
+        assert_eq!(typed(b"\x1d\x02\x9d"), "1", "only letters change");
+    }
+
+    #[test]
     fn keys_without_a_character() {
         // An arrow key, also with the extra shift codes that some keyboards add.
         assert_eq!(typed(b"\xe0\x48\xe0\xc8\x1e"), "a");
         assert_eq!(typed(b"\xe0\x2a\xe0\x48\xe0\xc8\xe0\xaa\x1e"), "a");
         assert_eq!(typed(b"\xe1\x1d\x45\xe1\x9d\xc5\x1e"), "a", "pause key");
-        assert_eq!(typed(b"\x01\x3b\x1d\x38\x54\x7f\x00\xff\x1e"), "a");
+        assert_eq!(typed(b"\x01\x3b\x38\x54\x7f\x00\xff\x1e"), "a");
     }
 }

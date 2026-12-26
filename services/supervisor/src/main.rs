@@ -65,6 +65,8 @@ struct Plan {
     /// output and its place for errors, the file service and the pipe service. It can
     /// give all of them on to the programs that it starts.
     at_console: bool,
+    /// Whether it starts again when it has finished, like the shell at the console.
+    stays_on: bool,
 }
 
 /// For the bus driver for PCI, this label marks a caller that can only look at the
@@ -89,6 +91,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "disk",
@@ -100,6 +103,7 @@ const PLANS: [Plan; 21] = [
         device: Some(VIRTUAL_DISK),
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "files",
@@ -111,6 +115,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "pipes",
@@ -122,6 +127,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "hardware",
@@ -133,6 +139,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "keyboard",
@@ -144,6 +151,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "console",
@@ -155,6 +163,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "keys",
@@ -166,6 +175,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     // Programs that only tests use.
     Plan {
@@ -178,6 +188,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "keeper",
@@ -189,6 +200,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "copier",
@@ -200,6 +212,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "breaker",
@@ -211,6 +224,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: true,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "reopener",
@@ -222,6 +236,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: true,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "piper",
@@ -233,6 +248,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "liner",
@@ -244,6 +260,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "launcher",
@@ -255,6 +272,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: true,
+        stays_on: false,
     },
     Plan {
         name: "shell",
@@ -266,6 +284,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: true,
+        stays_on: true,
     },
     Plan {
         name: "scripter",
@@ -277,6 +296,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: true,
+        stays_on: false,
     },
     Plan {
         name: "blocks",
@@ -288,6 +308,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "fragile",
@@ -299,6 +320,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
     Plan {
         name: "tester",
@@ -310,6 +332,7 @@ const PLANS: [Plan; 21] = [
         device: None,
         ends_others: false,
         at_console: false,
+        stays_on: false,
     },
 ];
 
@@ -534,7 +557,12 @@ impl Child {
         let name = self.file.name();
         println!("supervisor: {name} {end}");
         if end == End::Exit(0) {
-            return Ok(false);
+            let stays_on = System::plan(name).is_some_and(|(_, plan)| plan.stays_on);
+            if stays_on {
+                println!("supervisor: {name} starts again at once");
+                self.state = State::Paused(larix::now());
+            }
+            return Ok(stays_on);
         }
 
         let now = larix::now();

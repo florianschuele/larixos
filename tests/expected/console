@@ -5,8 +5,8 @@
 #
 # Types "hellp", corrects the last letter, and types a second line. A dot in the
 # pattern stands for the backspace character.
-# Keys: h e l l p backspace o ret shift-l a r i x shift-1 ret
 # Keys after: ^liner: type two lines
+# Keys: h e l l p backspace o ret shift-l a r i x shift-1 ret
 ^keyboard: ready
 ^console: ready
 ^liner: type two lines

@@ -8,11 +8,15 @@
 # files, so a program can use the console where it expects an open file. The
 # position has no meaning for the console.
 
-interface console 0.1
+interface console 0.2
 
 # Takes up to 1000 bytes of what was typed, but not more than one line. It waits
 # until a line is complete, so that the person at the keyboard can still correct it.
 # The line ends with the byte 10. Who asks for less gets the line in several pieces.
+#
+# Ctrl+D ends the input: the reader gets what is typed so far, and 0 bytes if that
+# is nothing. Ctrl+C throws away what is typed and not read, and all readers that
+# wait get 0 bytes.
 request 2 read waits
     position: u64
     wanted: u32
@@ -29,5 +33,14 @@ request 5 write
     position: u64
     count: u32
     data: bytes 1000
+    reply
+        done: bool
+
+# Asks for a notification with these bits whenever Ctrl+C is typed. Only the last
+# program that has asked gets it. A shell uses this to end the programs that it has
+# started.
+request 16 watch_interrupt
+    watcher: handle notify
+    bits: u64
     reply
         done: bool

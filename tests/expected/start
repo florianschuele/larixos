@@ -5,8 +5,8 @@
 #
 # Types one line for each of the two runs of the program. The console keeps the
 # second one until the second run reads it.
-# Keys: f i r s t ret s e c o n d ret
 # Keys after: ^teller: argument 2 is two words
+# Keys: f i r s t ret s e c o n d ret
 ^teller: argument 0 is teller
 ^teller: argument 1 is one
 ^teller: argument 2 is two words

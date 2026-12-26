@@ -115,9 +115,11 @@ A test sends bytes through pipes with one program. The shell connects programs w
 The console is the keyboard and the screen as one place to read from and to write to ([D13](decisions/D13-c-library-and-base-programs.md)). The service in `services/console` offers the interface in `interfaces/console.larix`. Reading, writing and closing have the same numbers and fields as for files, so a program cannot tell the console from a file or a pipe.
 
 - **Typing:** the console shows what is typed, and backspace corrects the line. A program that reads gets a line only when Enter has ended it, never more than one line at a time, and can take a line in pieces.
+- **Ctrl+D** ends the input: the reader gets what is typed so far, and 0 bytes if that is nothing, which programs take as the end of a file.
+- **Ctrl+C** stops what is going on. The console throws away what is typed and not read, the readers that wait get 0 bytes, and the console notifies the shell, which has asked for that. The shell ends the programs of the line that is running, because only it knows which ones it has started ([D13](decisions/D13-c-library-and-base-programs.md)). A program cannot catch this or clean up first. One that reads the console sees the end of its input and can end by itself before that.
 - **Keys:** the console must not wait for the keyboard, because programs write while nobody types. So the keyboard driver notifies the console when keys have arrived, and the console then fetches them with a request that does not wait. The supervisor gives the driver the handle for these notifications at each start, so nothing has to be set up again after a restart of either of them.
 - **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
-- **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Ctrl+C and the end of the input cannot be typed yet.
+- **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Only one program is told about Ctrl+C, the last one that has asked for it.
 
 A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way.
 
@@ -142,9 +144,9 @@ The shell in `programs/shell` reads lines and runs the programs that they name. 
 - **Inside the shell:** `echo` writes its arguments, `cd` changes the current directory, `pwd` writes it, and `exit` ends the shell. The prompt shows the current directory. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
 - **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text.
-- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet.
+- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines.
 
-The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages.
+The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages. It starts the shell again whenever it ends, also after `exit`.
 
 A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
 

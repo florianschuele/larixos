@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use interfaces::files::Client;
-use interfaces::pipes;
+use interfaces::{console, pipes};
 use larix::protocol::Text;
 use larix::{Channel, Handle};
 
@@ -257,5 +257,24 @@ pub fn pipe() -> Result<(File, File), Error> {
             Ok((File::opened(reading), File::opened(writing)))
         }
         _ => Err(Error::Refused),
+    }
+}
+
+/// Asks the input of the program, if it is the console, for a notification with
+/// these bits into a channel whenever Ctrl+C is typed. Every other kind of input
+/// refuses this.
+pub fn watch_interrupt(channel: &Channel, bits: u64) -> Result<(), Error> {
+    let input = console::Client::new(Channel::from(Handle::from_start(INPUT)));
+    // Only a handle that may be given away can go into a message. The console gets
+    // one that can do nothing but notify.
+    let watcher = channel
+        .handle()
+        .copy(larix::Rights::NOTIFY | larix::Rights::GIVE);
+    let done = watcher.map(|watcher| input.watch_interrupt(Some(watcher), bits));
+    // The handle of the input stays with this program.
+    core::mem::forget(input);
+    match done?? {
+        true => Ok(()),
+        false => Err(Error::Refused),
     }
 }

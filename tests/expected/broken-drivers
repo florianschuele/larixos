@@ -6,8 +6,8 @@
 # The typing starts when the copier has ended. That is later than the last end of
 # the keyboard driver, which is ready again by then. So the test waits for the
 # copier, however long its last copy takes.
-# Keys: l a r i x ret
 # Keys after: ^supervisor: copier has ended
+# Keys: l a r i x ret
 ^files: ready
 ^supervisor: disk was ended
 ^supervisor: disk starts again at once

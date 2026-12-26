@@ -17,12 +17,17 @@
 //! changes the current directory, "pwd" writes it, and "exit" ends the shell. The
 //! prompt shows the current directory.
 //!
+//! Ctrl+C ends the programs of the line that is running. The console tells the shell
+//! that it was typed, because only the shell knows which programs it has started.
+//!
 //! Started with the path of a file, the shell reads its lines from this file and
 //! shows no prompt.
 
 #![no_std]
 #![no_main]
 #![forbid(unsafe_code)]
+
+use core::time::Duration;
 
 use larix::{Channel, End, Message, Process, Received};
 use unix::{Error, File, LONGEST_LINE, LONGEST_PATH, Lines, eprintln};
@@ -33,6 +38,21 @@ const PROMPT: &[u8] = b"> ";
 const PROGRAMS: &str = "/bin/";
 const MOST_WORDS: usize = 16;
 const MOST_COMMANDS: usize = 4;
+
+/// The bit of the notification for Ctrl+C. The lower bits stand for the programs of
+/// a line, which the kernel reports when they end.
+const INTERRUPT: u64 = 1 << 63;
+
+/// Takes the notifications that are waiting. Returns whether Ctrl+C was among them.
+fn take_interrupt(events: &Channel) -> bool {
+    let mut message = Message::new();
+    let mut found = false;
+    while let Ok(Received::Notification(bits)) = events.receive(&mut message, Some(Duration::ZERO))
+    {
+        found |= bits & INTERRUPT != 0;
+    }
+    found
+}
 
 /// A pipe between two commands of a line. The shell keeps both ends, to close each
 /// one when the command that uses it has ended.
@@ -172,7 +192,8 @@ fn close_ends(pipes: &mut [Pipe], command: usize) {
 }
 
 /// Runs the commands of a line, connected by pipes, and waits until all have ended.
-fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
+/// The notifications about their ends and about Ctrl+C arrive in the channel.
+fn run(line: &Line, last_output: &mut File, events: &Channel) -> Result<(), Error> {
     let mut pipes: [Pipe; MOST_COMMANDS - 1] = core::array::from_fn(|_| Pipe {
         reading: None,
         writing: None,
@@ -186,9 +207,6 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
         };
     }
 
-    // The kernel sends a notification into this channel when one of the programs
-    // ends, with one bit for each of them.
-    let ended = Channel::create()?;
     let mut processes: [Option<Process>; MOST_COMMANDS] = [const { None }; MOST_COMMANDS];
     let first_input = unix::input();
     for number in 0..line.count {
@@ -221,7 +239,7 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
         };
         match process {
             Some(process) => {
-                process.watch(&ended, 1 << number)?;
+                process.watch(events, 1 << number)?;
                 processes[number] = Some(process);
             }
             None => close_ends(pipes, number),
@@ -229,10 +247,17 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
     }
 
     let mut message = Message::new();
+    let mut interrupted = false;
     while processes.iter().any(Option::is_some) {
-        let Received::Notification(bits) = ended.receive(&mut message, None)? else {
+        let Received::Notification(bits) = events.receive(&mut message, None)? else {
             continue;
         };
+        if bits & INTERRUPT != 0 {
+            interrupted = true;
+            for process in processes.iter().flatten() {
+                let _ = process.end();
+            }
+        }
         for (number, place) in processes.iter_mut().enumerate() {
             if bits & (1 << number) == 0 {
                 continue;
@@ -241,6 +266,8 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
                 let name = line.command(number)[0];
                 match process.wait() {
                     Ok(End::Exit(0)) => {}
+                    // How a program ends after Ctrl+C says nothing.
+                    Ok(_) if interrupted => {}
                     Ok(end) => eprintln!("shell: {name} {end}"),
                     Err(error) => eprintln!("shell: {name}: {error}"),
                 }
@@ -252,7 +279,7 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
 }
 
 /// Carries out one line. Returns false if the line ends the shell.
-fn carry_out(line: &str) -> bool {
+fn carry_out(line: &str, events: &Channel) -> bool {
     let Some(line) = Line::parse(line) else {
         return true;
     };
@@ -275,7 +302,7 @@ fn carry_out(line: &str) -> bool {
             return true;
         }
     };
-    if let Err(error) = run(&line, &mut output) {
+    if let Err(error) = run(&line, &mut output, events) {
         eprintln!("shell: {error}");
     }
     if line.target.is_some() {
@@ -296,8 +323,18 @@ fn main() {
     };
     let mut lines = Lines::new(source);
     let mut line = [0; LONGEST_LINE];
+    let Ok(events) = Channel::create() else {
+        eprintln!("shell: cannot create a channel");
+        larix::exit(1);
+    };
+    if script.is_none() {
+        // An input that is not the console refuses this, and then there is no Ctrl+C.
+        let _ = unix::watch_interrupt(&events, INTERRUPT);
+    }
     loop {
         if script.is_none() {
+            // A Ctrl+C from before this prompt is over.
+            take_interrupt(&events);
             let mut directory = [0; LONGEST_PATH];
             let mut output = unix::output();
             let _ = output.write(unix::current_directory(&mut directory).as_bytes());
@@ -305,6 +342,8 @@ fn main() {
         }
         let length = match lines.next_line(&mut line) {
             Ok(Some(length)) => length,
+            // After Ctrl+C, the console says that the input has ended, which is not so.
+            Ok(None) if take_interrupt(&events) => continue,
             Ok(None) => break,
             Err(error) => {
                 eprintln!("shell: cannot read the next line: {error}");
@@ -313,7 +352,7 @@ fn main() {
         };
         match core::str::from_utf8(&line[..length]) {
             Ok(line) => {
-                if !carry_out(line) {
+                if !carry_out(line, &events) {
                     break;
                 }
             }

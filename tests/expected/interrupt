@@ -1,0 +1,40 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test.
+#
+# Ctrl+D ends the input of a program that reads the console: cat writes the line
+# that was typed and ends.
+# Keys after: ^/> $
+# Keys: c a t ret h i ret ctrl-d
+#
+# Ctrl+C ends a program that never ends by itself, and one that waits for input.
+# Keys after: ^/> $
+# Keys: e n d l e s s ret
+# Keys after: ^endless: running
+# Keys: ctrl-c
+# Keys after: ^/> $
+# Keys: c a t ret
+# Keys after: ^/> cat$
+# Keys: ctrl-c
+#
+# At the prompt, Ctrl+C throws the line away, and the shell goes on.
+# Keys after: ^/> $
+# Keys: n o t h i n g ctrl-c
+# Keys after: ^/> $
+# Keys: e c h o spc s t i l l spc h e r e ret
+#
+# The shell at the console starts again when it has ended.
+# Keys after: ^still here$
+# Keys: e x i t ret
+# Keys after: ^supervisor: shell starts again at once
+# Keys: e c h o spc a g a i n ret
+^hi$
+^endless: running$
+^/> nothing\^C$
+^still here$
+^supervisor: shell has ended with the result 0
+^supervisor: shell starts again at once
+!^shell: 
+!^supervisor: shell has failed
+^again$

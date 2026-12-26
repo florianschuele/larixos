@@ -182,6 +182,11 @@ larix_boot_test(start ALONE)
 larix_image(shell PROGRAMS supervisor pci disk files pipes keyboard console scripter)
 larix_boot_test(shell ALONE)
 
+# Ctrl+D ends the input of a program, Ctrl+C ends the programs that the shell has
+# started, and the shell at the console starts again when it has ended.
+larix_image(interrupt PROGRAMS supervisor keyboard console pci disk files pipes shell)
+larix_boot_test(interrupt ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

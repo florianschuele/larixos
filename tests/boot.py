@@ -14,8 +14,10 @@ Measurements go to the file that MEASUREMENTS names, or to build/measurements.lo
 A line that starts with "!" is a pattern for a message that must not appear.
 
 A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
-driver is ready. A line "# Keys after: PATTERN" names another message to wait
-for. The names are those of the "sendkey" command of QEMU.
+driver is ready. A line "# Keys after: PATTERN" in front of it names another
+message to wait for. A file can have several such pairs. The keys of each one are
+pressed when its message has appeared after the keys before it were pressed. The
+names are those of the "sendkey" command of QEMU.
 """
 
 import os
@@ -46,13 +48,15 @@ class Expected:
     def __init__(self, path):
         self.patterns = []
         self.forbidden = []
+        # Pairs of a message to wait for and the keys to press then.
         self.keys = []
-        self.keys_after = KEYBOARD_READY
+        after = KEYBOARD_READY
         for line in Path(path).read_text(encoding="utf-8").splitlines():
             if line.startswith("# Keys: "):
-                self.keys = line.removeprefix("# Keys: ").split()
+                self.keys.append((after, line.removeprefix("# Keys: ").split()))
+                after = KEYBOARD_READY
             elif line.startswith("# Keys after: "):
-                self.keys_after = line.removeprefix("# Keys after: ")
+                after = line.removeprefix("# Keys after: ")
             elif line.startswith("!"):
                 self.forbidden.append(line[1:])
             elif line and not line.startswith("#"):
@@ -89,6 +93,10 @@ def run_qemu(command, expected, serial, qemu_log):
     or the time is over."""
     limit = time.monotonic() + float(os.environ.get("BOOT_TIMEOUT", "180"))
     keys = list(expected.keys)
+    # How many lines there were when the last keys were pressed, and the last one of
+    # them. It can still grow, as a prompt does when something is typed after it.
+    pressed_at = 0
+    last_line = None
     last = expected.patterns[-1] if expected.patterns else END
     command = command + ["-display", "none", "-serial", f"file:{serial}", "-monitor", "stdio"]
     with open(qemu_log, "wb") as errors:
@@ -100,11 +108,15 @@ def run_qemu(command, expected, serial, qemu_log):
                 lines = read_lines(serial)
                 if found(last, lines) or found(END, lines):
                     break
-                if keys and found(expected.keys_after, lines):
-                    for key in keys:
+                new = lines[pressed_at:]
+                if pressed_at > 0 and lines[pressed_at - 1] != last_line:
+                    new = lines[pressed_at - 1 :]
+                if keys and found(keys[0][0], new):
+                    for key in keys.pop(0)[1]:
                         qemu.stdin.write(f"sendkey {key}\n".encode())
                     qemu.stdin.flush()
-                    keys = []
+                    pressed_at = len(lines)
+                    last_line = lines[-1] if lines else None
                 time.sleep(TIME_BETWEEN_LOOKS)
         finally:
             qemu.kill()
