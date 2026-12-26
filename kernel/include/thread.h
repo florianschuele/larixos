@@ -101,6 +101,23 @@ void thread_timer(void);
 // Lets a more important thread run if there is one.
 void thread_check_priority(void);
 
+// The current thread.
+struct thread *thread_current(void);
+
+// How urgent a thread is now, and how urgent it is by itself. The two differ while
+// another thread, which waits for it, lends it a higher priority.
+unsigned thread_priority(const struct thread *thread);
+unsigned thread_own_priority(const struct thread *thread);
+
+// Changes how urgent a thread is from now on. If the current thread gets a lower
+// priority, thread_check_priority() lets a more urgent one run.
+void thread_set_priority(struct thread *thread, unsigned priority);
+
+// A value that the code for channels keeps for a thread while it waits for a reply.
+// NULL otherwise.
+void thread_set_call(struct thread *thread, void *call);
+void *thread_call(const struct thread *thread);
+
 // Name of the current thread, for crash reports.
 const char *thread_name(void);
 

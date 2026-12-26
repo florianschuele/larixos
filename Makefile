@@ -73,7 +73,7 @@ QEMU_FLAGS := -machine q35 -m 256M -nic none -no-reboot -snapshot \
               -device virtio-blk-pci,drive=data,disable-legacy=on
 QEMU_DISK  := -drive format=raw,file=
 
-.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test interface-test speed-test blocked-test endurance-test size clean distclean
+.PHONY: all run crash debug check rules lint rust-lint unit-test rust-test demo boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test endurance-test size clean distclean
 .DELETE_ON_ERROR:
 
 all: $(IMAGE)
@@ -113,7 +113,7 @@ debug: $(IMAGE) $(UEFI_VARS)
 	kill $$! 2>/dev/null || true
 
 # All automatic checks. The same command runs on every push.
-check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test interface-test speed-test blocked-test size
+check: rules lint rust-lint unit-test rust-test boot-test kernel-test program-test supervisor-test restart-test disk-test files-test kept-test broken-disk-test broken-files-test pipes-test priority-test lending-test interface-test speed-test blocked-test size
 
 rules:
 	@tools/check-rules.sh
@@ -323,15 +323,23 @@ interface-test: $(BUILD)/interface.img $(UEFI_VARS)
 $(BUILD)/interface.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(INTERFACE_PROGRAMS)
 
-# A program that gives its children other priorities than its own. The image of the
-# programs test has no room for it: the boot loader hands over 16 files at most.
+# Programs that give their children other priorities than their own, and check which
+# of them run when. Each one needs the machine for itself, because it has the highest
+# priority and measures times.
 PRIORITY_PROGRAMS := $(addprefix $(BUILD)/programs/,starter urgency)
+LENDING_PROGRAMS  := $(addprefix $(BUILD)/programs/,starter lending)
 
 priority-test: $(BUILD)/priority.img $(UEFI_VARS)
 	@tests/boot.sh tests/expected/priority $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
 
 $(BUILD)/priority.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PRIORITY_PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PRIORITY_PROGRAMS)
+
+lending-test: $(BUILD)/lending.img $(UEFI_VARS)
+	@tests/boot.sh tests/expected/lending $(KERNEL) $(QEMU) $(QEMU_FLAGS) $(QEMU_DISK)$<
+
+$(BUILD)/lending.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(LENDING_PROGRAMS) tools/make-image.sh
+	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(LENDING_PROGRAMS)
 
 # How long messages take, and for how long the kernel blocks interrupts. Each one is
 # measured without other programs.
@@ -356,7 +364,7 @@ $(BUILD)/test-kernels/leaks.img: $(BUILD)/test-kernels/leaks.elf $(LIMINE_EFI) $
 $(BUILD)/programs.img: $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS) tools/make-image.sh
 	tools/make-image.sh $@ $(KERNEL) $(LIMINE_EFI) $(LIMINE_CONF) $(PROGRAMS)
 
-$(addprefix $(BUILD)/programs/,starter count spy rights ender devices ping victim urgency speed blocked): $(BUILD)/programs/%: tests/programs/%.c
+$(addprefix $(BUILD)/programs/,starter count spy rights ender devices ping victim urgency lending speed blocked): $(BUILD)/programs/%: tests/programs/%.c
 $(addprefix $(BUILD)/programs/crowd,1 2 3): tests/programs/crowd.c
 $(BUILD)/programs/starter: kernel/elf.c
 $(BUILD)/programs/math1 $(BUILD)/programs/math2: tests/programs/math.c
@@ -365,7 +373,7 @@ $(BUILD)/programs/nowhere: PROGRAM_CFLAGS += -Wl,-e,0x8000000000000000
 $(BUILD)/programs/math1: PROGRAM_CFLAGS += -DSEED=1 -DNAME='"math1"'
 $(BUILD)/programs/math2: PROGRAM_CFLAGS += -DSEED=2 -DNAME='"math2"'
 
-$(filter-out %/broken %/echo,$(PROGRAMS)) $(BUILD)/programs/speed $(BUILD)/programs/blocked $(BUILD)/programs/urgency: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
+$(filter-out %/broken %/echo,$(PROGRAMS)) $(BUILD)/programs/speed $(BUILD)/programs/blocked $(BUILD)/programs/urgency $(BUILD)/programs/lending: tests/programs/start.c tests/programs/larix.h $(wildcard kernel/include/*.h) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -fuse-ld=lld -nostdlib -static -Wl,-z,max-page-size=4096 -Wl,-z,noexecstack -Wl,--strip-debug -o $@ $(filter %.c,$^)
 

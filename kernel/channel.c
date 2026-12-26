@@ -17,7 +17,9 @@
 // anything else in the meantime.
 struct caller {
     struct caller *next;
+    struct channel *channel;
     struct process *process;
+    unsigned priority; // Of its thread. It rises when someone lends that thread more.
     uint64_t message; // Address in its process. The reply goes there, too.
     uint64_t label;
     uint64_t number; // For the reply.
@@ -31,6 +33,11 @@ struct channel {
     struct object object;
     struct caller *callers; // In the order of their calls.
     struct wait_queue receivers;
+    // The thread that has received from this channel last, and the table with its
+    // handle. Callers lend it their priority. NULL before the first one and after
+    // its end.
+    struct thread *server;
+    const struct handle_table *server_table;
     size_t receiver_handles;
     uint64_t bits; // From notifications that nobody has received yet.
     uint64_t last_number;
@@ -59,6 +66,46 @@ static void remove_caller(struct channel *channel, const struct caller *caller)
         place = &(*place)->next;
     }
     *place = caller->next;
+}
+
+// A service is as urgent as its most urgent caller, so that a less urgent program
+// that does not wait for it cannot hold that caller up. For this, a caller lends its
+// priority to the service for as long as it waits. If the service waits for a reply
+// itself, the priority goes on to the service that it has called, and so on, but not
+// further than this many steps. That also ends a circle of services that wait for
+// each other.
+enum { LONGEST_CHAIN = 8 };
+
+static void lend(struct thread *thread, unsigned priority)
+{
+    for (int step = 0; step < LONGEST_CHAIN && thread != NULL; step++) {
+        if (thread_priority(thread) >= priority) {
+            return;
+        }
+        thread_set_priority(thread, priority);
+        struct caller *call = thread_call(thread);
+        if (call == NULL) {
+            return;
+        }
+        call->priority = priority;
+        thread = call->channel->server;
+    }
+}
+
+// Gives the service of a channel the priority that it has by itself, or the one of
+// its most urgent caller if that is higher. Called when a caller is gone.
+static void settle(struct channel *channel)
+{
+    if (channel->server == NULL) {
+        return;
+    }
+    unsigned priority = thread_own_priority(channel->server);
+    for (struct caller *caller = channel->callers; caller != NULL; caller = caller->next) {
+        if (caller->priority > priority) {
+            priority = caller->priority;
+        }
+    }
+    thread_set_priority(channel->server, priority);
 }
 
 static void finish(struct channel *channel, struct caller *caller, int64_t result)
@@ -153,7 +200,12 @@ int64_t channel_call(struct channel *channel, uint64_t label, uint64_t message,
     if (channel->receiver_handles == 0) {
         return ERROR_SERVICE_GONE;
     }
-    struct caller me = {.process = process_current(), .message = message, .label = label};
+    struct thread *thread = thread_current();
+    struct caller me = {.channel = channel,
+                        .process = process_current(),
+                        .priority = thread_priority(thread),
+                        .message = message,
+                        .label = label};
     struct caller **end = &channel->callers;
     while (*end != NULL) {
         end = &(*end)->next;
@@ -161,48 +213,62 @@ int64_t channel_call(struct channel *channel, uint64_t label, uint64_t message,
     *end = &me;
 
     object_keep(&channel->object);
+    thread_set_call(thread, &me);
+    lend(channel->server, me.priority);
     thread_wake_first(&channel->receivers);
     uint64_t until = thread_deadline(time_limit);
     while (!me.finished) {
         if (!thread_wait_until(&me.thread, until) && !me.finished) {
             remove_caller(channel, &me);
+            settle(channel);
             me.result = ERROR_TIME_OVER;
             break;
         }
     }
+    thread_set_call(thread, NULL);
     object_release(&channel->object);
     return me.result;
+}
+
+// Returns the most urgent caller that nobody has received yet, and among equally
+// urgent ones the one that has called first.
+static struct caller *next_caller(struct channel *channel)
+{
+    struct caller *best = NULL;
+    for (struct caller *caller = channel->callers; caller != NULL; caller = caller->next) {
+        if (caller->answered_by == NULL &&
+            (best == NULL || caller->priority > best->priority)) {
+            best = caller;
+        }
+    }
+    return best;
 }
 
 // Hands the message of the next caller to the current process. Returns false if there
 // is none.
 static bool receive_call(struct channel *channel, uint64_t message, int64_t *result)
 {
-    struct caller *caller = channel->callers;
-    while (caller != NULL) {
-        struct caller *next = caller->next;
-        if (caller->answered_by == NULL) {
-            struct place from = {caller->process, caller->message};
-            struct place to = {process_current(), message};
-            uint64_t number = channel->last_number + 1;
-            bool receiver_failed;
-            int64_t error = transfer(from, to, caller->label, number, &receiver_failed);
-            if (error == 0) {
-                channel->last_number = number;
-                caller->number = number;
-                caller->answered_by = process_handles(process_current());
-                *result = RECEIVED_CALL;
-                return true;
-            }
-            if (receiver_failed && error != ERROR_TABLE_FULL) {
-                *result = error;
-                return true;
-            }
-            // With a wrong message, only the caller gets an error. The same goes for
-            // handles that do not fit, or the service would fail again and again.
-            finish(channel, caller, error);
+    struct caller *caller;
+    while ((caller = next_caller(channel)) != NULL) {
+        struct place from = {caller->process, caller->message};
+        struct place to = {process_current(), message};
+        uint64_t number = channel->last_number + 1;
+        bool receiver_failed;
+        int64_t error = transfer(from, to, caller->label, number, &receiver_failed);
+        if (error == 0) {
+            channel->last_number = number;
+            caller->number = number;
+            caller->answered_by = process_handles(process_current());
+            *result = RECEIVED_CALL;
+            return true;
         }
-        caller = next;
+        if (receiver_failed && error != ERROR_TABLE_FULL) {
+            *result = error;
+            return true;
+        }
+        // With a wrong message, only the caller gets an error. The same goes for
+        // handles that do not fit, or the service would fail again and again.
+        finish(channel, caller, error);
     }
     return false;
 }
@@ -210,7 +276,13 @@ static bool receive_call(struct channel *channel, uint64_t message, int64_t *res
 int64_t channel_receive(struct channel *channel, uint64_t message, uint64_t time_limit)
 {
     uint64_t until = thread_deadline(time_limit);
+    // From now on, callers lend their priority to this thread.
+    channel->server = thread_current();
+    channel->server_table = process_handles(process_current());
     for (;;) {
+        // Also when a caller has given up, or when another process has received what
+        // this thread was woken for.
+        settle(channel);
         if (channel->bits != 0) {
             struct message notification = {.bits = channel->bits};
             if (!process_write(process_current(), message, &notification, HEADER_SIZE)) {
@@ -249,6 +321,7 @@ int64_t channel_reply(struct channel *channel, uint64_t number, uint64_t message
         return error; // The caller still waits, so the service can try again.
     }
     finish(channel, caller, error);
+    settle(channel);
     return 0;
 }
 
@@ -271,6 +344,10 @@ void channel_receiver_removed(struct channel *channel, const struct handle_table
                               bool last_in_table)
 {
     channel->receiver_handles--;
+    if (channel->receiver_handles == 0 || (last_in_table && channel->server_table == table)) {
+        channel->server = NULL;
+        channel->server_table = NULL;
+    }
     struct caller *caller = channel->callers;
     while (caller != NULL) {
         struct caller *next = caller->next;

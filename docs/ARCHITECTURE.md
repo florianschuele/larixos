@@ -148,12 +148,19 @@ Kernel code is never interrupted by another thread. So every kernel operation mu
 | The checks report the longest time with interrupts blocked | 5b | done |
 | Long kernel operations are split up | 6 | planned |
 | A program gets its priority from the program that starts it | 6 | done |
-| A service runs with the priority of its most urgent caller | 6 | planned |
+| A service runs with the priority of its most urgent caller | 6 | done |
 | The kernel lock serves the cores in the order in which they ask | 8 | planned |
 | The timer wakes threads at the exact time, not at the next turn | 9 | planned |
 | The limit is measured on the reference machine | 9 | planned |
 
 A process has a priority from 1 to 31. A new process gets the one of the process that creates it, which can give it a lower one before the start, but never a higher one than its own. The first program has the highest priority. The supervisor gives all programs that it starts the same lower one for now, so none of them can keep it from ending a program that never waits.
+
+A service is as urgent as its most urgent caller. Without this, a program of middle priority that never waits could hold up an urgent program for any length of time, by keeping a less urgent service from running that the urgent program waits for.
+
+- **Order:** a service receives the most urgent waiting caller first, and among equally urgent ones the one that has called first.
+- **Lending:** a caller lends its priority to the thread that has received from the channel last, for as long as it waits. If that thread waits for a reply itself, the priority goes on to the service that it has called, through up to eight services.
+- **Giving back:** when a caller has its reply or gives up, the service gets the priority of its most urgent remaining caller, or its own.
+- **Limits:** a service that has never received yet gets nothing lent. A service that receives from several channels can lose what callers of another channel have lent it when it answers one. Both cost time, not correctness.
 
 ## Programs and system calls
 

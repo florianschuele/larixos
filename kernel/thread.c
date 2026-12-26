@@ -17,7 +17,10 @@
 struct thread {
     const char *name;
     struct process *process; // NULL for a thread of the kernel.
-    unsigned priority;
+    unsigned priority;     // Now. It can be higher than its own, see thread.h.
+    unsigned own_priority;
+    bool ready;            // In one of the queues of threads that could run.
+    void *call;            // See thread_set_call().
     struct thread *next; // In its queue. Each thread is in one at most.
     struct wait_queue *waits_in; // NULL if it is ready, or only sleeps.
     // A thread that sleeps, or waits with a time limit, is also in the list of
@@ -41,7 +44,8 @@ _Static_assert(PRIORITIES <= 32, "too many priorities for the bits");
 
 static struct thread *sleeping; // The first one to wake comes first.
 
-static struct thread first_thread = {.name = "main", .priority = PRIORITY_NORMAL};
+static struct thread first_thread = {
+    .name = "main", .priority = PRIORITY_NORMAL, .own_priority = PRIORITY_NORMAL};
 
 // Everything that each CPU core will need for itself.
 static struct {
@@ -62,6 +66,7 @@ static void append(struct wait_queue *queue, struct thread *thread)
 
 static void make_ready(struct thread *thread)
 {
+    thread->ready = true;
     append(&ready[thread->priority], thread);
     ready_priorities |= 1U << thread->priority;
 }
@@ -69,6 +74,7 @@ static void make_ready(struct thread *thread)
 static void make_ready_first(struct thread *thread)
 {
     struct wait_queue *queue = &ready[thread->priority];
+    thread->ready = true;
     thread->next = queue->first;
     if (queue->first == NULL) {
         queue->last = thread;
@@ -95,6 +101,7 @@ static struct thread *take_next(void)
     if (ready[p].first == NULL) {
         ready_priorities &= ~(1U << p);
     }
+    thread->ready = false;
     return thread;
 }
 
@@ -192,6 +199,7 @@ struct thread *thread_create_in(struct process *process, const char *name,
         .name = name,
         .process = process,
         .priority = priority,
+        .own_priority = priority,
         .stack = stack,
         .position = arch_stack_prepare(stack, start),
         .float_state = float_state,
@@ -374,6 +382,61 @@ _Noreturn void thread_exit(void)
     cpu.ended = cpu.current;
     switch_to_next();
     panic("a thread continued after its end");
+}
+
+struct thread *thread_current(void)
+{
+    return cpu.current;
+}
+
+unsigned thread_priority(const struct thread *thread)
+{
+    return thread->priority;
+}
+
+unsigned thread_own_priority(const struct thread *thread)
+{
+    return thread->own_priority;
+}
+
+void thread_set_priority(struct thread *thread, unsigned priority)
+{
+    if (priority == thread->priority) {
+        return;
+    }
+    if (!thread->ready) {
+        thread->priority = priority;
+        return;
+    }
+    // It moves to the end of the queue for its new priority.
+    struct wait_queue *queue = &ready[thread->priority];
+    struct thread *previous = NULL;
+    for (struct thread *t = queue->first; t != thread; t = t->next) {
+        previous = t;
+    }
+    if (previous == NULL) {
+        queue->first = thread->next;
+    } else {
+        previous->next = thread->next;
+    }
+    if (queue->last == thread) {
+        queue->last = previous;
+    }
+    if (queue->first == NULL) {
+        ready_priorities &= ~(1U << thread->priority);
+    }
+    thread->priority = priority;
+    make_ready(thread);
+}
+
+void thread_set_call(struct thread *thread, void *call)
+{
+    thread->call = call;
+}
+
+void *thread_call(const struct thread *thread)
+{
+    return thread->call;
 }
 
 const char *thread_name(void)
