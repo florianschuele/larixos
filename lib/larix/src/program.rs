@@ -41,7 +41,8 @@ pub enum LoadError {
     WritableCode,
     /// It needs shared libraries, which do not exist yet.
     NeedsLibraries,
-    /// Its arguments do not fit into their page, or one of them contains a zero byte.
+    /// Its directory and its arguments do not fit into their page, or one of them
+    /// contains a zero byte.
     BadArguments,
     /// The kernel has refused a step.
     Kernel(Error),
@@ -189,7 +190,8 @@ impl Segment {
 pub struct Program {
     process: Process,
     start: u64,
-    /// How many bytes its arguments have, with the zero byte behind each of them.
+    /// How many bytes its directory and its arguments have, with the zero byte behind
+    /// each of them.
     arguments: usize,
 }
 
@@ -222,12 +224,14 @@ impl Program {
         })
     }
 
-    /// Gives the program its arguments, which it finds with
+    /// Gives the program the directory in which it starts and its arguments. It
+    /// finds them with [`start_directory`](crate::start_directory) and
     /// [`arguments`](crate::arguments). They go into one page of its memory, each one
     /// with a zero byte behind it. Possible only once.
-    pub fn set_arguments(&mut self, arguments: &[&str]) -> Result<(), LoadError> {
-        let length: usize = arguments.iter().map(|argument| argument.len() + 1).sum();
-        let with_zero = arguments.iter().any(|argument| argument.contains('\0'));
+    pub fn set_arguments(&mut self, directory: &str, arguments: &[&str]) -> Result<(), LoadError> {
+        let texts = || core::iter::once(&directory).chain(arguments);
+        let length: usize = texts().map(|text| text.len() + 1).sum();
+        let with_zero = texts().any(|text| text.contains('\0'));
         if length > ARGUMENTS_SIZE || with_zero {
             return Err(LoadError::BadArguments);
         }
@@ -237,9 +241,9 @@ impl Program {
         {
             let mut page = memory.map_writable(ARGUMENTS_SIZE)?;
             let mut offset = 0;
-            for argument in arguments {
-                page.write_bytes(offset, argument.as_bytes());
-                offset += argument.len() + 1;
+            for text in texts() {
+                page.write_bytes(offset, text.as_bytes());
+                offset += text.len() + 1;
             }
         }
         self.process.map(&memory, ARGUMENTS_ADDRESS, Access::Read)?;

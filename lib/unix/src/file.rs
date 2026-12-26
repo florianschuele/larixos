@@ -9,6 +9,7 @@ use larix::protocol::Text;
 use larix::{Channel, Handle};
 
 use crate::Error;
+use crate::directory::{LONGEST_PATH, resolve};
 
 /// The places of the handles that a program finds when it starts.
 const INPUT: u64 = 1;
@@ -153,7 +154,8 @@ pub(crate) fn with_service<T>(action: impl FnOnce(&Client) -> T) -> T {
 
 /// What a path leads to, whether it is a directory, and its size in bytes.
 fn open_any(path: &str, write: bool) -> Result<(File, bool, u64), Error> {
-    let path = Text::new(path).ok_or(Error::NotFound)?;
+    let mut whole = [0; LONGEST_PATH];
+    let path = Text::new(resolve(path, &mut whole)?).ok_or(Error::LongPath)?;
     let reply = with_service(|service| service.open(path, write))?;
     match reply.file {
         Some(handle) if reply.found => Ok((File::opened(handle), reply.directory, reply.size)),
@@ -211,7 +213,8 @@ pub fn list(path: &str) -> Result<Directory, Error> {
 
 /// Removes a file. This fails as long as a program has it open.
 pub fn remove(path: &str) -> Result<(), Error> {
-    let path = Text::new(path).ok_or(Error::NotFound)?;
+    let mut whole = [0; LONGEST_PATH];
+    let path = Text::new(resolve(path, &mut whole)?).ok_or(Error::LongPath)?;
     if with_service(|service| service.remove(path))? {
         Ok(())
     } else {
@@ -219,15 +222,17 @@ pub fn remove(path: &str) -> Result<(), Error> {
     }
 }
 
-/// Opens the file that a path from the top directory leads to, such as
-/// "/notes/today". With `write`, the program can also write to it.
+/// Opens the file that a path leads to. A path such as "/notes/today" starts at the
+/// top directory, one such as "today" in the current directory of the program. With
+/// `write`, the program can also write to it.
 pub fn open(path: &str, write: bool) -> Result<File, Error> {
     Ok(open_with_size(path, write)?.0)
 }
 
 /// Creates an empty file and opens it for writing. This fails if the name exists.
 pub fn create(path: &str) -> Result<File, Error> {
-    let path = Text::new(path).ok_or(Error::Refused)?;
+    let mut whole = [0; LONGEST_PATH];
+    let path = Text::new(resolve(path, &mut whole)?).ok_or(Error::LongPath)?;
     let reply = with_service(|service| service.create(path))?;
     match reply.file {
         Some(handle) if reply.done => Ok(File::opened(handle)),

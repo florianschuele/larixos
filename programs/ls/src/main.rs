@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Lists the names in directories, one in each line. Without a directory, it lists
-//! the top one. For a file, it writes the path itself.
+//! the current one. For a file, it writes the path itself.
 
 #![no_std]
 #![no_main]
@@ -34,7 +34,7 @@ fn main() {
     let mut failed = false;
     let mut paths = larix::arguments().skip(1).peekable();
     if paths.peek().is_none() {
-        failed = list("/").is_err();
+        failed = list(".").is_err();
     }
     for path in paths {
         if let Err(error) = list(path) {

@@ -3,6 +3,7 @@
 
 use larix::{Channel, Handle, Memory, Process, Program, Rights};
 
+use crate::directory::{LONGEST_PATH, current_directory};
 use crate::file::{FILE_SERVICE, PIPE_SERVICE, open_with_size};
 use crate::{Error, File};
 
@@ -31,7 +32,8 @@ fn load(file: &mut File, size: usize) -> Result<Memory, Error> {
 /// Starts the program in a file, such as "/bin/ls". The new program gets these
 /// arguments, of which the first one is by convention its own name, and these three
 /// files as its input, its output and its place for errors. It reaches the same file
-/// service and the same pipe service as this program.
+/// service and the same pipe service as this program, and starts in the current
+/// directory of this program.
 ///
 /// Returns the process, to wait for its end or to end it.
 pub fn start(
@@ -68,6 +70,7 @@ pub fn start(
     let pipes = Channel::from(Handle::from_start(PIPE_SERVICE));
     let _ = program.process().give(pipes.handle(), rights);
     core::mem::forget(pipes);
-    program.set_arguments(arguments)?;
+    let mut directory = [0; LONGEST_PATH];
+    program.set_arguments(current_directory(&mut directory), arguments)?;
     Ok(program.start()?)
 }

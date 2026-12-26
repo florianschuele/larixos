@@ -26,7 +26,14 @@
 ^shell: grep has ended with the result 1$
 ^shell: missing-program: there is no such program$
 ^shell: a command is missing before \|, or there are too many$
+^/notes$
+^found$
+^/$
+^shell: cd: /missing: there is nothing with this name$
+^shell: cd: hello\.txt: this is not a directory$
+^file-7$
 !not reached
+!^cat: /notes/copy
 !^greeting$
 ^scripter: the shell ran the script$
 ^supervisor: scripter has ended with the result 0

@@ -27,7 +27,7 @@ pub mod protocol;
 mod start;
 mod time;
 
-pub use arguments::{Arguments, arguments};
+pub use arguments::{Arguments, arguments, start_directory};
 pub use channel::{Caller, Channel, Received, Waiting};
 pub use device::{DeviceMemory, Interrupts, Ports};
 pub use error::Error;

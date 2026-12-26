@@ -12,6 +12,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod directory;
 mod file;
 mod lines;
 mod print;
@@ -22,6 +23,7 @@ use core::fmt;
 use larix::LoadError;
 use larix::protocol::CallError;
 
+pub use directory::{LONGEST_PATH, change_directory, current_directory};
 pub use file::{Directory, File, create, errors, input, list, open, output, pipe, remove};
 pub use lines::{LONGEST_LINE, Lines};
 pub use print::{print, print_error};
@@ -34,6 +36,8 @@ pub enum Error {
     Service(CallError),
     /// There is nothing with this name.
     NotFound,
+    /// The path is longer than the system allows.
+    LongPath,
     /// This is a directory, where a file was expected.
     IsDirectory,
     /// This is a file, where a directory was expected.
@@ -70,6 +74,7 @@ impl fmt::Display for Error {
         match self {
             Error::Service(error) => error.fmt(f),
             Error::NotFound => f.write_str("there is nothing with this name"),
+            Error::LongPath => f.write_str("the path is too long"),
             Error::IsDirectory => f.write_str("this is a directory"),
             Error::NotDirectory => f.write_str("this is not a directory"),
             Error::Refused => f.write_str("the service has refused the request"),

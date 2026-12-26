@@ -31,12 +31,13 @@ Which C library do programs use to reach the system, and where do the shell and 
 2. It has two layers. The lower one is the Rust library that drivers and services use already, extended by what Unix programs expect: files, pipes, starting programs, arguments. The upper one is a thin interface for C on top of it, with the usual names and header files.
 3. The shell and the basic tools are our own and written in Rust. They use the lower layer directly, so all programs reach the system through the same concepts and interfaces.
 
-Four additions for phase 7 (2026-12-26):
+Five additions for phase 7 (2026-12-26):
 
 4. A program finds its standard input, output and errors as handles at fixed places, and its arguments in a page of memory that the starter maps. The fourth place is the file service, which a program needs to open files by their path, and the fifth one is the pipe service. The other choice was that a program asks its starter with a message.
 5. The terminal is a console service of its own. It takes the keys from the keyboard driver and writes to the screen, and offers the requests for reading and writing that files and pipes have. A program then cannot tell a terminal from a file. The other choice was to keep printing in the kernel and to let the shell read the keyboard.
 6. The shell finds programs on the disk, in `/bin`. The other choice was the files of the boot loader.
 7. Ctrl+C: the console tells the shell, and the shell ends the program that it has started. A program cannot catch this or clean up first. The other choices were a message to the program itself, or Unix signals in the kernel.
+8. The current directory of a program is a text that the library keeps and puts in front of paths that do not start with a slash. A new program gets it from its starter, in the page with the arguments. The other choice was a handle for an open directory, relative to which the file service opens paths. That one protects: a program with such a handle reaches nothing above it. It can follow later, to confine programs.
 
 ## Why
 

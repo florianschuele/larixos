@@ -13,8 +13,9 @@
 //!   replaced.
 //! - A line that starts with "#" is a comment.
 //!
-//! Two commands are a part of the shell itself: "echo" writes its arguments, and
-//! "exit" ends the shell.
+//! Four commands are a part of the shell itself: "echo" writes its arguments, "cd"
+//! changes the current directory, "pwd" writes it, and "exit" ends the shell. The
+//! prompt shows the current directory.
 //!
 //! Started with the path of a file, the shell reads its lines from this file and
 //! shows no prompt.
@@ -24,7 +25,7 @@
 #![forbid(unsafe_code)]
 
 use larix::{Channel, End, Message, Process, Received};
-use unix::{Error, File, LONGEST_LINE, Lines, eprintln};
+use unix::{Error, File, LONGEST_LINE, LONGEST_PATH, Lines, eprintln};
 
 larix::main!(main);
 
@@ -32,7 +33,6 @@ const PROMPT: &[u8] = b"> ";
 const PROGRAMS: &str = "/bin/";
 const MOST_WORDS: usize = 16;
 const MOST_COMMANDS: usize = 4;
-const LONGEST_PATH: usize = 255;
 
 /// A pipe between two commands of a line. The shell keeps both ends, to close each
 /// one when the command that uses it has ended.
@@ -194,10 +194,15 @@ fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
     for number in 0..line.count {
         let words = line.command(number);
         let is_last = number + 1 == line.count;
-        if words[0] == "echo" {
+        if matches!(words[0], "echo" | "pwd") {
+            let mut directory = [0; LONGEST_PATH];
+            let text = match words[0] {
+                "echo" => &words[1..],
+                _ => &[unix::current_directory(&mut directory)][..],
+            };
             match pipes.get_mut(number).and_then(|pipe| pipe.writing.as_mut()) {
-                Some(output) => echo(&words[1..], output),
-                None => echo(&words[1..], last_output),
+                Some(output) => echo(text, output),
+                None => echo(text, last_output),
             }
             close_ends(pipes, number);
             continue;
@@ -254,6 +259,14 @@ fn carry_out(line: &str) -> bool {
     if line.count == 1 && line.command(0)[0] == "exit" {
         return false;
     }
+    // This changes the shell itself, so it cannot be a part of a row of programs.
+    if line.count == 1 && line.command(0)[0] == "cd" {
+        let path = line.command(0).get(1).copied().unwrap_or("/");
+        if let Err(error) = unix::change_directory(path) {
+            eprintln!("shell: cd: {path}: {error}");
+        }
+        return true;
+    }
     let mut output = match line.target.map(output_file) {
         None => unix::output(),
         Some(Ok(file)) => file,
@@ -285,7 +298,10 @@ fn main() {
     let mut line = [0; LONGEST_LINE];
     loop {
         if script.is_none() {
-            let _ = unix::output().write(PROMPT);
+            let mut directory = [0; LONGEST_PATH];
+            let mut output = unix::output();
+            let _ = output.write(unix::current_directory(&mut directory).as_bytes());
+            let _ = output.write(PROMPT);
         }
         let length = match lines.next_line(&mut line) {
             Ok(Some(length)) => length,

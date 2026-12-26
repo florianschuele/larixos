@@ -28,5 +28,20 @@ cat /notes/found
 cat /notes/medium | grep there-is-no-such-text
 ls /bin | missing-program
 | grep nothing
+
+# The current directory: programs start in it, and paths without a slash at the
+# start begin there.
+cd /notes
+pwd
+ls | grep foun
+cat greeting ../hello.txt > copy
+cat /notes/copy | grep from
+cd ..
+pwd
+cd /missing
+cd hello.txt
+cd many
+ls file-7 > ../notes/seven
+cat /notes/seven
 exit
 echo this is not reached

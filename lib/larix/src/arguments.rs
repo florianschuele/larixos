@@ -1,11 +1,12 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-//! The arguments that a program has got from the one that started it.
+//! The texts that a program has got from the one that started it: the directory in
+//! which it starts, and its arguments.
 //!
-//! They are in one page at a fixed address, each one with a zero byte behind it. The
-//! kernel hands the number of their bytes to the first code of the program. Without
-//! arguments, the number is 0 and there is no page.
+//! They are in one page at a fixed address, in this order, each one with a zero byte
+//! behind it. The kernel hands the number of their bytes to the first code of the
+//! program. Without such texts, the number is 0 and there is no page.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -32,6 +33,22 @@ pub struct Arguments {
 /// The arguments of the program, in their order. By convention, the first one is the
 /// name of the program itself.
 pub fn arguments() -> Arguments {
+    let mut texts = texts();
+    texts.next();
+    texts
+}
+
+/// The directory in which the program starts. Paths that do not start with a slash
+/// begin there. It is the top directory for a program that was told nothing.
+pub fn start_directory() -> &'static str {
+    texts()
+        .next()
+        .filter(|text| !text.is_empty())
+        .unwrap_or("/")
+}
+
+/// All texts in the page: the directory, and then the arguments.
+fn texts() -> Arguments {
     let length = LENGTH.load(Ordering::Relaxed);
     if length == 0 {
         return Arguments { rest: &[] };

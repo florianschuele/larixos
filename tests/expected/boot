@@ -12,7 +12,7 @@
 #
 # The shell starts when the programs that only do one piece of work have ended. The
 # typing starts when its prompt is there.
-# Keys after: ^> 
+# Keys after: ^/> 
 Screen: [0-9]* x [0-9]* pixels
 2[0-9][0-9] MiB free
 Local APIC: fee00000, version [0-9a-f]*
@@ -32,5 +32,5 @@ Larix kernel started
 ^supervisor: hardware has ended with the result 0
 ^console: ready
 ^pipes: ready
-^> echo Hellp. .o, Larix!$
+^/> echo Hellp. .o, Larix!$
 ^Hello, Larix!$

@@ -128,8 +128,9 @@ The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-
 - **Five handles:** a program finds its input, its output, its place for errors, the file service and the pipe service at its first five places. Whoever starts it decides what the first three lead to: the console, a file or an end of a pipe. The program uses all of them in the same way and cannot tell them apart.
 - **Files:** a program opens and creates files by their path, and reads and writes where the last access has ended. The file service itself knows no positions, so the library keeps them.
 - **Arguments:** the starter writes them into one page, which it maps into the new program at a fixed address, for reading. The kernel hands the number of their bytes to the first code of the program. By convention, the first argument is the name of the program.
+- **Current directory:** a path that does not start with a slash begins in the current directory of the program. This is a text that the library keeps: it turns every path into a whole one from the top directory, also with `.` and `..` in it, before the file service gets it. A new program starts in the current directory of its starter, which is in the page in front of the arguments. It is a convenience and protects nothing: a program can name every path from the top.
 - **Starting a program:** the library reads a file such as `/bin/ls` from the disk, loads it into a new process, gives it the five handles and the arguments, and starts it. The kernel has no `fork` ([D8](decisions/D08-unix-compatibility.md)).
-- **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes. There is no current directory, and every path starts at the top.
+- **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes.
 
 The supervisor gives the first such program the console three times, the file service and the pipe service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
 
@@ -138,10 +139,10 @@ The shell in `programs/shell` reads lines and runs the programs that they name. 
 - **A line** is the name of a program and its arguments, with spaces between them. The shell waits until the program has ended, and says so if it has failed.
 - **Pipes:** `A | B` runs two programs at the same time. What A writes to its output, B reads from its input. Up to four programs can be connected like this. The shell creates the pipes and keeps their ends. The kernel notifies it when one of the programs ends, and it then closes the end that this program wrote to, so that the next one sees the end of its input.
 - **Output into a file:** `> PATH` in a line sends the output of the last program into a file, which is created or replaced. The program gets the handle of the file as its output and notices nothing.
-- **Inside the shell:** `echo` writes its arguments, and `exit` ends the shell. A line that starts with `#` is a comment.
+- **Inside the shell:** `echo` writes its arguments, `cd` changes the current directory, `pwd` writes it, and `exit` ends the shell. The prompt shows the current directory. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
 - **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text.
-- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file and no current directory. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet.
+- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet.
 
 The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages.
 
