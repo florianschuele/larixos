@@ -52,23 +52,28 @@ Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, 
 On Ubuntu 24.04, install the tools:
 
 ```bash
-sudo apt install make clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk e2fsprogs curl xz-utils
+sudo apt install cmake ninja-build clang libclang-rt-18-dev lld llvm clang-tidy gdb qemu-system-x86 ovmf mtools fdisk e2fsprogs curl xz-utils
 ```
 
 Rust comes from [rustup](https://rustup.rs). It installs the right version by itself during the first build.
 
+Once, in the top folder: `cmake -B build -G Ninja`. After that:
+
 | Command | Result |
 |---|---|
-| `make` | Builds the disk image `build/larixos.img` |
-| `make run` | Starts the image in QEMU, with the serial port in the terminal |
-| `make demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
-| `make crash` | Starts a kernel that crashes on purpose, to show the crash report |
-| `make debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `make check` | Runs all automatic checks: source rules, static analysis of C and Rust, unit tests, test kernels in QEMU, and a size report |
-| `make endurance-test` | Allocates and frees memory at random for one hour |
-| `make clean` | Removes everything that was built |
+| `cmake --build build` | Builds the disk image `build/larixos.img` and everything that the checks need |
+| `cmake --build build --target run` | Starts the image in QEMU, with the serial port in the terminal |
+| `cmake --build build --target demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
+| `cmake --build build --target crash` | Starts a kernel that crashes on purpose, to show the crash report |
+| `cmake --build build --target debug` | Starts QEMU and stops in GDB at the first line of the kernel |
+| `cmake --build build --target check` | Runs all automatic checks: source rules, static analysis of C and Rust, unit tests, test kernels in QEMU, and a size report |
+| `ctest --test-dir build -R NAME` | Runs single checks, those whose names contain NAME |
+| `ctest --test-dir build -L endurance` | Allocates and frees memory at random for one hour |
+| `cmake --build build --target clean` | Removes what was built, except for the Rust programs |
 
-The first build downloads the Limine boot loader and checks it against a fixed checksum.
+The build is described in `CMakeLists.txt`, `cmake/Larix.cmake` and `tests/CMakeLists.txt` ([D22](docs/decisions/D22-build-system-and-scripts.md)). Removing the folder `build` removes everything.
+
+The first run of `cmake` downloads the Limine boot loader and checks it against a fixed checksum.
 
 ## Documentation
 

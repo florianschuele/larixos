@@ -119,7 +119,7 @@ The console is the keyboard and the screen as one place to read from and to writ
 - **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
 - **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Ctrl+C and the end of the input cannot be typed yet.
 
-A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way. The system that `make run` starts does not use the console yet: it comes with the shell.
+A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way. The system that the target `run` starts does not use the console yet: it comes with the shell.
 
 ## Programs for people
 

@@ -21,19 +21,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            make clang libclang-rt-18-dev lld llvm clang-tidy qemu-system-x86 ovmf mtools fdisk e2fsprogs
+            cmake ninja-build clang libclang-rt-18-dev lld llvm clang-tidy qemu-system-x86 ovmf mtools fdisk e2fsprogs
 
       # The version is in rust-toolchain.toml.
       - name: Install Rust
         run: rustup toolchain install
 
       - name: Build
-        run: make
+        run: |
+          cmake -B build -G Ninja
+          cmake --build build
 
-      # This shell also fails if only the first command of a pipe fails.
       - name: Check
-        shell: bash
-        run: make --keep-going check | tee build/check.log
+        run: cmake --build build --target check
 
       # QEMU emulates the CPU here, so all times are much longer than on real hardware.
       # Only the comparison with other runs is useful.
@@ -41,7 +41,7 @@ jobs:
         run: |
           {
             echo '```'
-            make --silent size
+            tools/kernel-size.sh build/larix.elf
             cat build/measurements.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

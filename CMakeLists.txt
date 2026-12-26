@@ -189,6 +189,8 @@ add_custom_target(debug
 -serial file:/dev/stdout -S -gdb tcp:127.0.0.1:1234 & \
 gdb -q -x ${CMAKE_SOURCE_DIR}/tools/debug.gdb $<TARGET_FILE:kernel_larix>; kill $! 2>/dev/null || true"
     DEPENDS image_larixos machine_files
+    # The debugger finds the sources from the top folder.
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     USES_TERMINAL VERBATIM)
 
 # Reports the size of the kernel.

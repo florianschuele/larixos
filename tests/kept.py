@@ -10,6 +10,10 @@ The machine boots once for each expected file, in their order, with the same
 disk. The disk and the settings of the firmware are copies, because other tests
 read the originals at the same time. The option "-snapshot", with which QEMU
 forgets what is written, is left out.
+
+QEMU does not wait until this computer has written the copy of the disk to its
+own disk. Such a wait can take longer than a second, and the supervisor then
+ends the file service, which does not answer in that time.
 """
 
 import os
@@ -32,11 +36,13 @@ def main():
     settings_copy = build / f"{name}-vars.fd"
     shutil.copyfile(disk, disk_copy)
     shutil.copyfile(settings, settings_copy)
-    qemu = [
-        option.replace(disk, str(disk_copy)).replace(settings, str(settings_copy))
-        for option in sys.argv[6:]
-        if option != "-snapshot"
-    ]
+    qemu = []
+    for option in sys.argv[6:]:
+        if option == "-snapshot":
+            continue
+        if disk in option:
+            option = option.replace(disk, str(disk_copy)) + ",cache=unsafe"
+        qemu.append(option.replace(settings, str(settings_copy)))
 
     for file in expected.split(","):
         result = subprocess.run([sys.executable, BOOT, file, kernel] + qemu, check=False)
