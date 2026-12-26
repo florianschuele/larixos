@@ -26,7 +26,7 @@ The logo shows a tuft of larch needles around a small centre, like the drivers a
 3. **Memory-safe drivers and services.** Only the small kernel is written in C. The code around it is Rust.
 4. **Fast, structured messaging.** Message passing between processes is a core kernel feature, and its speed is measured continuously.
 
-The first driver process, its restart after a failure, and the messaging underneath exist. The first interface of a driver is described in a file, from which the code for its messages is generated. It is a draft and will change. The roadmap below shows when each part is due.
+The first driver process, its restart after a failure, and the messaging underneath exist. The first interface of a driver is described in a file, from which the code for its messages is generated. It is a draft and will change. A shell runs at the console: it starts programs from the disk, connects them with pipes and sends their output into files. The roadmap below shows when each part is due.
 
 ## Roadmap
 
@@ -40,7 +40,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 5a | User space, system calls, processes | done |
 | 5b | Messaging, times in nanoseconds, first Rust program | done |
 | 6 | Driver processes and supervisor, priorities for programs, storage, files | done |
-| 7 | C library, shell, basic tools | in progress |
+| 7 | C library, console, shell, basic tools | done |
 | 8 | Multi-core | planned |
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
