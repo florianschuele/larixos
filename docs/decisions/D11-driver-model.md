@@ -82,6 +82,8 @@ Drivers are normal processes (D1, D2). Who restarts them after a failure, what h
 7. All interfaces have version 0 and can change at any time, until version 1 is frozen after phase 10. From then on, a major version is removed only by a recorded decision.
 8. The boot loader loads the first drivers as separate files, like the first programs.
 
+Addition (2026-12-26): a service that does not answer the supervisor can be waiting for the service below it. So the supervisor first ends the one that this service calls, whose new process gets the request again, and ends the service itself only if it still does not answer at the next check. Before, it ended the service that waited, again and again, and the one that caused it stayed. The other choices were a longer time limit for services that call others, or services that answer the supervisor while they wait.
+
 ## Why
 
 - Notifications already tell a driver about interrupts and never block the sender (D10). With one more source, the supervisor waits in a single place for everything that concerns it, and needs neither several threads nor locks.

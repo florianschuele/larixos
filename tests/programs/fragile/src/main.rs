@@ -19,6 +19,8 @@ struct Fragile {
     /// When this process has started. No two of them start at the same time.
     life: u64,
     prepared: bool,
+    /// Whether it holds back its answers to "hold".
+    blocking: bool,
 }
 
 impl Service for Fragile {
@@ -35,6 +37,14 @@ impl Service for Fragile {
         self.prepared = true;
     }
 
+    fn block(&mut self) {
+        self.blocking = true;
+    }
+
+    fn hold(&mut self) -> Option<u64> {
+        (!self.blocking).then_some(self.life)
+    }
+
     fn hang(&mut self) {
         loop {
             larix::sleep(Duration::from_secs(3600));
@@ -47,6 +57,7 @@ fn main() {
     let mut fragile = Fragile {
         life: larix::now().as_nanos() as u64,
         prepared: false,
+        blocking: false,
     };
     if let Err(error) = serve(&channel, &mut fragile) {
         println!("fragile: WRONG RESULT: {error}");

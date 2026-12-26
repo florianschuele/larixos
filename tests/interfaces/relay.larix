@@ -1,0 +1,27 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# A service that asks the service "fragile" for every answer, for tests of the
+# supervisor. While it waits there, it answers nobody.
+
+interface relay 1.0
+
+# Returns a number that is different each time this service has started again.
+request 1 life repeatable
+    reply
+        number: u64
+
+# Tells the service below to hold its answers back from now on.
+request 2 block
+    reply
+        done: bool
+
+# Asks the service below for an answer that it may hold back, and waits for it.
+# Returns the number of the life of that service.
+request 3 through repeatable
+    reply
+        done: bool
+        number: u64
+
+# Never answers, and does nothing else any more.
+request 4 hang

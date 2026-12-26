@@ -80,7 +80,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 21] = [
+const PLANS: [Plan; 23] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -299,6 +299,30 @@ const PLANS: [Plan; 21] = [
         stays_on: false,
     },
     Plan {
+        name: "relay",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::relay::MAJOR),
+        calls: Some(("fragile", 0)),
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+    },
+    Plan {
+        name: "chain",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("relay", 0)),
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+    },
+    Plan {
         name: "blocks",
         ports: None,
         line: None,
@@ -511,6 +535,9 @@ struct Child {
     /// The kernel sends this bit when the process ends.
     bit: u64,
     state: State,
+    /// The service did not answer, and the one that it calls was ended in its place.
+    /// If it still does not answer at the next check, it is ended itself.
+    blamed_below: bool,
     /// How often it has failed since the time in `first_failure`.
     failures: u32,
     first_failure: Duration,
@@ -524,6 +551,7 @@ impl Child {
             file,
             bit,
             state: State::Running(process),
+            blamed_below: false,
             failures: 0,
             first_failure: Duration::ZERO,
         })
@@ -535,6 +563,7 @@ impl Child {
             file,
             bit,
             state: State::Waiting,
+            blamed_below: false,
             failures: 0,
             first_failure: Duration::ZERO,
         }
@@ -607,14 +636,6 @@ impl Child {
             }
             _ => true,
         }
-    }
-
-    /// Ends the program if it offers an interface and does not answer any more.
-    fn check(&self, system: &System) -> Result<(), Error> {
-        if let State::Running(process) = &self.state {
-            system.right_version(self.file.name(), process)?;
-        }
-        Ok(())
     }
 
     /// How long its pause still lasts, if it has one.
@@ -723,13 +744,72 @@ fn run() -> Result<(), Error> {
         // A program that hangs is ended here. It then counts as failed, like after a
         // crash, when the kernel reports its end.
         if larix::now() >= next_check {
-            for child in children.iter().flatten() {
-                child.check(&system)?;
+            for index in 0..children.len() {
+                check(&mut children, index, &system)?;
             }
             next_check = larix::now() + TIME_BETWEEN_CHECKS;
         }
     }
     println!("supervisor: all programs have ended");
+    Ok(())
+}
+
+/// Looks whether a program that offers an interface still answers, and ends the one
+/// that is in the way if it does not.
+///
+/// A service that waits for an answer of the service that it calls cannot answer
+/// either. So the first time, the supervisor ends the one below. Its new process
+/// gets the request again, and the service that waited can go on. A service that
+/// still does not answer at the next check hangs by itself and is ended.
+fn check(children: &mut [Option<Child>], index: usize, system: &System) -> Result<(), Error> {
+    let running = |name: &str| {
+        children.iter().position(|child| {
+            child.as_ref().is_some_and(|child| {
+                child.file.name() == name && matches!(child.state, State::Running(_))
+            })
+        })
+    };
+    let Some(child) = &children[index] else {
+        return Ok(());
+    };
+    let State::Running(process) = &child.state else {
+        return Ok(());
+    };
+    let name = child.file.name();
+    let (Some((_, plan)), Some(channel)) = (System::plan(name), system.channel(name)) else {
+        return Ok(());
+    };
+    let Err(error) = protocol::version(channel, Some(ANSWER_TIME)) else {
+        if let Some(child) = &mut children[index] {
+            child.blamed_below = false;
+        }
+        return Ok(());
+    };
+    println!("supervisor: {name} does not answer: {error}");
+
+    let below = plan.calls.and_then(|(service, _)| running(service));
+    match below
+        .filter(|_| !child.blamed_below)
+        .map(|below| &children[below])
+    {
+        Some(Some(Child {
+            state: State::Running(below),
+            file,
+            ..
+        })) => {
+            println!(
+                "supervisor: {} is ended, because {name} waits for it",
+                file.name()
+            );
+            below.end()?;
+            if let Some(child) = &mut children[index] {
+                child.blamed_below = true;
+            }
+        }
+        // It then counts as failed, like after a crash, when the kernel reports its
+        // end.
+        _ => process.end()?,
+    }
     Ok(())
 }
 

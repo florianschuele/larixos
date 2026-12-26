@@ -51,6 +51,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "chain"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "console"
 version = "0.1.0"
 dependencies = [
@@ -225,6 +233,14 @@ dependencies = [
 
 [[package]]
 name = "reader"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "relay"
 version = "0.1.0"
 dependencies = [
  "interfaces",

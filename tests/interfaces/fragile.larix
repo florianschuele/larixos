@@ -3,7 +3,7 @@
 #
 # A service that fails when it is asked to, for tests of the supervisor.
 
-interface fragile 1.0
+interface fragile 1.1
 
 # Returns a number that is different each time the service has started again. If the
 # service is prepared for it, it crashes instead.
@@ -19,3 +19,12 @@ request 3 prepare
 
 # Never answers, and does nothing else any more.
 request 4 hang
+
+# From now on, this process holds back its answers to "hold".
+request 5 block
+
+# Returns the number of the life, as "life" does. A process that was told to hold
+# back never answers this, but goes on answering everything else.
+request 6 hold repeatable waits
+    reply
+        number: u64

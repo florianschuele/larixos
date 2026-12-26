@@ -143,6 +143,11 @@ larix_boot_test(supervisor ALONE)
 larix_image(restart PROGRAMS supervisor fragile tester)
 larix_boot_test(restart ALONE)
 
+# A service that does not answer because it waits for the one below it is not
+# ended. The one below is.
+larix_image(waiting-service PROGRAMS supervisor fragile relay chain)
+larix_boot_test(waiting-service ALONE)
+
 # The disk driver, and a program that writes blocks and reads them back.
 larix_image(disk PROGRAMS supervisor pci disk blocks)
 larix_boot_test(disk ALONE)

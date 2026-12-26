@@ -97,7 +97,7 @@ The device can still work on a request when its driver is ended, and then writes
 
 To measure the registers of a device, the bus driver has to switch the device off for a moment, and a request that the driver of the device has handed to it can get lost then. So the bus driver measures a device only when the supervisor or the driver of that device asks for its registers, which they do while the driver starts. When the bus driver starts again, it leaves the devices alone that other drivers are working with.
 
-A limit remains: the supervisor ends a service that does not answer within a second, also if the service only waits for a driver below it that hangs. The service is then ended again and again, and the driver that causes it stays.
+A service that waits for an answer of the driver below it cannot answer the supervisor either. The supervisor does not take that for hanging: the first time a service does not answer, it ends the one that this service calls. The new process of that one gets the request again, and the service that waited goes on. Only a service that still does not answer at the next check is ended itself ([D11](decisions/D11-driver-model.md)). The price is that a driver is ended once without reason when the service above it hangs by itself.
 
 
 ## Pipes

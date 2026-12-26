@@ -1,0 +1,11 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test.
+^supervisor: relay does not answer: the time is over
+^supervisor: fragile is ended, because relay waits for it
+^supervisor: fragile was ended
+^supervisor: relay was ended
+^chain: the supervisor ended the right services
+!^supervisor: .* has failed
+^supervisor: chain has ended with the result 0
