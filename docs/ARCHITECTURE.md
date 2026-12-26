@@ -230,7 +230,7 @@ docs/decisions/      one file per decision
 | [D10](decisions/D10-system-calls-and-messaging.md) | System calls and messaging | accepted |
 | [D11](decisions/D11-driver-model.md) | Driver model | accepted |
 | [D12](decisions/D12-file-system.md) | File system | accepted |
-| D13 | C library and base programs | open |
+| [D13](decisions/D13-c-library-and-base-programs.md) | C library and base programs | accepted |
 | D14 | Reference machine | open |
 | D15 | Updates and packages | open |
 | D16 | Desktop | open |
