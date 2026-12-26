@@ -133,6 +133,17 @@ The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-
 
 The supervisor gives the first such program the console three times and the file service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
 
+The shell in `programs/shell` reads lines and runs the programs that they name. A name without a slash stands for the file with this name in `/bin`.
+
+- **A line** is the name of a program and its arguments, with spaces between them. The shell waits until the program has ended, and says so if it has failed.
+- **Output into a file:** `> PATH` in a line sends the output of the program into a file, which is created or replaced. The program gets the handle of the file as its output and notices nothing.
+- **Inside the shell:** `echo` writes its arguments, and `exit` ends the shell. A line that starts with `#` is a comment.
+- **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
+- **Tools:** `ls` lists the names in directories, and `cat` writes the content of files to its output.
+- **Limits:** there are no quotes, so an argument cannot contain a space. There are no pipes between programs yet, no input from a file, and no current directory. Ctrl+C does not stop a program yet. The system that the target `run` starts does not have the shell yet.
+
+A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
+
 ## CPU support
 
 x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.

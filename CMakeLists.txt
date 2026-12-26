@@ -115,7 +115,7 @@ find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin REQUIRED)
 set(LARIX_RUST_PROGRAMS
     hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile
     tester blocks reader keeper copier breaker reopener pipes piper console liner launcher
-    teller)
+    teller shell cat ls scripter)
 set(rust_copies "")
 set(rust_files "")
 foreach(program ${LARIX_RUST_PROGRAMS})
@@ -146,12 +146,14 @@ add_custom_command(
 # programs that are started from the disk. The first one only holds what the boot
 # loader reads.
 set(LARIX_DATA_DISK ${CMAKE_BINARY_DIR}/data.img)
-set(LARIX_PROGRAMS_ON_DISK ${LARIX_PROGRAMS_DIR}/teller)
+set(LARIX_PROGRAMS_ON_DISK
+    ${LARIX_PROGRAMS_DIR}/teller ${LARIX_PROGRAMS_DIR}/shell ${LARIX_PROGRAMS_DIR}/cat
+    ${LARIX_PROGRAMS_DIR}/ls)
 add_custom_command(
     OUTPUT ${LARIX_DATA_DISK}
     COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.py ${LARIX_DATA_DISK}
             ${LARIX_PROGRAMS_ON_DISK}
-    DEPENDS tools/make-data-disk.py ${LARIX_PROGRAMS_ON_DISK})
+    DEPENDS tools/make-data-disk.py tests/script ${LARIX_PROGRAMS_ON_DISK})
 add_custom_target(machine_files ALL DEPENDS ${LARIX_UEFI_VARS} ${LARIX_DATA_DISK})
 
 # With -snapshot, QEMU only reads the files and forgets everything that is written.

@@ -176,6 +176,11 @@ larix_boot_test(console ALONE)
 larix_image(start PROGRAMS supervisor pci disk files keyboard console launcher)
 larix_boot_test(start ALONE)
 
+# The shell, started from the disk, carries out the commands in a file: it runs
+# programs with arguments and sends their output into files.
+larix_image(shell PROGRAMS supervisor pci disk files keyboard console scripter)
+larix_boot_test(shell ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

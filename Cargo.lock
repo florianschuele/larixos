@@ -35,6 +35,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cat"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "console"
 version = "0.1.0"
 dependencies = [
@@ -159,6 +167,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ls"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "pci"
 version = "0.1.0"
 dependencies = [
@@ -196,6 +212,22 @@ version = "0.1.0"
 dependencies = [
  "interfaces",
  "larix",
+]
+
+[[package]]
+name = "scripter"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
+name = "shell"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
 ]
 
 [[package]]

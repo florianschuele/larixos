@@ -149,13 +149,71 @@ pub(crate) fn with_service<T>(action: impl FnOnce(&Client) -> T) -> T {
     result
 }
 
-/// What a path leads to, and its size in bytes.
-pub(crate) fn open_with_size(path: &str, write: bool) -> Result<(File, u64), Error> {
+/// What a path leads to, whether it is a directory, and its size in bytes.
+fn open_any(path: &str, write: bool) -> Result<(File, bool, u64), Error> {
     let path = Text::new(path).ok_or(Error::NotFound)?;
     let reply = with_service(|service| service.open(path, write))?;
     match reply.file {
-        Some(handle) if reply.found => Ok((File::opened(handle), reply.size)),
+        Some(handle) if reply.found => Ok((File::opened(handle), reply.directory, reply.size)),
         _ => Err(Error::NotFound),
+    }
+}
+
+/// The file that a path leads to, and its size in bytes.
+pub(crate) fn open_with_size(path: &str, write: bool) -> Result<(File, u64), Error> {
+    let (file, directory, size) = open_any(path, write)?;
+    if directory {
+        file.close()?;
+        return Err(Error::IsDirectory);
+    }
+    Ok((file, size))
+}
+
+/// Goes through the names in a directory, see [`list`].
+#[derive(Debug)]
+pub struct Directory {
+    directory: File,
+    position: u64,
+}
+
+impl Directory {
+    /// The next name, or `None` behind the last one. The names "." and "..", which
+    /// stand for the directory itself and for the one above it, are among them.
+    pub fn next_name(&mut self) -> Result<Option<Text<255>>, Error> {
+        let reply = self.directory.client()?.entry(self.position)?;
+        if !reply.done {
+            return Err(Error::Refused);
+        }
+        self.position = reply.next;
+        Ok(reply.found.then_some(reply.name))
+    }
+
+    /// Tells the service that this program does not use the directory any more.
+    pub fn close(self) -> Result<(), Error> {
+        self.directory.close()
+    }
+}
+
+/// Opens the directory that a path leads to, to go through its names.
+pub fn list(path: &str) -> Result<Directory, Error> {
+    let (directory, is_directory, _) = open_any(path, false)?;
+    if !is_directory {
+        directory.close()?;
+        return Err(Error::NotDirectory);
+    }
+    Ok(Directory {
+        directory,
+        position: 0,
+    })
+}
+
+/// Removes a file. This fails as long as a program has it open.
+pub fn remove(path: &str) -> Result<(), Error> {
+    let path = Text::new(path).ok_or(Error::NotFound)?;
+    if with_service(|service| service.remove(path))? {
+        Ok(())
+    } else {
+        Err(Error::Refused)
     }
 }
 

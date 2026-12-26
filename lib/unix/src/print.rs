@@ -3,7 +3,7 @@
 
 use core::fmt::{self, Write};
 
-use crate::{File, output};
+use crate::{File, errors, output};
 
 /// Collects text, so that it goes to the output in few requests.
 struct Buffer {
@@ -33,11 +33,9 @@ impl Write for Buffer {
     }
 }
 
-/// Writes text to the output of the program. Normally used through
-/// [`println!`](crate::println).
-pub fn print(text: fmt::Arguments) {
+fn print_to(file: File, text: fmt::Arguments) {
     let mut buffer = Buffer {
-        file: output(),
+        file,
         text: [0; 256],
         length: 0,
     };
@@ -45,10 +43,30 @@ pub fn print(text: fmt::Arguments) {
     buffer.flush();
 }
 
+/// Writes text to the output of the program. Normally used through
+/// [`println!`](crate::println).
+pub fn print(text: fmt::Arguments) {
+    print_to(output(), text);
+}
+
+/// Writes text to the place for errors of the program. Normally used through
+/// [`eprintln!`](crate::eprintln).
+pub fn print_error(text: fmt::Arguments) {
+    print_to(errors(), text);
+}
+
 /// Writes a line to the output of the program.
 #[macro_export]
 macro_rules! println {
     ($($argument:tt)*) => {
         $crate::print(format_args!("{}\n", format_args!($($argument)*)))
+    };
+}
+
+/// Writes a line to the place for errors of the program.
+#[macro_export]
+macro_rules! eprintln {
+    ($($argument:tt)*) => {
+        $crate::print_error(format_args!("{}\n", format_args!($($argument)*)))
     };
 }

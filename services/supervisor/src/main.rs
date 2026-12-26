@@ -78,7 +78,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 19] = [
+const PLANS: [Plan; 21] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -247,6 +247,28 @@ const PLANS: [Plan; 19] = [
     },
     Plan {
         name: "launcher",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: None,
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: true,
+    },
+    Plan {
+        name: "shell",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: None,
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: true,
+    },
+    Plan {
+        name: "scripter",
         ports: None,
         line: None,
         serves: None,

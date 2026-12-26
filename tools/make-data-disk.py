@@ -7,7 +7,8 @@ with a few files and directories.
 usage: make-data-disk.py IMAGE [PROGRAM...]
 
 The test program "reader" expects exactly this content. The programs that are
-named after the image go into the directory /bin.
+named after the image go into the directory /bin, and the commands for the test of
+the shell into /scripts.
 """
 
 import os
@@ -16,6 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+SCRIPT = Path(__file__).resolve().parent.parent / "tests" / "script"
 HELLO = "Hello from a file.\n"
 # 100000 letters: byte number i is the letter number i % 26.
 MEDIUM = "".join(chr(ord("a") + i % 26) for i in range(100000))
@@ -43,6 +45,8 @@ def main():
             f"write {hello} /hello.txt",
             f"write {medium} /notes/medium",
             "mkdir /bin",
+            "mkdir /scripts",
+            f"write {SCRIPT} /scripts/test",
         ]
         commands += [f"write {program} /bin/{program.name}" for program in programs]
         commands += [f"write {hello} /many/file-{number}" for number in range(1, MANY + 1)]

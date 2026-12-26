@@ -1,0 +1,21 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# The commands that the test of the shell carries out. The build puts this file on
+# the disk as /scripts/test, and tests/expected/shell lists what has to come out.
+
+echo hello larix
+ls /notes
+echo into a file > /notes/greeting
+cat /notes/greeting /hello.txt
+ls /bin > /notes/list
+cat /notes/list
+ls /hello.txt /missing
+nothing at all
+cat /missing
+   # A comment after spaces, and an empty line.
+
+echo replaced > /notes/greeting
+cat /notes/greeting
+exit
+echo this is not reached

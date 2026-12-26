@@ -21,8 +21,8 @@ use core::fmt;
 use larix::LoadError;
 use larix::protocol::CallError;
 
-pub use file::{File, create, errors, input, open, output};
-pub use print::print;
+pub use file::{Directory, File, create, errors, input, list, open, output, remove};
+pub use print::{print, print_error};
 pub use start::start;
 
 /// Why something did not work.
@@ -32,6 +32,10 @@ pub enum Error {
     Service(CallError),
     /// There is nothing with this name.
     NotFound,
+    /// This is a directory, where a file was expected.
+    IsDirectory,
+    /// This is a file, where a directory was expected.
+    NotDirectory,
     /// The service has refused the request. It does not say why.
     Refused,
     /// The file cannot run as a program.
@@ -64,6 +68,8 @@ impl fmt::Display for Error {
         match self {
             Error::Service(error) => error.fmt(f),
             Error::NotFound => f.write_str("there is nothing with this name"),
+            Error::IsDirectory => f.write_str("this is a directory"),
+            Error::NotDirectory => f.write_str("this is not a directory"),
             Error::Refused => f.write_str("the service has refused the request"),
             Error::Program(error) => error.fmt(f),
         }

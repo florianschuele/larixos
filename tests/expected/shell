@@ -1,0 +1,23 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The commands are in tests/script.
+^hello larix$
+^medium$
+^into a file$
+^Hello from a file\.$
+^cat$
+^ls$
+^shell$
+^teller$
+^/hello\.txt$
+^ls: /missing: there is nothing with this name$
+^shell: ls has ended with the result 1$
+^shell: nothing: there is no such program$
+^cat: /missing: there is nothing with this name$
+^shell: cat has ended with the result 1$
+^replaced$
+!not reached
+!^greeting$
+^scripter: the shell ran the script$
+^supervisor: scripter has ended with the result 0
