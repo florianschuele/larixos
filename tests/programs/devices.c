@@ -84,12 +84,22 @@ static struct message message;
 // Waits for the next interrupt and handles it like a driver: first allow the line
 // again, then ask the device. In the other order, an interrupt between the two
 // steps would be lost.
+//
+// A notification can also arrive when the device has nothing new, as for every
+// driver: the device has interrupted once more between the two steps, and that was
+// answered already. Such a notification is skipped.
 static void expect_interrupt(uint64_t channel, uint64_t line, const char *what)
 {
-    expect(receive(channel, &message, SECOND), RECEIVED_NOTIFICATION, what);
-    expect((int64_t)message.bits, BITS, what);
-    expect(interrupt_allow(line), 0, what);
-    expect(read_register(REGISTER_C) & INTERRUPT_REPEATING, INTERRUPT_REPEATING, what);
+    const int MOST_EMPTY = 3;
+    for (int empty = 0; empty <= MOST_EMPTY; empty++) {
+        expect(receive(channel, &message, SECOND), RECEIVED_NOTIFICATION, what);
+        expect((int64_t)message.bits, BITS, what);
+        expect(interrupt_allow(line), 0, what);
+        if (read_register(REGISTER_C) & INTERRUPT_REPEATING) {
+            return;
+        }
+    }
+    expect(0, 1, what);
 }
 
 static void test_interrupts(void)
