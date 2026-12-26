@@ -78,11 +78,23 @@ __asm__(".pushsection .rodata\n"
         "    movq $-1, %rdx\n"
         "    syscall\n"
         "    count_forever\n"
+        "code_create:\n"
+        "    started\n"
+        "1:  movl $4, %eax\n" // SYSCALL_MEMORY_CREATE
+        "    movl $0x1000000, %edi\n" // LARGEST_MEMORY
+        "    syscall\n"
+        "    movq %rax, %rdi\n"
+        "    movl $3, %eax\n" // SYSCALL_CLOSE
+        "    syscall\n"
+        "    jmp 1b\n"
         "code_last:\n"
         ".popsection\n");
 extern const uint8_t code_first[], code_count[], code_sleep[], code_wait[],
     code_end_itself[], code_exit[], code_crash[], code_call[], code_receive[],
-    code_last[];
+    code_create[], code_last[];
+_Static_assert(SYSCALL_CLOSE == 3 && SYSCALL_MEMORY_CREATE == 4 &&
+                   LARGEST_MEMORY == 0x1000000,
+               "the numbers in the code above are wrong");
 _Static_assert(SYSCALL_EXIT == 0 && SYSCALL_SLEEP == 2 && SYSCALL_PROCESS_WAIT == 10 &&
                    SYSCALL_PROCESS_END == 11 && SYSCALL_CALL == 14 &&
                    SYSCALL_RECEIVE == 15 && HANDLE_SELF == 0,
@@ -196,6 +208,20 @@ static void test_running(void)
     expect(wait(child.process), PROCESS_ENDED, "a child that ends itself");
     expect((int64_t)*child.counter, 0, "running after ending itself");
     remove(&child);
+}
+
+// The kernel clears much memory in pieces, and other threads run in between. A child
+// that is ended in such a moment must not lose the memory that it was creating. The
+// test for lost pages checks that.
+static void test_creating(void)
+{
+    for (int i = 0; i < 20; i++) {
+        struct child child = create(0);
+        start_and_wait(&child, code_create);
+        sleep((uint64_t)(1 + i % 7) * MILLISECOND);
+        end(&child, 0, "ending a child that creates memory");
+        remove(&child);
+    }
 }
 
 static void test_sleeping(void)
@@ -362,6 +388,7 @@ int main(const void *argument)
 {
     (void)argument;
     test_running();
+    test_creating();
     test_sleeping();
     test_waiting();
     test_calling();

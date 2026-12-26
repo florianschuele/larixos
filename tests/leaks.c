@@ -16,6 +16,9 @@
 #include "program.h"
 #include "thread.h"
 
+// More than the first run keeps, and less than one large piece of memory.
+enum { MOST_KEPT = 1024 };
+
 static void do_nothing(void *argument)
 {
     (void)argument;
@@ -56,8 +59,15 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_interrupts_init(info);
 
     create_stacks();
+    size_t at_first = pages_available();
     run_all(info);
     size_t before = pages_available();
+    // The first run keeps some pages, for example for the heap. A large amount is
+    // lost memory that the second run would not show, because it was all gone before.
+    kprintf("The first run has kept %zu pages\n", at_first - before);
+    if (at_first - before > MOST_KEPT) {
+        kprintf("WRONG RESULT: too many pages are kept\n");
+    }
     run_all(info);
     kprintf("%zu pages lost\n", before - pages_available());
     kprintf("The system is halted\n");

@@ -76,6 +76,8 @@ void arch_exceptions_init(void)
 // Called by interrupt_stubs.S.
 void interrupt_handle(struct registers *r)
 {
+    // The lowest bits of the code segment are 0 if the kernel itself was interrupted.
+    enum { PRIVILEGE_MASK = 3 };
     if (r->number == SYSCALL_VECTOR) {
         kernel_lock_in_interrupt();
         const uint64_t arguments[] = {r->rdi, r->rsi, r->rdx, r->r10};
@@ -87,7 +89,6 @@ void interrupt_handle(struct registers *r)
     if (r->number < EXCEPTIONS) {
         // A program never holds the lock. The kernel itself may hold it, but then the
         // report is the last thing it does.
-        enum { PRIVILEGE_MASK = 3 };
         if ((r->cs & PRIVILEGE_MASK) != 0) {
             kernel_lock_in_interrupt();
         }
@@ -123,7 +124,12 @@ void interrupt_handle(struct registers *r)
     if (r->number == TIMER_VECTOR) {
         thread_timer();
     }
-    process_before_running();
+    // The kernel itself is interrupted only where it pauses in the middle of long
+    // work. A thread that has to end must finish that work first, so it ends when it
+    // returns to its program, and not here.
+    if ((r->cs & PRIVILEGE_MASK) != 0) {
+        process_before_running();
+    }
     kernel_unlock_in_interrupt();
 }
 
