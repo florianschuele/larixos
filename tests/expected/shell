@@ -10,6 +10,7 @@
 ^ls$
 ^shell$
 ^teller$
+^grep$
 ^/hello\.txt$
 ^ls: /missing: there is nothing with this name$
 ^shell: ls has ended with the result 1$
@@ -17,6 +18,14 @@
 ^cat: /missing: there is nothing with this name$
 ^shell: cat has ended with the result 1$
 ^replaced$
+^file-4$
+^file-40$
+!^file-5$
+^hello\.txt$
+^alpha beta$
+^shell: grep has ended with the result 1$
+^shell: missing-program: there is no such program$
+^shell: a command is missing before \|, or there are too many$
 !not reached
 !^greeting$
 ^scripter: the shell ran the script$

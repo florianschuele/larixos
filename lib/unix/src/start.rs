@@ -3,7 +3,7 @@
 
 use larix::{Channel, Handle, Memory, Process, Program, Rights};
 
-use crate::file::{FILE_SERVICE, open_with_size};
+use crate::file::{FILE_SERVICE, PIPE_SERVICE, open_with_size};
 use crate::{Error, File};
 
 /// The kernel keeps at most this many bytes of the name of a process.
@@ -31,7 +31,7 @@ fn load(file: &mut File, size: usize) -> Result<Memory, Error> {
 /// Starts the program in a file, such as "/bin/ls". The new program gets these
 /// arguments, of which the first one is by convention its own name, and these three
 /// files as its input, its output and its place for errors. It reaches the same file
-/// service as this program.
+/// service and the same pipe service as this program.
 ///
 /// Returns the process, to wait for its end or to end it.
 pub fn start(
@@ -58,11 +58,16 @@ pub fn start(
     for file in [input, output, errors] {
         program.process().give(file.channel()?.handle(), rights)?;
     }
-    let service = Channel::from(Handle::from_start(FILE_SERVICE));
-    let given = program.process().give(service.handle(), rights);
-    // The handle of the file service stays with this program.
-    core::mem::forget(service);
+    // The handles of the two services stay with this program.
+    let files = Channel::from(Handle::from_start(FILE_SERVICE));
+    let given = program.process().give(files.handle(), rights);
+    core::mem::forget(files);
     given?;
+    // A system without the pipe service has no handle for it. The new program then
+    // gets none either, and cannot create pipes.
+    let pipes = Channel::from(Handle::from_start(PIPE_SERVICE));
+    let _ = program.process().give(pipes.handle(), rights);
+    core::mem::forget(pipes);
     program.set_arguments(arguments)?;
     Ok(program.start()?)
 }

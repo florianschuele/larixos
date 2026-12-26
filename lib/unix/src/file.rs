@@ -4,6 +4,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use interfaces::files::Client;
+use interfaces::pipes;
 use larix::protocol::Text;
 use larix::{Channel, Handle};
 
@@ -14,6 +15,7 @@ const INPUT: u64 = 1;
 const OUTPUT: u64 = 2;
 const ERRORS: u64 = 3;
 pub(crate) const FILE_SERVICE: u64 = 4;
+pub(crate) const PIPE_SERVICE: u64 = 5;
 
 /// The largest piece that fits into one request.
 const LARGEST_PIECE: usize = 1000;
@@ -229,6 +231,26 @@ pub fn create(path: &str) -> Result<File, Error> {
     let reply = with_service(|service| service.create(path))?;
     match reply.file {
         Some(handle) if reply.done => Ok(File::opened(handle)),
+        _ => Err(Error::Refused),
+    }
+}
+
+/// Creates a pipe. Returns its end for reading and its end for writing: what is
+/// written into the one comes out of the other, in the same order. Reading waits as
+/// long as the pipe is empty, and returns 0 bytes when it is empty and the end for
+/// writing is closed.
+///
+/// Closing an end closes it for every program that has it.
+pub fn pipe() -> Result<(File, File), Error> {
+    let service = pipes::Client::new(Channel::from(Handle::from_start(PIPE_SERVICE)));
+    let reply = service.create();
+    // The handle of the pipe service stays with this program.
+    core::mem::forget(service);
+    let reply = reply?;
+    match (reply.reading, reply.writing) {
+        (Some(reading), Some(writing)) if reply.done => {
+            Ok((File::opened(reading), File::opened(writing)))
+        }
         _ => Err(Error::Refused),
     }
 }

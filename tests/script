@@ -17,5 +17,16 @@ cat /missing
 
 echo replaced > /notes/greeting
 cat /notes/greeting
+
+# Pipes: more names than a pipe holds at once, three programs in a row, and a
+# whole file of which nothing is wanted.
+ls /many | grep file-4
+ls / | grep txt > /notes/out
+cat /notes/out
+echo alpha beta | grep alpha | grep beta > /notes/found
+cat /notes/found
+cat /notes/medium | grep there-is-no-such-text
+ls /bin | missing-program
+| grep nothing
 exit
 echo this is not reached

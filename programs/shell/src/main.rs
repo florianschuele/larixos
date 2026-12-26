@@ -5,9 +5,13 @@
 //!
 //! A line is the name of a program and its arguments, with spaces between them. A
 //! name without a slash stands for the file with this name in /bin. The shell waits
-//! until the program has ended. "> PATH" in a line sends the output of the program
-//! into a file, which is created or replaced. A line that starts with "#" is a
-//! comment.
+//! until the program has ended.
+//!
+//! - "A | B" runs two programs at the same time. What A writes to its output, B
+//!   reads from its input. Up to four programs can be connected like this.
+//! - "> PATH" sends the output of the last program into a file, which is created or
+//!   replaced.
+//! - A line that starts with "#" is a comment.
 //!
 //! Two commands are a part of the shell itself: "echo" writes its arguments, and
 //! "exit" ends the shell.
@@ -19,107 +23,131 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use larix::End;
-use unix::{Error, File, eprintln};
+use larix::{Channel, End, Message, Process, Received};
+use unix::{Error, File, LONGEST_LINE, Lines, eprintln};
 
 larix::main!(main);
 
 const PROMPT: &[u8] = b"> ";
 const PROGRAMS: &str = "/bin/";
-const LONGEST_LINE: usize = 255;
 const MOST_WORDS: usize = 16;
+const MOST_COMMANDS: usize = 4;
 const LONGEST_PATH: usize = 255;
 
-/// Gives out a file line by line. A file on a disk returns as many bytes as are
-/// asked for, the console at most one line, so the lines are cut here.
-struct Lines {
-    file: File,
-    /// The bytes that are read and not given out yet are from `start` to `end`.
-    read: [u8; 2 * LONGEST_LINE],
-    start: usize,
-    end: usize,
+/// A pipe between two commands of a line. The shell keeps both ends, to close each
+/// one when the command that uses it has ended.
+struct Pipe {
+    reading: Option<File>,
+    writing: Option<File>,
 }
 
-impl Lines {
-    fn new(file: File) -> Lines {
-        Lines {
-            file,
-            read: [0; 2 * LONGEST_LINE],
-            start: 0,
-            end: 0,
-        }
-    }
+/// A line, taken apart: the words of each command, and the file for the output of
+/// the last one.
+struct Line<'a> {
+    words: [&'a str; MOST_WORDS],
+    /// Where the words of each command start and end.
+    commands: [(usize, usize); MOST_COMMANDS],
+    count: usize,
+    target: Option<&'a str>,
+}
 
-    /// Copies the next line into the buffer, without the byte that ends it, and
-    /// returns its length. Returns `None` at the end of the file. A line that is too
-    /// long comes in several pieces.
-    fn next(&mut self, line: &mut [u8; LONGEST_LINE]) -> Result<Option<usize>, Error> {
-        loop {
-            let waiting = &self.read[self.start..self.end];
-            let found = waiting.iter().position(|&byte| byte == b'\n');
-            let (length, used) = match found {
-                Some(length) if length <= LONGEST_LINE => (length, length + 1),
-                None if waiting.len() < LONGEST_LINE => {
-                    // The line is not complete yet. Its start moves to the front, so
-                    // that there is room for the rest.
-                    self.read.copy_within(self.start..self.end, 0);
-                    self.end -= self.start;
-                    self.start = 0;
-                    let count = self.file.read(&mut self.read[self.end..])?;
-                    self.end += count;
-                    if count != 0 {
-                        continue;
-                    }
-                    // The last line of a file can end without the byte for it.
-                    if self.end == 0 {
-                        return Ok(None);
-                    }
-                    (self.end, self.end)
+impl<'a> Line<'a> {
+    /// Returns `None` for a line without a command, and for a wrong one after saying
+    /// what is wrong.
+    fn parse(line: &'a str) -> Option<Line<'a>> {
+        let mut parsed = Line {
+            words: [""; MOST_WORDS],
+            commands: [(0, 0); MOST_COMMANDS],
+            count: 0,
+            target: None,
+        };
+        let mut word_count = 0;
+        let mut start = 0;
+        let mut parts = line.split_ascii_whitespace();
+        if line.trim_start().starts_with('#') {
+            return None;
+        }
+        while let Some(word) = parts.next() {
+            if word == ">" {
+                let Some(path) = parts.next() else {
+                    eprintln!("shell: a path is missing after >");
+                    return None;
+                };
+                parsed.target = Some(path);
+            } else if word == "|" {
+                if start == word_count || parsed.count + 1 == MOST_COMMANDS {
+                    eprintln!("shell: a command is missing before |, or there are too many");
+                    return None;
                 }
-                _ => (LONGEST_LINE, LONGEST_LINE),
-            };
-            line[..length].copy_from_slice(&self.read[self.start..self.start + length]);
-            self.start += used;
-            return Ok(Some(length));
+                parsed.commands[parsed.count] = (start, word_count);
+                parsed.count += 1;
+                start = word_count;
+            } else if word_count == MOST_WORDS {
+                eprintln!("shell: the line has too many words");
+                return None;
+            } else {
+                parsed.words[word_count] = word;
+                word_count += 1;
+            }
         }
+        if start == word_count {
+            if parsed.count != 0 || parsed.target.is_some() {
+                eprintln!("shell: a command is missing");
+            }
+            return None;
+        }
+        parsed.commands[parsed.count] = (start, word_count);
+        parsed.count += 1;
+        Some(parsed)
+    }
+
+    fn command(&self, number: usize) -> &[&'a str] {
+        let (start, end) = self.commands[number];
+        &self.words[start..end]
     }
 }
 
-/// Runs a program and waits for its end. The words are its name and its arguments.
-fn run(words: &[&str], output: &File) {
+/// Starts a program. The words are its name and its arguments.
+fn start(words: &[&str], input: &File, output: &File) -> Option<Process> {
     let name = words[0];
     let mut path = [0; LONGEST_PATH];
     let folder = if name.contains('/') { "" } else { PROGRAMS };
     let length = folder.len() + name.len();
     if length > path.len() {
         eprintln!("shell: {name}: the name is too long");
-        return;
+        return None;
     }
     path[..folder.len()].copy_from_slice(folder.as_bytes());
     path[folder.len()..length].copy_from_slice(name.as_bytes());
-    let Ok(path) = core::str::from_utf8(&path[..length]) else {
-        return;
-    };
+    let path = core::str::from_utf8(&path[..length]).ok()?;
 
-    let started = unix::start(path, words, &unix::input(), output, &unix::errors());
-    match started.map(|process| process.wait()) {
-        Ok(Ok(End::Exit(0))) => {}
-        Ok(Ok(end)) => eprintln!("shell: {name} {end}"),
-        Ok(Err(error)) => eprintln!("shell: {name}: {error}"),
-        Err(Error::NotFound) => eprintln!("shell: {name}: there is no such program"),
-        Err(error) => eprintln!("shell: {name}: {error}"),
+    match unix::start(path, words, input, output, &unix::errors()) {
+        Ok(process) => Some(process),
+        Err(Error::NotFound) => {
+            eprintln!("shell: {name}: there is no such program");
+            None
+        }
+        Err(error) => {
+            eprintln!("shell: {name}: {error}");
+            None
+        }
     }
 }
 
 /// Writes the words to the output, with one space between them.
-fn echo(words: &[&str], output: &mut File) -> Result<(), Error> {
-    for (number, word) in words.iter().enumerate() {
-        if number != 0 {
-            output.write(b" ")?;
+fn echo(words: &[&str], output: &mut File) {
+    let mut write = || -> Result<(), Error> {
+        for (number, word) in words.iter().enumerate() {
+            if number != 0 {
+                output.write(b" ")?;
+            }
+            output.write(word.as_bytes())?;
         }
-        output.write(word.as_bytes())?;
+        output.write(b"\n")
+    };
+    if let Err(error) = write() {
+        eprintln!("shell: echo: {error}");
     }
-    output.write(b"\n")
 }
 
 /// Creates the file for the output of a command, in place of one that exists.
@@ -129,54 +157,115 @@ fn output_file(path: &str) -> Result<File, Error> {
     unix::create(path)
 }
 
-/// Carries out one line. Returns false if the line ends the shell.
-fn carry_out(line: &str) -> bool {
-    let mut words = [""; MOST_WORDS];
-    let mut count = 0;
-    let mut target = None;
-    let mut parts = line.split_ascii_whitespace();
-    while let Some(word) = parts.next() {
-        if word.starts_with('#') && count == 0 && target.is_none() {
-            return true;
-        }
-        if word == ">" {
-            let Some(path) = parts.next() else {
-                eprintln!("shell: a path is missing after >");
-                return true;
-            };
-            target = Some(path);
-        } else if count == MOST_WORDS {
-            eprintln!("shell: the line has too many words");
-            return true;
-        } else {
-            words[count] = word;
-            count += 1;
-        }
+/// Closes the ends of pipes that a command has used: the one it wrote to, so that
+/// the next command sees the end of its input, and the one it read from, so that the
+/// command before it does not write for nobody.
+fn close_ends(pipes: &mut [Pipe], command: usize) {
+    if let Some(end) = pipes.get_mut(command).and_then(|pipe| pipe.writing.take()) {
+        let _ = end.close();
     }
-    let words = &words[..count];
-    let Some(&command) = words.first() else {
-        return true;
-    };
-    if command == "exit" {
-        return false;
+    if command > 0
+        && let Some(end) = pipes[command - 1].reading.take()
+    {
+        let _ = end.close();
+    }
+}
+
+/// Runs the commands of a line, connected by pipes, and waits until all have ended.
+fn run(line: &Line, last_output: &mut File) -> Result<(), Error> {
+    let mut pipes: [Pipe; MOST_COMMANDS - 1] = core::array::from_fn(|_| Pipe {
+        reading: None,
+        writing: None,
+    });
+    let pipes = &mut pipes[..line.count - 1];
+    for pipe in pipes.iter_mut() {
+        let (reading, writing) = unix::pipe()?;
+        *pipe = Pipe {
+            reading: Some(reading),
+            writing: Some(writing),
+        };
     }
 
-    let mut output = match target.map(output_file) {
+    // The kernel sends a notification into this channel when one of the programs
+    // ends, with one bit for each of them.
+    let ended = Channel::create()?;
+    let mut processes: [Option<Process>; MOST_COMMANDS] = [const { None }; MOST_COMMANDS];
+    let first_input = unix::input();
+    for number in 0..line.count {
+        let words = line.command(number);
+        let is_last = number + 1 == line.count;
+        if words[0] == "echo" {
+            match pipes.get_mut(number).and_then(|pipe| pipe.writing.as_mut()) {
+                Some(output) => echo(&words[1..], output),
+                None => echo(&words[1..], last_output),
+            }
+            close_ends(pipes, number);
+            continue;
+        }
+        let input = match number {
+            0 => Some(&first_input),
+            _ => pipes[number - 1].reading.as_ref(),
+        };
+        let output = match is_last {
+            true => Some(&*last_output),
+            false => pipes[number].writing.as_ref(),
+        };
+        let process = match (input, output) {
+            (Some(input), Some(output)) => start(words, input, output),
+            _ => None,
+        };
+        match process {
+            Some(process) => {
+                process.watch(&ended, 1 << number)?;
+                processes[number] = Some(process);
+            }
+            None => close_ends(pipes, number),
+        }
+    }
+
+    let mut message = Message::new();
+    while processes.iter().any(Option::is_some) {
+        let Received::Notification(bits) = ended.receive(&mut message, None)? else {
+            continue;
+        };
+        for (number, place) in processes.iter_mut().enumerate() {
+            if bits & (1 << number) == 0 {
+                continue;
+            }
+            if let Some(process) = place.take() {
+                let name = line.command(number)[0];
+                match process.wait() {
+                    Ok(End::Exit(0)) => {}
+                    Ok(end) => eprintln!("shell: {name} {end}"),
+                    Err(error) => eprintln!("shell: {name}: {error}"),
+                }
+                close_ends(pipes, number);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Carries out one line. Returns false if the line ends the shell.
+fn carry_out(line: &str) -> bool {
+    let Some(line) = Line::parse(line) else {
+        return true;
+    };
+    if line.count == 1 && line.command(0)[0] == "exit" {
+        return false;
+    }
+    let mut output = match line.target.map(output_file) {
         None => unix::output(),
         Some(Ok(file)) => file,
         Some(Err(error)) => {
-            eprintln!("shell: {}: {error}", target.unwrap_or(""));
+            eprintln!("shell: {}: {error}", line.target.unwrap_or(""));
             return true;
         }
     };
-    if command == "echo" {
-        if let Err(error) = echo(&words[1..], &mut output) {
-            eprintln!("shell: echo: {error}");
-        }
-    } else {
-        run(words, &output);
+    if let Err(error) = run(&line, &mut output) {
+        eprintln!("shell: {error}");
     }
-    if target.is_some() {
+    if line.target.is_some() {
         let _ = output.close();
     }
     true
@@ -198,7 +287,7 @@ fn main() {
         if script.is_none() {
             let _ = unix::output().write(PROMPT);
         }
-        let length = match lines.next(&mut line) {
+        let length = match lines.next_line(&mut line) {
             Ok(Some(length)) => length,
             Ok(None) => break,
             Err(error) => {

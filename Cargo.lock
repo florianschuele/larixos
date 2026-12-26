@@ -95,6 +95,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "grep"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "hardware"
 version = "0.1.0"
 dependencies = [

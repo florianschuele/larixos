@@ -108,7 +108,7 @@ A pipe carries bytes from one program to another. The pipe service in `services/
 - **The end:** when the end for writing is closed and the pipe is empty, reading returns 0 bytes. Writing fails when the end for reading is closed.
 - **Limits:** at most 8 pipes exist at once, and at most 8 requests wait at the same time. An end is closed by a request, for all handles that stand for it. The service does not notice when a program ends without closing, so a reader can then wait forever. A request that gave up waiting because of its time limit is still carried out later.
 
-A test sends bytes through pipes with one program. Two programs that talk through a pipe will come with the shell (phase 7).
+A test sends bytes through pipes with one program. The shell connects programs with them.
 
 ## Console
 
@@ -125,22 +125,23 @@ A test types two lines and corrects one of them. A program reads them through th
 
 The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-base-programs.md)). Its lower layer is the library `lib/unix`, for programs in Rust. It contains no `unsafe` code and builds on the library for drivers and services. The interface for C on top of it does not exist yet.
 
-- **Four handles:** a program finds its input, its output, its place for errors and the file service at its first four places. Whoever starts it decides what the first three lead to: the console, a file or an end of a pipe. The program uses all of them in the same way and cannot tell them apart.
+- **Five handles:** a program finds its input, its output, its place for errors, the file service and the pipe service at its first five places. Whoever starts it decides what the first three lead to: the console, a file or an end of a pipe. The program uses all of them in the same way and cannot tell them apart.
 - **Files:** a program opens and creates files by their path, and reads and writes where the last access has ended. The file service itself knows no positions, so the library keeps them.
 - **Arguments:** the starter writes them into one page, which it maps into the new program at a fixed address, for reading. The kernel hands the number of their bytes to the first code of the program. By convention, the first argument is the name of the program.
-- **Starting a program:** the library reads a file such as `/bin/ls` from the disk, loads it into a new process, gives it the four handles and the arguments, and starts it. The kernel has no `fork` ([D8](decisions/D08-unix-compatibility.md)).
+- **Starting a program:** the library reads a file such as `/bin/ls` from the disk, loads it into a new process, gives it the five handles and the arguments, and starts it. The kernel has no `fork` ([D8](decisions/D08-unix-compatibility.md)).
 - **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes. There is no current directory, and every path starts at the top.
 
-The supervisor gives the first such program the console three times and the file service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
+The supervisor gives the first such program the console three times, the file service and the pipe service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
 
 The shell in `programs/shell` reads lines and runs the programs that they name. A name without a slash stands for the file with this name in `/bin`.
 
 - **A line** is the name of a program and its arguments, with spaces between them. The shell waits until the program has ended, and says so if it has failed.
-- **Output into a file:** `> PATH` in a line sends the output of the program into a file, which is created or replaced. The program gets the handle of the file as its output and notices nothing.
+- **Pipes:** `A | B` runs two programs at the same time. What A writes to its output, B reads from its input. Up to four programs can be connected like this. The shell creates the pipes and keeps their ends. The kernel notifies it when one of the programs ends, and it then closes the end that this program wrote to, so that the next one sees the end of its input.
+- **Output into a file:** `> PATH` in a line sends the output of the last program into a file, which is created or replaced. The program gets the handle of the file as its output and notices nothing.
 - **Inside the shell:** `echo` writes its arguments, and `exit` ends the shell. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
-- **Tools:** `ls` lists the names in directories, and `cat` writes the content of files to its output.
-- **Limits:** there are no quotes, so an argument cannot contain a space. There are no pipes between programs yet, no input from a file, and no current directory. Ctrl+C does not stop a program yet. The system that the target `run` starts does not have the shell yet.
+- **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text.
+- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file and no current directory. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet. The system that the target `run` starts does not have the shell yet.
 
 A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
 

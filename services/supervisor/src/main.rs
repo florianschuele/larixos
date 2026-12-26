@@ -61,9 +61,9 @@ struct Plan {
     /// Whether it can ask the supervisor to end other programs.
     ends_others: bool,
     /// Whether it is a program for the person at the console. It then gets what such
-    /// programs expect at their first four places: the console as its input, its
-    /// output and its place for errors, and the file service. It can give all four
-    /// on to the programs that it starts.
+    /// programs expect at their first five places: the console as its input, its
+    /// output and its place for errors, the file service and the pipe service. It can
+    /// give all of them on to the programs that it starts.
     at_console: bool,
 }
 
@@ -394,7 +394,7 @@ impl System {
         };
         if plan.at_console {
             let rights = Rights::CALL | Rights::GIVE;
-            for service in ["console", "console", "console", "files"] {
+            for service in ["console", "console", "console", "files", "pipes"] {
                 if let Some(channel) = self.channel(service) {
                     process.give(channel.handle(), rights)?;
                 }
