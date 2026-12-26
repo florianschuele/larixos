@@ -165,8 +165,10 @@ set(LARIX_QEMU
     -drive if=none,id=data,format=raw,file=${LARIX_DATA_DISK}
     -device virtio-blk-pci,drive=data,disable-legacy=on)
 
-# The image that people start.
-larix_image(larixos PROGRAMS supervisor keyboard keys pci disk files hardware hello)
+# The image that people start. The shell is in it twice: the boot loader loads it
+# for the supervisor, and programs find it on the disk.
+larix_image(larixos PROGRAMS
+    supervisor keyboard console pci disk files pipes hardware hello shell)
 
 enable_testing()
 add_subdirectory(tests)

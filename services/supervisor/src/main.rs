@@ -473,6 +473,10 @@ impl System {
 }
 
 enum State {
+    /// It is a program for the person at the console, and starts when the programs
+    /// that only do one piece of work have ended. Its prompt then comes after their
+    /// messages.
+    Waiting,
     Running(Process),
     /// It has failed, and starts again at this time since the start of the system.
     Paused(Duration),
@@ -500,6 +504,24 @@ impl Child {
             failures: 0,
             first_failure: Duration::ZERO,
         })
+    }
+
+    /// A program that starts later, see `State::Waiting`.
+    fn waiting(file: BootFile, bit: u64) -> Child {
+        Child {
+            file,
+            bit,
+            state: State::Waiting,
+            failures: 0,
+            first_failure: Duration::ZERO,
+        }
+    }
+
+    /// Whether it neither offers an interface nor is a program at the console. Such
+    /// a program does one piece of work and ends.
+    fn works_once(&self) -> bool {
+        System::plan(self.file.name())
+            .is_none_or(|(_, plan)| plan.serves.is_none() && !plan.at_console)
     }
 
     /// Takes note that the process has ended. Returns whether the program will run
@@ -571,7 +593,7 @@ impl Child {
     fn pause_left(&self) -> Option<Duration> {
         match self.state {
             State::Paused(until) => Some(until.saturating_sub(larix::now())),
-            State::Running(_) => None,
+            State::Running(_) | State::Waiting => None,
         }
     }
 }
@@ -617,11 +639,17 @@ fn run() -> Result<(), Error> {
     let mut children = [const { None }; MOST_PROGRAMS];
     for (number, (place, file)) in children.iter_mut().zip(larix::boot_files()?).enumerate() {
         let plan = System::plan(file.name());
+        if plan.is_some_and(|(_, plan)| plan.at_console) {
+            *place = Some(Child::waiting(file, 1 << number));
+            continue;
+        }
         *place = Child::new(file, &system, 1 << number);
         if let (None, Some((channel, _))) = (&place, plan) {
             system.channels[channel] = None;
         }
     }
+
+    start_waiting(&mut children, &mut system);
 
     let mut message = Message::new();
     let mut next_check = larix::now() + TIME_BETWEEN_CHECKS;
@@ -663,6 +691,7 @@ fn run() -> Result<(), Error> {
                 *place = None;
             }
         }
+        start_waiting(&mut children, &mut system);
         // A program that hangs is ended here. It then counts as failed, like after a
         // crash, when the kernel reports its end.
         if larix::now() >= next_check {
@@ -674,6 +703,30 @@ fn run() -> Result<(), Error> {
     }
     println!("supervisor: all programs have ended");
     Ok(())
+}
+
+/// Starts the programs for the person at the console, once no program is left that
+/// only does one piece of work.
+fn start_waiting(children: &mut [Option<Child>], system: &mut System) {
+    let working = |child: &Child| child.works_once() && !matches!(child.state, State::Waiting);
+    if children.iter().flatten().any(working) {
+        return;
+    }
+    for place in children {
+        let Some(child) = place else {
+            continue;
+        };
+        if !matches!(child.state, State::Waiting) {
+            continue;
+        }
+        match start(&child.file, system, child.bit) {
+            Some(process) => child.state = State::Running(process),
+            None => {
+                system.give_up(child.file.name());
+                *place = None;
+            }
+        }
+    }
 }
 
 /// Loads a file as a program and lets it run. The bit comes back in a notification when

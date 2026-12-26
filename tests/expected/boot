@@ -6,13 +6,13 @@
 # local APIC runs at 1000 MHz. On a busy computer, the kernel measures too much,
 # but never too little.
 #
-# Types "Hellp", corrects the last letter and goes on. A dot in the pattern stands
-# for the backspace character.
-# Keys: shift-h e l l p backspace o comma spc shift-l a r i x shift-1 ret
+# Types a command for the shell, with "Hellp" in it, corrects the last letter and
+# goes on. A dot in the pattern stands for the backspace character.
+# Keys: e c h o spc shift-h e l l p backspace o comma spc shift-l a r i x shift-1 ret
 #
-# The typing starts when nothing else prints any more. The keyboard driver is ready
-# long before that.
-# Keys after: ^supervisor: hardware has ended
+# The shell starts when the programs that only do one piece of work have ended. The
+# typing starts when its prompt is there.
+# Keys after: ^> 
 Screen: [0-9]* x [0-9]* pixels
 2[0-9][0-9] MiB free
 Local APIC: fee00000, version [0-9a-f]*
@@ -30,4 +30,7 @@ Larix kernel started
 ^files: ready
 ^hardware: end of the list
 ^supervisor: hardware has ended with the result 0
-^Hellp. .o, Larix!
+^console: ready
+^pipes: ready
+^> echo Hellp. .o, Larix!$
+^Hello, Larix!$

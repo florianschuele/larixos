@@ -52,7 +52,7 @@ Messages use fixed-size types, so their layout is the same on every CPU. They ca
 
 Each driver is a normal process. It receives access to the memory and interrupts of its own device and to nothing else. The rules are in [D11](decisions/D11-driver-model.md), and [diagrams](DIAGRAMS.md#drivers-and-the-supervisor) show how the parts work together.
 
-So far, the supervisor exists as the first program of the system. It starts the other programs and restarts those that fail. A program that ends with the result 0 has finished, and every other end counts as a failure. The pause is 0 after the first failure and then 100 ms, 200 ms and 400 ms, and after five failures within a minute the program stays off. The first driver is the one for PS/2 keyboards, in `drivers/keyboard`. The supervisor gives it the ports of the keyboard controller, its interrupt line and a channel. Other programs ask it for keys through the interface in `interfaces/keyboard.larix`. The small program `keys` does that and shows what is typed, until there is a terminal.
+So far, the supervisor exists as the first program of the system. It starts the other programs and restarts those that fail. A program that ends with the result 0 has finished, and every other end counts as a failure. The pause is 0 after the first failure and then 100 ms, 200 ms and 400 ms, and after five failures within a minute the program stays off. The first driver is the one for PS/2 keyboards, in `drivers/keyboard`. The supervisor gives it the ports of the keyboard controller, its interrupt line and a channel. Other programs ask it for keys through the interface in `interfaces/keyboard.larix`. The console does that for all programs that read what is typed.
 
 The channel of a driver belongs to the supervisor and outlives a restart of the driver. After each start, the supervisor asks the driver for the version of its interface. A driver with another major version than expected stays off, and one that does not answer within a second counts as failed. When a driver will not run again, the supervisor closes its channel, so that callers get an error. Once a second, the supervisor asks every driver again. One that does not answer within a second is ended and counts as failed, like after a crash.
 
@@ -119,7 +119,7 @@ The console is the keyboard and the screen as one place to read from and to writ
 - **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
 - **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Ctrl+C and the end of the input cannot be typed yet.
 
-A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way. The system that the target `run` starts does not use the console yet: it comes with the shell.
+A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way.
 
 ## Programs for people
 
@@ -141,7 +141,9 @@ The shell in `programs/shell` reads lines and runs the programs that they name. 
 - **Inside the shell:** `echo` writes its arguments, and `exit` ends the shell. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
 - **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text.
-- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file and no current directory. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet. The system that the target `run` starts does not have the shell yet.
+- **Limits:** there are no quotes, so an argument cannot contain a space. There is no input from a file and no current directory. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines. Ctrl+C does not stop a program yet.
+
+The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages.
 
 A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
 
