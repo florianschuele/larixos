@@ -87,13 +87,39 @@ __asm__(".pushsection .rodata\n"
         "    movl $3, %eax\n" // SYSCALL_CLOSE
         "    syscall\n"
         "    jmp 1b\n"
+        "code_map:\n"
+        "    started\n"
+        "    movl $4, %eax\n"
+        "    movl $0x1000000, %edi\n"
+        "    syscall\n"
+        "    movq %rax, %r12\n"
+        "1:  movl $5, %eax\n" // SYSCALL_MEMORY_MAP
+        "    xorl %edi, %edi\n"
+        "    movq %r12, %rsi\n"
+        "    movl $0x60000000, %edx\n"
+        "    movl $1, %r10d\n" // MEMORY_WRITE
+        "    syscall\n"
+        "    movl $6, %eax\n" // SYSCALL_MEMORY_UNMAP
+        "    xorl %edi, %edi\n"
+        "    movl $0x60000000, %esi\n"
+        "    syscall\n"
+        "    jmp 1b\n"
+        "code_exit_soon:\n"
+        "    started\n"
+        "    movl $2, %eax\n"
+        "    movl $3000000, %edi\n" // 3 ms
+        "    syscall\n"
+        "    xorl %eax, %eax\n"
+        "    movl $7, %edi\n"
+        "    syscall\n"
         "code_last:\n"
         ".popsection\n");
 extern const uint8_t code_first[], code_count[], code_sleep[], code_wait[],
     code_end_itself[], code_exit[], code_crash[], code_call[], code_receive[],
-    code_create[], code_last[];
+    code_create[], code_map[], code_exit_soon[], code_last[];
 _Static_assert(SYSCALL_CLOSE == 3 && SYSCALL_MEMORY_CREATE == 4 &&
-                   LARGEST_MEMORY == 0x1000000,
+                   SYSCALL_MEMORY_MAP == 5 && SYSCALL_MEMORY_UNMAP == 6 &&
+                   MEMORY_WRITE == 1 && LARGEST_MEMORY == 0x1000000,
                "the numbers in the code above are wrong");
 _Static_assert(SYSCALL_EXIT == 0 && SYSCALL_SLEEP == 2 && SYSCALL_PROCESS_WAIT == 10 &&
                    SYSCALL_PROCESS_END == 11 && SYSCALL_CALL == 14 &&
@@ -222,6 +248,46 @@ static void test_creating(void)
         end(&child, 0, "ending a child that creates memory");
         remove(&child);
     }
+}
+
+// The same for mapping and unmapping much memory, which also pause.
+static void test_mapping(void)
+{
+    for (int i = 0; i < 20; i++) {
+        struct child child = create(0);
+        start_and_wait(&child, code_map);
+        sleep((uint64_t)(1 + i % 7) * MILLISECOND);
+        end(&child, 0, "ending a child that maps memory");
+        remove(&child);
+    }
+}
+
+// A child ends by itself while this program maps much memory into it, again and
+// again. Each of these calls works or is refused, and nothing is left behind.
+static void test_mapping_into(void)
+{
+    enum { ADDRESS = 0x60000000 };
+    uint64_t memory = (uint64_t)create_memory(LARGEST_MEMORY);
+    for (int i = 0; i < 10; i++) {
+        struct child child = create(0);
+        start_and_wait(&child, code_exit_soon);
+        bool right = true;
+        uint64_t until = now() + 10 * MILLISECOND;
+        while (now() < until) {
+            int64_t result = map(child.process, memory, ADDRESS, MEMORY_READ);
+            right = right && (result == 0 || result == ERROR_WRONG_STATE);
+            if (result == 0) {
+                result = unmap(child.process, ADDRESS);
+                right = right && (result == 0 || result == ERROR_BAD_ADDRESS);
+            }
+        }
+        expect(right, true, "mapping into a child that ends");
+        expect(wait(child.process), 7, "the end of that child");
+        expect(map(child.process, memory, ADDRESS, MEMORY_READ), ERROR_WRONG_STATE,
+               "mapping into a child that has ended");
+        remove(&child);
+    }
+    close(memory);
 }
 
 static void test_sleeping(void)
@@ -389,6 +455,8 @@ int main(const void *argument)
     (void)argument;
     test_running();
     test_creating();
+    test_mapping();
+    test_mapping_into();
     test_sleeping();
     test_waiting();
     test_calling();

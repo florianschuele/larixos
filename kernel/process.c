@@ -10,6 +10,7 @@
 #include "arch.h"
 #include "channel.h"
 #include "heap.h"
+#include "lock.h"
 #include "memory.h"
 #include "object.h"
 #include "pages.h"
@@ -24,11 +25,16 @@ struct mapping {
 
 struct process {
     struct object object;
-    enum { NEW, RUNNING, ENDED } state;
+    // ENDING: its thread gives back the memory of the program and then ends.
+    enum { NEW, RUNNING, ENDING, ENDED } state;
     char name[LONGEST_NAME + 1];
     unsigned priority; // Of its thread. No process can give another one a higher one.
     uint64_t space;
     struct mapping *mappings;
+    // Mapping and unmapping much memory takes long and pauses in between. Only one
+    // thread at a time does this for a process, and the others wait here.
+    bool changing;
+    struct wait_queue waiting_to_change;
     struct thread *thread; // While it is running.
     int64_t result; // After its end.
     struct wait_queue waiting_for_end;
@@ -64,24 +70,58 @@ struct process *process_create(const char *name, size_t length)
     return process;
 }
 
-static void unmap_pages(struct process *process, uint64_t address, size_t count)
+// After this many pages, mapping and unmapping pause.
+enum { PAGES_AT_ONCE = 128 };
+
+static bool gone(const struct process *process)
+{
+    return process->state == ENDING || process->state == ENDED;
+}
+
+// Waits until no other thread changes the address space of the process, and keeps
+// the others out from then on. Returns false if the current thread has to end
+// first.
+static bool start_changing(struct process *process)
+{
+    while (process->changing) {
+        if (!thread_wait_until(&process->waiting_to_change, TIME_FOREVER)) {
+            return false;
+        }
+    }
+    process->changing = true;
+    return true;
+}
+
+static void stop_changing(struct process *process)
+{
+    process->changing = false;
+    thread_wake(&process->waiting_to_change);
+}
+
+// With pauses, more urgent threads can run in between. The program of the process
+// can run then, too, and sees a part of the memory. The caller keeps other changes
+// out.
+static void unmap_pages(struct process *process, uint64_t address, size_t count,
+                        bool with_pauses)
 {
     for (size_t i = 0; i < count; i++) {
+        if (with_pauses && i != 0 && i % PAGES_AT_ONCE == 0) {
+            kernel_pause();
+        }
         arch_space_unmap(process->space, address + i * PAGE_SIZE);
     }
 }
 
-int64_t process_map(struct process *process, struct memory *memory, uint64_t address,
-                    enum memory_rights rights)
+static int64_t map(struct process *process, struct memory *memory, uint64_t address,
+                   enum memory_rights rights)
 {
-    if (process->state == ENDED) {
+    if (gone(process)) {
         return ERROR_WRONG_STATE;
     }
-    if (address % PAGE_SIZE != 0 || address < ARCH_USER_START || address > ARCH_USER_END ||
-        memory->pages > (ARCH_USER_END - address) / PAGE_SIZE) {
-        return ERROR_BAD_ADDRESS;
-    }
     for (size_t i = 0; i < memory->pages; i++) {
+        if (i != 0 && i % PAGES_AT_ONCE == 0) {
+            kernel_pause();
+        }
         if (arch_space_find(process->space, address + i * PAGE_SIZE, ACCESS_ANY) != 0) {
             return ERROR_BAD_ADDRESS;
         }
@@ -92,9 +132,12 @@ int64_t process_map(struct process *process, struct memory *memory, uint64_t add
         return ERROR_NO_MEMORY;
     }
     for (size_t i = 0; i < memory->pages; i++) {
+        if (i != 0 && i % PAGES_AT_ONCE == 0) {
+            kernel_pause();
+        }
         if (!arch_space_map(process->space, address + i * PAGE_SIZE,
                             memory->physical + i * PAGE_SIZE, rights, memory->device)) {
-            unmap_pages(process, address, i);
+            unmap_pages(process, address, i, true);
             heap_free(mapping);
             return ERROR_NO_MEMORY;
         }
@@ -107,22 +150,54 @@ int64_t process_map(struct process *process, struct memory *memory, uint64_t add
     return 0;
 }
 
+int64_t process_map(struct process *process, struct memory *memory, uint64_t address,
+                    enum memory_rights rights)
+{
+    if (address % PAGE_SIZE != 0 || address < ARCH_USER_START || address > ARCH_USER_END ||
+        memory->pages > (ARCH_USER_END - address) / PAGE_SIZE) {
+        return ERROR_BAD_ADDRESS;
+    }
+    if (!start_changing(process)) {
+        return ERROR_WRONG_STATE;
+    }
+    int64_t result = map(process, memory, address, rights);
+    stop_changing(process);
+    return result;
+}
+
+// Removes the first mapping of a process.
+// NOLINTNEXTLINE(misc-no-recursion): see object_release().
+static void unmap_first(struct process *process, bool with_pauses)
+{
+    struct mapping *mapping = process->mappings;
+    unmap_pages(process, mapping->address, mapping->memory->pages, with_pauses);
+    process->mappings = mapping->next;
+    object_release(&mapping->memory->object);
+    heap_free(mapping);
+}
+
 // NOLINTNEXTLINE(misc-no-recursion): see object_release().
 int64_t process_unmap(struct process *process, uint64_t address)
 {
+    if (!start_changing(process)) {
+        return ERROR_WRONG_STATE;
+    }
     struct mapping **place = &process->mappings;
     while (*place != NULL && (*place)->address != address) {
         place = &(*place)->next;
     }
     struct mapping *mapping = *place;
-    if (mapping == NULL) {
-        return ERROR_BAD_ADDRESS;
+    int64_t result = ERROR_BAD_ADDRESS;
+    if (mapping != NULL) {
+        // As the first one of the list, where the pages go before the entry does.
+        *place = mapping->next;
+        mapping->next = process->mappings;
+        process->mappings = mapping;
+        unmap_first(process, true);
+        result = 0;
     }
-    *place = mapping->next;
-    unmap_pages(process, address, mapping->memory->pages);
-    object_release(&mapping->memory->object);
-    heap_free(mapping);
-    return 0;
+    stop_changing(process);
+    return result;
 }
 
 bool process_add_memory(struct process *process, uint64_t address, uint64_t size,
@@ -230,7 +305,7 @@ bool process_read(struct process *process, uint64_t address, void *data, size_t 
 
 int64_t process_give(struct process *process, const struct handle *handle)
 {
-    if (process->state == ENDED) {
+    if (gone(process)) {
         return ERROR_WRONG_STATE;
     }
     // Otherwise, two processes could keep each other alive without ever running.
@@ -311,7 +386,22 @@ int64_t process_wait(struct process *process)
 
 _Noreturn void process_exit(int64_t result)
 {
-    process_current()->result = result;
+    struct process *process = process_current();
+    process->result = result;
+
+    // The thread gives back the memory of its program by itself, with pauses, so that
+    // this work has the priority of the process and holds nobody up. Whoever changes
+    // the address space at the moment finishes first, and nobody can start after
+    // that. This waiting cannot be stopped, but it ends soon.
+    while (process->changing) {
+        thread_wait(&process->waiting_to_change);
+    }
+    process->changing = true;
+    process->state = ENDING;
+    while (process->mappings != NULL) {
+        unmap_first(process, true);
+    }
+    stop_changing(process);
     thread_exit();
 }
 
@@ -370,9 +460,11 @@ void process_before_running(void)
 // NOLINTNEXTLINE(misc-no-recursion): see object_release().
 static void clean_up(struct process *process)
 {
+    // No pauses here: this also runs while one thread takes over from another. A
+    // process that has run has no mappings left, see process_exit().
     process->state = ENDED;
     while (process->mappings != NULL) {
-        process_unmap(process, process->mappings->address);
+        unmap_first(process, false);
     }
     handle_remove_all(&process->handles);
     arch_space_destroy(process->space);
