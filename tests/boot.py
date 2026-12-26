@@ -9,6 +9,7 @@ usage: boot.py EXPECTED KERNEL QEMU [QEMU_OPTION...]
 A file in tests/expected/ lists the messages, one pattern per line, as Python
 reads patterns. The last one ends the test. A restart ends QEMU, a hang ends at
 the time limit, which is BOOT_TIMEOUT seconds from the environment, or 180.
+Measurements go to the file that MEASUREMENTS names, or to build/measurements.log.
 
 A line that starts with "!" is a pattern for a message that must not appear.
 
@@ -27,7 +28,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME_ADDRESSES = ROOT / "tools" / "name-addresses.py"
-MEASUREMENTS = ROOT / "build" / "measurements.log"
+# The build can name another file for the measurements.
+MEASUREMENTS = Path(os.environ.get("MEASUREMENTS", ROOT / "build" / "measurements.log"))
 
 # After any of these messages, the kernel stops.
 END = "Larix cannot start|The system is halted|Another crash"
