@@ -59,6 +59,10 @@ struct Device {
     bus: u8,
     slot: u8,
     function: u8,
+    /// A bridge leads to another bus and has no areas of registers of its own kind.
+    bridge: bool,
+    /// Whether the areas were measured since this driver has started.
+    measured: bool,
     /// Address and size of each area of registers. The size is 0 if there is none.
     areas: [(u64, u64); AREAS],
 }
@@ -67,6 +71,8 @@ const NOTHING: Device = Device {
     bus: 0,
     slot: 0,
     function: 0,
+    bridge: false,
+    measured: false,
     areas: [(0, 0); AREAS],
 };
 
@@ -112,6 +118,12 @@ impl Bus {
     /// Finds out where the areas of registers of a device are, and how large. A device
     /// tells the size of an area when all ones are written to its address: the bits
     /// that stay 0 are the ones that an address cannot have.
+    ///
+    /// The device does not work while it is measured, and a request that its driver
+    /// has handed to it in that moment can get lost. So this happens only when the
+    /// supervisor or the driver of the device asks for the areas, which they do while
+    /// the driver starts, and not for all devices when this driver starts: it can
+    /// start again while the other drivers are working.
     fn measure_areas(&self, device: &mut Device) -> Result<(), Error> {
         // While the addresses are wrong, the device must not react to them.
         let command = self.get(device, COMMAND, 2)?;
@@ -163,8 +175,7 @@ impl Bus {
         let mut next_bus = None;
         if kind & KIND_MASK == KIND_BRIDGE {
             next_bus = Some(self.get(&device, NEXT_BUS, 1)? as u8);
-        } else {
-            self.measure_areas(&mut device)?;
+            device.bridge = true;
         }
         if self.count < MOST_DEVICES {
             self.devices[self.count] = device;
@@ -270,6 +281,15 @@ impl Service for Bus {
     }
 
     fn registers(&mut self, index: u32, area: u8) -> RegistersReply {
+        // Only who may use the device can cause the measuring. For all others, the
+        // areas are known once it has happened.
+        if let Some(mut device) = self.usable(index).filter(|d| !d.measured && !d.bridge) {
+            let result = self.measure_areas(&mut device);
+            if self.note(result).is_some() {
+                device.measured = true;
+                self.devices[index as usize] = device;
+            }
+        }
         let (address, size) = self
             .known(index)
             .and_then(|device| device.areas.get(usize::from(area)))

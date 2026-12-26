@@ -36,7 +36,9 @@ request 6 own_device repeatable
         index: u32
 
 # Returns where one of the up to six areas of registers of a device is in memory.
-# The size is 0 if the device has no such area, or if the area uses ports.
+# The size is 0 if the device has no such area, or if the area uses ports. The bus
+# driver measures the areas of a device when the supervisor or the driver of the
+# device asks for them the first time. Until then, all others get the size 0.
 request 3 registers repeatable
     index: u32
     area: u8

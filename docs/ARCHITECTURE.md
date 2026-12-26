@@ -95,7 +95,9 @@ The disk of the tests is created during the build with a few files. A test progr
 
 The device can still work on a request when its driver is ended, and then writes into memory that the driver does not own any more. The virtual machine does not show this, and only the IOMMU will prevent it (phase 9).
 
-When the bus driver starts again, it measures the registers of all devices again. For that, it switches each device off for a moment, also one whose driver is working. A request to the device can get lost in that moment. Its driver then does not answer any more, and the supervisor ends it and starts it again.
+To measure the registers of a device, the bus driver has to switch the device off for a moment, and a request that the driver of the device has handed to it can get lost then. So the bus driver measures a device only when the supervisor or the driver of that device asks for its registers, which they do while the driver starts. When the bus driver starts again, it leaves the devices alone that other drivers are working with.
+
+A limit remains: the supervisor ends a service that does not answer within a second, also if the service only waits for a driver below it that hangs. The service is then ended again and again, and the driver that causes it stays.
 
 
 ## Pipes
