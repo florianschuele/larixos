@@ -57,19 +57,19 @@ sudo apt install cmake ninja-build clang libclang-rt-18-dev lld llvm clang-tidy 
 
 Rust comes from [rustup](https://rustup.rs). It installs the right version by itself during the first build.
 
-Once, in the top folder: `cmake -B build -G Ninja`. After that:
-
 | Command | Result |
 |---|---|
-| `cmake --build build` | Builds the disk image `build/larixos.img` and everything that the checks need |
-| `cmake --build build --target run` | Starts the image in QEMU, with the serial port in the terminal |
-| `cmake --build build --target demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
-| `cmake --build build --target crash` | Starts a kernel that crashes on purpose, to show the crash report |
-| `cmake --build build --target debug` | Starts QEMU and stops in GDB at the first line of the kernel |
-| `cmake --build build --target check` | Runs all automatic checks: source rules, static analysis of C and Rust, unit tests, test kernels in QEMU, and a size report |
-| `ctest --test-dir build -R NAME` | Runs single checks, those whose names contain NAME |
-| `ctest --test-dir build -L endurance` | Allocates and frees memory at random for one hour |
-| `cmake --build build --target clean` | Removes what was built, except for the Rust programs |
+| `./larix build` | Builds the disk image `build/larixos.img` and everything that the checks need |
+| `./larix run` | Starts the image in QEMU, with the serial port in the terminal. A shell waits for commands |
+| `./larix demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
+| `./larix crash` | Starts a kernel that crashes on purpose, to show the crash report |
+| `./larix debug` | Starts QEMU and stops in GDB at the first line of the kernel |
+| `./larix check` | Runs all automatic checks: source rules, static analysis of C and Rust, unit tests, test kernels in QEMU, and a size report |
+| `./larix test NAME` | Runs single checks, those whose names contain NAME. `./larix list` shows the names |
+| `./larix endurance` | Allocates and frees memory at random for one hour |
+| `./larix clean` | Removes what was built, except for the Rust programs |
+
+The script `larix` is a short form: it shows the command of CMake or CTest that it runs, such as `cmake --build build --target run`. The first use prepares the folder `build` with `cmake -B build -G Ninja`.
 
 The build is described in `CMakeLists.txt`, `cmake/Larix.cmake` and `tests/CMakeLists.txt` ([D22](docs/decisions/D22-build-system-and-scripts.md)). Removing the folder `build` removes everything.
 

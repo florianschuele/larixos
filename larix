@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+"""Short commands for the build of LarixOS.
+
+usage: ./larix COMMAND [NAME]
+
+  build       builds everything
+  run         starts the system in QEMU
+  demo        starts several small programs, one of which does something forbidden
+  crash       starts a kernel that crashes on purpose
+  debug       starts QEMU and stops in GDB at the first line of the kernel
+  check       runs all automatic checks
+  test NAME   runs the checks whose names contain NAME
+  list        lists the names of all checks
+  size        reports the size of the kernel
+  endurance   allocates and frees memory at random for one hour
+  clean       removes what was built
+
+Each one is a command of CMake or CTest, which this script shows before it runs
+it. The first use prepares the folder "build".
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+TARGETS = ("run", "demo", "crash", "debug", "check", "size", "clean")
+
+
+def run(*command):
+    """Shows a command, runs it, and ends the script if it fails."""
+    command = [str(part) for part in command]
+    print("+ " + " ".join(command), flush=True)
+    result = subprocess.run(command, cwd=ROOT, check=False)
+    if result.returncode != 0:
+        sys.exit(result.returncode)
+
+
+def main():
+    arguments = sys.argv[1:]
+    command = arguments[0] if arguments else ""
+    if command not in TARGETS + ("build", "test", "list", "endurance") or len(arguments) > 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    if not (BUILD / "build.ninja").exists():
+        run("cmake", "-B", BUILD, "-G", "Ninja")
+
+    if command in TARGETS:
+        run("cmake", "--build", BUILD, "--target", command)
+        return 0
+    # The checks need everything that is built.
+    run("cmake", "--build", BUILD)
+    if command == "test":
+        if len(arguments) != 2:
+            print("usage: ./larix test NAME", file=sys.stderr)
+            return 2
+        run("ctest", "--test-dir", BUILD, "--output-on-failure", "-R", arguments[1])
+    elif command == "list":
+        run("ctest", "--test-dir", BUILD, "--show-only")
+    elif command == "endurance":
+        run("ctest", "--test-dir", BUILD, "--output-on-failure", "-L", "endurance")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

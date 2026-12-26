@@ -37,6 +37,8 @@ The move happens in this order:
 - Then CMake is added next to the `Makefile`, and replaces it once it builds the same kernel and runs the same checks.
 - The other shell and awk scripts move after that. Until then they stay as they are, but no new one is added.
 
+Addition (2026-12-26): the script `larix` in the top folder gives the long commands short names, such as `./larix run` and `./larix check`. It shows the command of CMake or CTest that it runs.
+
 ## Why
 
 - About 20 disk images and 15 test kernels differ only in their names and their lists of programs. A function describes each of them in one line.

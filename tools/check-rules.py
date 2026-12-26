@@ -114,7 +114,7 @@ def broken_rules():
         ),
         (
             "Python files have no syntax errors",
-            [error for error in map(not_python, files("*.py")) if error],
+            [error for error in map(not_python, files("*.py", "larix")) if error],
         ),
     ]
     return [(rule, places) for rule, places in rules if places]
