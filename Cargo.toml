@@ -10,6 +10,7 @@ members = [
     "lib/ext2",
     "lib/interfaces",
     "lib/larix",
+    "lib/unix",
     "programs/hardware",
     "programs/hello",
     "programs/keys",
@@ -25,10 +26,12 @@ members = [
     "tests/programs/echo",
     "tests/programs/fragile",
     "tests/programs/keeper",
+    "tests/programs/launcher",
     "tests/programs/liner",
     "tests/programs/piper",
     "tests/programs/reader",
     "tests/programs/reopener",
+    "tests/programs/teller",
     "tests/programs/tester",
     "tools/interface",
 ]
@@ -40,6 +43,7 @@ default-members = [
     "lib/ext2",
     "lib/interfaces",
     "lib/larix",
+    "lib/unix",
     "programs/hardware",
     "programs/hello",
     "programs/keys",
@@ -55,10 +59,12 @@ default-members = [
     "tests/programs/echo",
     "tests/programs/fragile",
     "tests/programs/keeper",
+    "tests/programs/launcher",
     "tests/programs/liner",
     "tests/programs/piper",
     "tests/programs/reader",
     "tests/programs/reopener",
+    "tests/programs/teller",
     "tests/programs/tester",
 ]
 
@@ -72,6 +78,7 @@ publish = false
 ext2 = { path = "lib/ext2" }
 interfaces = { path = "lib/interfaces" }
 larix = { path = "lib/larix" }
+unix = { path = "lib/unix" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

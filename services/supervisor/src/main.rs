@@ -60,6 +60,11 @@ struct Plan {
     device: Option<(u16, u16, usize)>,
     /// Whether it can ask the supervisor to end other programs.
     ends_others: bool,
+    /// Whether it is a program for the person at the console. It then gets what such
+    /// programs expect at their first four places: the console as its input, its
+    /// output and its place for errors, and the file service. It can give all four
+    /// on to the programs that it starts.
+    at_console: bool,
 }
 
 /// For the bus driver for PCI, this label marks a caller that can only look at the
@@ -73,7 +78,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 18] = [
+const PLANS: [Plan; 19] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -83,6 +88,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "disk",
@@ -93,6 +99,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: Some(VIRTUAL_DISK),
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "files",
@@ -103,6 +110,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "pipes",
@@ -113,6 +121,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "hardware",
@@ -123,6 +132,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "keyboard",
@@ -133,6 +143,7 @@ const PLANS: [Plan; 18] = [
         notifies: Some("console"),
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "console",
@@ -143,6 +154,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "keys",
@@ -153,6 +165,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     // Programs that only tests use.
     Plan {
@@ -164,6 +177,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "keeper",
@@ -174,6 +188,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "copier",
@@ -184,6 +199,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "breaker",
@@ -194,6 +210,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: true,
+        at_console: false,
     },
     Plan {
         name: "reopener",
@@ -204,6 +221,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: true,
+        at_console: false,
     },
     Plan {
         name: "piper",
@@ -214,6 +232,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "liner",
@@ -224,6 +243,18 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
+    },
+    Plan {
+        name: "launcher",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: None,
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: true,
     },
     Plan {
         name: "blocks",
@@ -234,6 +265,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "fragile",
@@ -244,6 +276,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
     Plan {
         name: "tester",
@@ -254,6 +287,7 @@ const PLANS: [Plan; 18] = [
         notifies: None,
         device: None,
         ends_others: false,
+        at_console: false,
     },
 ];
 
@@ -329,13 +363,21 @@ impl System {
     }
 
     /// Gives a new process what its plan lists. A program expects its handles in this
-    /// order: ports, interrupt line, own channel, channel of the program it calls,
+    /// order: what a program at the console gets, ports, interrupt line, own channel, channel of the program it calls,
     /// channel of the program it notifies, channel of the supervisor, and then what the
     /// driver of a PCI device gets. Returns false if its device is missing.
     fn give(&self, name: &str, process: &Process) -> Result<bool, Error> {
         let Some((_, plan)) = Self::plan(name) else {
             return Ok(true);
         };
+        if plan.at_console {
+            let rights = Rights::CALL | Rights::GIVE;
+            for service in ["console", "console", "console", "files"] {
+                if let Some(channel) = self.channel(service) {
+                    process.give(channel.handle(), rights)?;
+                }
+            }
+        }
         // This program does not keep the handles for the device: a line is free
         // again only when no handle for it is left.
         if let Some((first, count)) = plan.ports {

@@ -9,7 +9,8 @@ use core::panic::PanicInfo;
 use crate::{exit, println};
 
 /// The first code of every program. The stack pointer is a multiple of 16 here, as a
-/// function expects it for its caller.
+/// function expects it for its caller. The first register for arguments holds what the
+/// starter of the program has handed to the kernel, and the call leaves it there.
 ///
 /// # Safety
 ///
@@ -20,7 +21,8 @@ unsafe extern "C" fn _start() -> ! {
     naked_asm!("call {start}", "ud2", start = sym start);
 }
 
-extern "C" fn start() -> ! {
+extern "C" fn start(arguments_length: u64) -> ! {
+    crate::arguments::set_length(arguments_length);
     // SAFETY: The macro larix::main! defines this function with the same type.
     unsafe extern "Rust" {
         safe fn larix_main();

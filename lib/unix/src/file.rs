@@ -1,0 +1,176 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use interfaces::files::Client;
+use larix::protocol::Text;
+use larix::{Channel, Handle};
+
+use crate::Error;
+
+/// The places of the handles that a program finds when it starts.
+const INPUT: u64 = 1;
+const OUTPUT: u64 = 2;
+const ERRORS: u64 = 3;
+pub(crate) const FILE_SERVICE: u64 = 4;
+
+/// The largest piece that fits into one request.
+const LARGEST_PIECE: usize = 1000;
+
+/// How far the program has read its input and written its output and its errors, in
+/// case they are files. All values for the same one share the position.
+static INPUT_POSITION: AtomicU64 = AtomicU64::new(0);
+static OUTPUT_POSITION: AtomicU64 = AtomicU64::new(0);
+static ERRORS_POSITION: AtomicU64 = AtomicU64::new(0);
+
+/// Something to read from or to write to: a file on a disk, the console or an end of a
+/// pipe. All of them understand the same requests.
+///
+/// Reading and writing go on where the last one has ended.
+#[derive(Debug)]
+pub struct File {
+    /// Always there, until the value disappears.
+    client: Option<Client>,
+    /// The position of a file that this program has opened.
+    position: u64,
+    /// The position of one of the three files from the start of the program.
+    shared: Option<&'static AtomicU64>,
+}
+
+impl File {
+    fn opened(handle: Handle) -> File {
+        File {
+            client: Some(Client::new(Channel::from(handle))),
+            position: 0,
+            shared: None,
+        }
+    }
+
+    fn standard(place: u64, position: &'static AtomicU64) -> File {
+        File {
+            client: Some(Client::new(Channel::from(Handle::from_start(place)))),
+            position: 0,
+            shared: Some(position),
+        }
+    }
+
+    fn client(&self) -> Result<&Client, Error> {
+        self.client.as_ref().ok_or(Error::Refused)
+    }
+
+    fn position(&self) -> u64 {
+        self.shared
+            .map_or(self.position, |shared| shared.load(Ordering::Relaxed))
+    }
+
+    fn advance(&mut self, count: usize) {
+        match self.shared {
+            Some(shared) => {
+                shared.fetch_add(count as u64, Ordering::Relaxed);
+            }
+            None => self.position += count as u64,
+        }
+    }
+
+    /// The channel that leads to the file, to give it to another program.
+    pub(crate) fn channel(&self) -> Result<&Channel, Error> {
+        Ok(self.client()?.channel())
+    }
+
+    /// Reads the next bytes into the buffer. Returns how many there were. That can be
+    /// fewer than the buffer holds, and is 0 only at the end.
+    pub fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Error> {
+        let wanted = buffer.len().min(LARGEST_PIECE);
+        if wanted == 0 {
+            return Ok(0);
+        }
+        let reply = self.client()?.read(self.position(), wanted as u32)?;
+        let data = reply.data.get(..reply.count as usize);
+        let Some(data) = data.filter(|data| reply.done && data.len() <= wanted) else {
+            return Err(Error::Refused);
+        };
+        buffer[..data.len()].copy_from_slice(data);
+        self.advance(data.len());
+        Ok(data.len())
+    }
+
+    /// Writes all of these bytes.
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        for piece in bytes.chunks(LARGEST_PIECE) {
+            let mut data = [0; LARGEST_PIECE];
+            data[..piece.len()].copy_from_slice(piece);
+            let count = piece.len() as u32;
+            if !self.client()?.write(self.position(), count, data)? {
+                return Err(Error::Refused);
+            }
+            self.advance(piece.len());
+        }
+        Ok(())
+    }
+
+    /// Tells the service that this program does not use the file any more.
+    pub fn close(self) -> Result<(), Error> {
+        Ok(self.client()?.close()?)
+    }
+}
+
+/// The three files from the start belong to the program as a whole. Their handles stay
+/// when one of these values disappears.
+impl Drop for File {
+    fn drop(&mut self) {
+        if self.shared.is_some() {
+            core::mem::forget(self.client.take());
+        }
+    }
+}
+
+/// Where the program reads from, unless it is told something else.
+pub fn input() -> File {
+    File::standard(INPUT, &INPUT_POSITION)
+}
+
+/// Where the program writes its results to.
+pub fn output() -> File {
+    File::standard(OUTPUT, &OUTPUT_POSITION)
+}
+
+/// Where the program writes to when something goes wrong, so that this does not mix
+/// with its results.
+pub fn errors() -> File {
+    File::standard(ERRORS, &ERRORS_POSITION)
+}
+
+/// The file service. Its handle stays when this value disappears.
+pub(crate) fn with_service<T>(action: impl FnOnce(&Client) -> T) -> T {
+    let service = Client::new(Channel::from(Handle::from_start(FILE_SERVICE)));
+    let result = action(&service);
+    core::mem::forget(service);
+    result
+}
+
+/// What a path leads to, and its size in bytes.
+pub(crate) fn open_with_size(path: &str, write: bool) -> Result<(File, u64), Error> {
+    let path = Text::new(path).ok_or(Error::NotFound)?;
+    let reply = with_service(|service| service.open(path, write))?;
+    match reply.file {
+        Some(handle) if reply.found => Ok((File::opened(handle), reply.size)),
+        _ => Err(Error::NotFound),
+    }
+}
+
+/// Opens the file that a path from the top directory leads to, such as
+/// "/notes/today". With `write`, the program can also write to it.
+pub fn open(path: &str, write: bool) -> Result<File, Error> {
+    Ok(open_with_size(path, write)?.0)
+}
+
+/// Creates an empty file and opens it for writing. This fails if the name exists.
+pub fn create(path: &str) -> Result<File, Error> {
+    let path = Text::new(path).ok_or(Error::Refused)?;
+    let reply = with_service(|service| service.create(path))?;
+    match reply.file {
+        Some(handle) if reply.done => Ok(File::opened(handle)),
+        _ => Err(Error::Refused),
+    }
+}

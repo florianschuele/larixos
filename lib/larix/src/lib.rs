@@ -9,6 +9,7 @@
 
 #![cfg_attr(target_os = "none", no_std)]
 
+mod arguments;
 mod channel;
 mod device;
 mod error;
@@ -26,6 +27,7 @@ pub mod protocol;
 mod start;
 mod time;
 
+pub use arguments::{Arguments, arguments};
 pub use channel::{Caller, Channel, Received, Waiting};
 pub use device::{DeviceMemory, Interrupts, Ports};
 pub use error::Error;

@@ -91,10 +91,10 @@ impl Process {
         interface::set_priority(self.0.number(), priority.into())
     }
 
-    /// Lets the process run, from this address on and with this stack. Possible only
-    /// once.
-    pub fn start(&self, address: u64, stack: u64) -> Result<(), Error> {
-        interface::start(self.0.number(), address, stack, 0)
+    /// Lets the process run, from this address on and with this stack. Its first code
+    /// finds the argument in the first register for arguments. Possible only once.
+    pub fn start(&self, address: u64, stack: u64, argument: u64) -> Result<(), Error> {
+        interface::start(self.0.number(), address, stack, argument)
     }
 
     /// Waits until the process has ended.

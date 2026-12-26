@@ -10,9 +10,9 @@
 
 interface console 0.1
 
-# Takes up to 1000 bytes of what was typed. It waits until a line is complete, so
-# that the person at the keyboard can still correct it. The line ends with the byte
-# 10. A longer line comes in several pieces.
+# Takes up to 1000 bytes of what was typed, but not more than one line. It waits
+# until a line is complete, so that the person at the keyboard can still correct it.
+# The line ends with the byte 10. Who asks for less gets the line in several pieces.
 request 2 read waits
     position: u64
     wanted: u32

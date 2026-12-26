@@ -446,6 +446,12 @@ const CLIENT: &str = "    /// The side of the interface that sends requests.
             }
         }
 
+        /// The channel that the requests go through, for example to give it to
+        /// another program.
+        pub fn channel(&self) -> &Channel {
+            &self.channel
+        }
+
         /// Asks the service for its major and minor version.
         pub fn version(&self) -> Result<(u16, u16), CallError> {
             protocol::version(&self.channel, self.limit)

@@ -112,12 +112,24 @@ A test sends bytes through pipes with one program. Two programs that talk throug
 
 The console is the keyboard and the screen as one place to read from and to write to ([D13](decisions/D13-c-library-and-base-programs.md)). The service in `services/console` offers the interface in `interfaces/console.larix`. Reading, writing and closing have the same numbers and fields as for files, so a program cannot tell the console from a file or a pipe.
 
-- **Typing:** the console shows what is typed, and backspace corrects the line. A program that reads gets a line only when Enter has ended it, and can take it in pieces.
+- **Typing:** the console shows what is typed, and backspace corrects the line. A program that reads gets a line only when Enter has ended it, never more than one line at a time, and can take a line in pieces.
 - **Keys:** the console must not wait for the keyboard, because programs write while nobody types. So the keyboard driver notifies the console when keys have arrived, and the console then fetches them with a request that does not wait. The supervisor gives the driver the handle for these notifications at each start, so nothing has to be set up again after a restart of either of them.
 - **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
 - **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Ctrl+C and the end of the input cannot be typed yet.
 
 A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way. The system that `make run` starts does not use the console yet: it comes with the shell.
+
+## Programs for people
+
+The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-base-programs.md)). Its lower layer is the library `lib/unix`, for programs in Rust. It contains no `unsafe` code and builds on the library for drivers and services. The interface for C on top of it does not exist yet.
+
+- **Four handles:** a program finds its input, its output, its place for errors and the file service at its first four places. Whoever starts it decides what the first three lead to: the console, a file or an end of a pipe. The program uses all of them in the same way and cannot tell them apart.
+- **Files:** a program opens and creates files by their path, and reads and writes where the last access has ended. The file service itself knows no positions, so the library keeps them.
+- **Arguments:** the starter writes them into one page, which it maps into the new program at a fixed address, for reading. The kernel hands the number of their bytes to the first code of the program. By convention, the first argument is the name of the program.
+- **Starting a program:** the library reads a file such as `/bin/ls` from the disk, loads it into a new process, gives it the four handles and the arguments, and starts it. The kernel has no `fork` ([D8](decisions/D08-unix-compatibility.md)).
+- **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes. There is no current directory, and every path starts at the top.
+
+The supervisor gives the first such program the console three times and the file service. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
 
 ## CPU support
 

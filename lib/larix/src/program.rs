@@ -6,6 +6,7 @@
 
 use core::fmt;
 
+use crate::arguments::{ARGUMENTS_ADDRESS, ARGUMENTS_SIZE};
 use crate::{Access, Error, Mapping, Memory, Process};
 
 const PAGE_SIZE: u64 = 4096;
@@ -40,6 +41,8 @@ pub enum LoadError {
     WritableCode,
     /// It needs shared libraries, which do not exist yet.
     NeedsLibraries,
+    /// Its arguments do not fit into their page, or one of them contains a zero byte.
+    BadArguments,
     /// The kernel has refused a step.
     Kernel(Error),
 }
@@ -59,6 +62,7 @@ impl fmt::Display for LoadError {
             LoadError::BadLayout => "it has an impossible address or size",
             LoadError::WritableCode => "it has memory that is both writable and executable",
             LoadError::NeedsLibraries => "it needs shared libraries, which do not exist yet",
+            LoadError::BadArguments => "its arguments are too long or contain a zero byte",
             LoadError::Kernel(error) => return error.fmt(f),
         })
     }
@@ -185,6 +189,8 @@ impl Segment {
 pub struct Program {
     process: Process,
     start: u64,
+    /// How many bytes its arguments have, with the zero byte behind each of them.
+    arguments: usize,
 }
 
 impl Program {
@@ -212,7 +218,33 @@ impl Program {
         Ok(Program {
             process,
             start: header.start,
+            arguments: 0,
         })
+    }
+
+    /// Gives the program its arguments, which it finds with
+    /// [`arguments`](crate::arguments). They go into one page of its memory, each one
+    /// with a zero byte behind it. Possible only once.
+    pub fn set_arguments(&mut self, arguments: &[&str]) -> Result<(), LoadError> {
+        let length: usize = arguments.iter().map(|argument| argument.len() + 1).sum();
+        let with_zero = arguments.iter().any(|argument| argument.contains('\0'));
+        if length > ARGUMENTS_SIZE || with_zero {
+            return Err(LoadError::BadArguments);
+        }
+        let memory = Memory::create(ARGUMENTS_SIZE)?;
+        // The mapping in this program ends with the inner block. After that, nobody
+        // can change the arguments any more.
+        {
+            let mut page = memory.map_writable(ARGUMENTS_SIZE)?;
+            let mut offset = 0;
+            for argument in arguments {
+                page.write_bytes(offset, argument.as_bytes());
+                offset += argument.len() + 1;
+            }
+        }
+        self.process.map(&memory, ARGUMENTS_ADDRESS, Access::Read)?;
+        self.arguments = length;
+        Ok(())
     }
 
     /// The process, for example to give it handles.
@@ -222,7 +254,8 @@ impl Program {
 
     /// Lets the program run. This uses the value up, so a program cannot start twice.
     pub fn start(self) -> Result<Process, Error> {
-        self.process.start(self.start, STACK_END)?;
+        self.process
+            .start(self.start, STACK_END, self.arguments as u64)?;
         Ok(self.process)
     }
 }

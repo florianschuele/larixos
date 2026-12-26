@@ -116,9 +116,16 @@ impl Service for Console {
             count: 0,
             data: [0; LARGEST_PIECE],
         };
-        let count = self.count.min(wanted as usize).min(LARGEST_PIECE);
-        for (i, byte) in reply.data[..count].iter_mut().enumerate() {
-            *byte = self.room[(self.first + i) % ROOM];
+        // Not more than one line at a time, as programs expect it from a terminal.
+        let most = self.count.min(wanted as usize).min(LARGEST_PIECE);
+        let mut count = 0;
+        while count < most {
+            let byte = self.room[(self.first + count) % ROOM];
+            reply.data[count] = byte;
+            count += 1;
+            if byte == b'\n' {
+                break;
+            }
         }
         self.first = (self.first + count) % ROOM;
         self.count -= count;

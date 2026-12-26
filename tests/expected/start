@@ -1,0 +1,18 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+#
+# Types one line for each of the two runs of the program. The console keeps the
+# second one until the second run reads it.
+# Keys: f i r s t ret s e c o n d ret
+# Keys after: ^teller: argument 2 is two words
+^teller: argument 0 is teller
+^teller: argument 1 is one
+^teller: argument 2 is two words
+^teller: read the line first
+^teller: read the line second
+^launcher: the program ran as it was started
+!^supervisor: console has
+!^supervisor: files has
+^supervisor: launcher has ended with the result 0
