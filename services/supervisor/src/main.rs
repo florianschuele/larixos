@@ -35,6 +35,11 @@ const FAILURE_TIME: Duration = Duration::from_secs(60);
 /// The pause after the second failure. It doubles with each further one.
 const FIRST_PAUSE: Duration = Duration::from_millis(100);
 
+/// The supervisor has the highest priority, 31. The programs that it starts get a
+/// lower one, so that none of them can keep the supervisor from ending it. All get
+/// the same one for now.
+const PROGRAM_PRIORITY: u8 = 16;
+
 /// What a program gets besides its own memory. Which program gets what is a fixed
 /// list for now. Later, it will come from what the machine reports about itself.
 struct Plan {
@@ -575,6 +580,7 @@ fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
             println!("supervisor: {} has no device", file.name());
             return Ok(None);
         }
+        program.process().set_priority(PROGRAM_PRIORITY)?;
         program.process().watch(&system.events, bit)?;
         let process = program.start()?;
         // With the wrong version, it stays off. That was reported already.

@@ -123,6 +123,9 @@ struct process *program_start_first(const struct boot_info *info)
     const char *error = "there is not enough memory";
     struct process *process = process_create(name, text_length(name));
     if (process != NULL) {
+        // The first program hands out the priorities of all others, and none of
+        // them can be higher than its own.
+        process_set_priority(process, PRIORITY_HIGHEST);
         error = load_and_start(process, info);
         if (error == NULL) {
             return process;

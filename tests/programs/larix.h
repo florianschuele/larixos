@@ -106,6 +106,11 @@ static inline int64_t start_process(uint64_t process, uint64_t address, uint64_t
     return system_call(SYSCALL_PROCESS_START, process, address, stack, argument);
 }
 
+static inline int64_t set_priority(uint64_t process, uint64_t priority)
+{
+    return system_call(SYSCALL_PROCESS_PRIORITY, process, priority, 0, 0);
+}
+
 static inline int64_t wait(uint64_t process)
 {
     return system_call(SYSCALL_PROCESS_WAIT, process, 0, 0, 0);

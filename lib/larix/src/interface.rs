@@ -44,6 +44,7 @@ pub enum SystemCall {
     MemoryAddress,
     Time,
     LongestBlock,
+    ProcessPriority,
 }
 
 pub const HANDLE_SELF: u64 = 0;
@@ -236,6 +237,11 @@ pub fn wait(process: u64) -> Result<u64, Error> {
     unsafe { system_call(SystemCall::ProcessWait, [process, 0, 0, 0]) }
 }
 
+pub fn set_priority(process: u64, priority: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessPriority, [process, priority, 0, 0]) }.map(drop)
+}
+
 pub fn end(process: u64) -> Result<(), Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::ProcessEnd, [process, 0, 0, 0]) }.map(drop)
@@ -379,7 +385,7 @@ mod tests {
             .filter(|word| word.starts_with("SYSCALL_") && !word.contains(' '))
             .map(rust_name)
             .collect();
-        assert_eq!(names.len(), SystemCall::LongestBlock as usize + 1);
+        assert_eq!(names.len(), SystemCall::ProcessPriority as usize + 1);
         for (number, name) in names.iter().enumerate() {
             // SAFETY: The line above has checked that this number exists.
             let call: SystemCall = unsafe { core::mem::transmute(number as u64) };

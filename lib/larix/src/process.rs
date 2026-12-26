@@ -84,6 +84,13 @@ impl Process {
         interface::give(self.0.number(), channel.handle().number(), rights.0, label)
     }
 
+    /// Sets how urgent the process is, before it starts: from 1 to 31, where a higher
+    /// number runs first. It cannot be more urgent than this program. Without this,
+    /// the process is as urgent as this program.
+    pub fn set_priority(&self, priority: u8) -> Result<(), Error> {
+        interface::set_priority(self.0.number(), priority.into())
+    }
+
     /// Lets the process run, from this address on and with this stack. Possible only
     /// once.
     pub fn start(&self, address: u64, stack: u64) -> Result<(), Error> {

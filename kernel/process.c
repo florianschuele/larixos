@@ -26,6 +26,7 @@ struct process {
     struct object object;
     enum { NEW, RUNNING, ENDED } state;
     char name[LONGEST_NAME + 1];
+    unsigned priority; // Of its thread. No process can give another one a higher one.
     uint64_t space;
     struct mapping *mappings;
     struct thread *thread; // While it is running.
@@ -48,6 +49,10 @@ struct process *process_create(const char *name, size_t length)
     }
     process->object = (struct object){.type = OBJECT_PROCESS, .references = 1};
     process->state = NEW;
+    // A process is as urgent as the one that has created it, unless that one says
+    // otherwise. The kernel itself creates the first process, and processes in tests.
+    struct process *creator = process_current();
+    process->priority = creator != NULL ? creator->priority : PRIORITY_NORMAL;
     for (size_t i = 0; i < length && i < LONGEST_NAME; i++) {
         process->name[i] = name[i];
     }
@@ -243,6 +248,26 @@ static void enter(void *argument)
     arch_user_enter(process->start_address, process->start_stack, process->start_argument);
 }
 
+_Static_assert(PRIORITY_LOWEST >= 1 && PRIORITY_HIGHEST == PRIORITIES - 1,
+               "the priorities of processes are not those of threads");
+
+int64_t process_set_priority(struct process *process, uint64_t priority)
+{
+    if (process->state != NEW) {
+        return ERROR_WRONG_STATE;
+    }
+    if (priority < PRIORITY_LOWEST || priority > PRIORITY_HIGHEST) {
+        return ERROR_BAD_ARGUMENT;
+    }
+    // The kernel itself can choose any priority.
+    struct process *current = process_current();
+    if (current != NULL && priority > current->priority) {
+        return ERROR_NO_RIGHT;
+    }
+    process->priority = (unsigned)priority;
+    return 0;
+}
+
 int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
                       uint64_t argument)
 {
@@ -257,7 +282,7 @@ int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
     process->start_stack = stack;
     process->start_argument = argument;
     process->thread =
-        thread_create_in(process, process->name, PRIORITY_NORMAL, enter, process);
+        thread_create_in(process, process->name, process->priority, enter, process);
     if (process->thread == NULL) {
         return ERROR_NO_MEMORY;
     }

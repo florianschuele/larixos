@@ -147,11 +147,13 @@ Kernel code is never interrupted by another thread. So every kernel operation mu
 | Times in system calls are in nanoseconds | 5b | done |
 | The checks report the longest time with interrupts blocked | 5b | done |
 | Long kernel operations are split up | 6 | planned |
-| A program gets its priority from the program that starts it | 6 | planned |
+| A program gets its priority from the program that starts it | 6 | done |
 | A service runs with the priority of its most urgent caller | 6 | planned |
 | The kernel lock serves the cores in the order in which they ask | 8 | planned |
 | The timer wakes threads at the exact time, not at the next turn | 9 | planned |
 | The limit is measured on the reference machine | 9 | planned |
+
+A process has a priority from 1 to 31. A new process gets the one of the process that creates it, which can give it a lower one before the start, but never a higher one than its own. The first program has the highest priority. The supervisor gives all programs that it starts the same lower one for now, so none of them can keep it from ending a program that never waits.
 
 ## Programs and system calls
 

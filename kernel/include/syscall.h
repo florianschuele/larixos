@@ -183,7 +183,16 @@ enum {
     // Returns the longest time in nanoseconds for which the kernel has blocked all
     // interrupts since the last question. For tests.
     SYSCALL_LONGEST_BLOCK,
+
+    // Sets how urgent a process is, before it starts. Arguments: process, priority.
+    // The priority cannot be higher than the one of the caller. Without this call,
+    // a process gets the priority of the process that has created it.
+    SYSCALL_PROCESS_PRIORITY,
 };
+
+// The priorities of processes. A process with a higher one always runs first, and
+// processes with the same one take turns. The first process has the highest.
+enum { PRIORITY_LOWEST = 1, PRIORITY_HIGHEST = 31 };
 
 enum { RECEIVED_CALL = 0, RECEIVED_NOTIFICATION = 1 };
 

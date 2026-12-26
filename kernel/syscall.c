@@ -161,6 +161,13 @@ static int64_t start(uint64_t process_number, uint64_t address, uint64_t stack,
     return error != 0 ? error : process_start(process, address, stack, argument);
 }
 
+static int64_t set_priority(uint64_t process_number, uint64_t priority)
+{
+    struct process *process;
+    int64_t error = find_process(process_number, &process);
+    return error != 0 ? error : process_set_priority(process, priority);
+}
+
 static int64_t wait(uint64_t process_number)
 {
     struct process *process;
@@ -369,6 +376,8 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return give(a[0], a[1], a[2], a[3]);
     case SYSCALL_PROCESS_START:
         return start(a[0], a[1], a[2], a[3]);
+    case SYSCALL_PROCESS_PRIORITY:
+        return set_priority(a[0], a[1]);
     case SYSCALL_PROCESS_WAIT:
         return wait(a[0]);
     case SYSCALL_PROCESS_END:

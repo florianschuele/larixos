@@ -52,6 +52,10 @@ bool process_can_write(struct process *process, uint64_t address, size_t size);
 // Adds a handle to the table of the process. Returns its number or an error.
 int64_t process_give(struct process *process, const struct handle *handle);
 
+// Sets the priority of a process that has not started. It cannot be higher than the
+// one of the current process, unless the kernel itself calls this.
+int64_t process_set_priority(struct process *process, uint64_t priority);
+
 // Starts the process, which is possible only once. It finds the argument in rdi.
 int64_t process_start(struct process *process, uint64_t address, uint64_t stack,
                       uint64_t argument);
