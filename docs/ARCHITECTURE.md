@@ -250,3 +250,4 @@ docs/decisions/      one file per decision
 | [D19](decisions/D19-device-access.md) | Access to devices | accepted |
 | [D20](decisions/D20-interface-descriptions.md) | Descriptions of interfaces | accepted |
 | [D21](decisions/D21-pci-devices.md) | PCI devices | accepted |
+| [D22](decisions/D22-build-system-and-scripts.md) | Build system and scripts | accepted |
