@@ -35,6 +35,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "copier"
 version = "0.1.0"
 dependencies = [
@@ -132,6 +140,14 @@ dependencies = [
 [[package]]
 name = "larix"
 version = "0.1.0"
+
+[[package]]
+name = "liner"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
 
 [[package]]
 name = "pci"

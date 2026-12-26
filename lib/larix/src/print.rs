@@ -43,6 +43,14 @@ pub fn print(text: fmt::Arguments) {
     output.flush();
 }
 
+/// Prints bytes as they are. They do not have to be text.
+pub fn print_bytes(bytes: &[u8]) {
+    for piece in bytes.chunks(LONGEST_PRINT) {
+        // There is no other place to report an error.
+        let _ = interface::print(piece);
+    }
+}
+
 /// Prints a line, for finding errors.
 #[macro_export]
 macro_rules! println {

@@ -1,0 +1,33 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the console offers: the keyboard and the screen as one place to read from and
+# to write to.
+#
+# Reading, writing and closing have the numbers and the fields that they have for
+# files, so a program can use the console where it expects an open file. The
+# position has no meaning for the console.
+
+interface console 0.1
+
+# Takes up to 1000 bytes of what was typed. It waits until a line is complete, so
+# that the person at the keyboard can still correct it. The line ends with the byte
+# 10. A longer line comes in several pieces.
+request 2 read waits
+    position: u64
+    wanted: u32
+    reply
+        done: bool
+        count: u32
+        data: bytes 1000
+
+# Does nothing. The console stays open for everybody.
+request 4 close
+
+# Shows up to 1000 bytes on the screen.
+request 5 write
+    position: u64
+    count: u32
+    data: bytes 1000
+    reply
+        done: bool

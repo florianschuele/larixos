@@ -108,6 +108,17 @@ A pipe carries bytes from one program to another. The pipe service in `services/
 
 A test sends bytes through pipes with one program. Two programs that talk through a pipe will come with the shell (phase 7).
 
+## Console
+
+The console is the keyboard and the screen as one place to read from and to write to ([D13](decisions/D13-c-library-and-base-programs.md)). The service in `services/console` offers the interface in `interfaces/console.larix`. Reading, writing and closing have the same numbers and fields as for files, so a program cannot tell the console from a file or a pipe.
+
+- **Typing:** the console shows what is typed, and backspace corrects the line. A program that reads gets a line only when Enter has ended it, and can take it in pieces.
+- **Keys:** the console must not wait for the keyboard, because programs write while nobody types. So the keyboard driver notifies the console when keys have arrived, and the console then fetches them with a request that does not wait. The supervisor gives the driver the handle for these notifications at each start, so nothing has to be set up again after a restart of either of them.
+- **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
+- **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Ctrl+C and the end of the input cannot be typed yet.
+
+A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way. The system that `make run` starts does not use the console yet: it comes with the shell.
+
 ## CPU support
 
 x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.

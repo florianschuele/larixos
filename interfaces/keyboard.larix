@@ -3,10 +3,18 @@
 #
 # What a keyboard driver offers to other programs.
 
-interface keyboard 0.1
+interface keyboard 0.2
 
 # Waits until a key was typed and returns its character. Enter is 10 and backspace
 # is 8. Keys that are typed while nobody asks are kept, up to a limit.
 request 1 next_key repeatable waits
     reply
+        character: u32
+
+# Returns the next key that was typed, if there is one, without waiting. For a
+# program that cannot wait, such as the console: the supervisor can give the driver
+# a handle through which it notifies that program whenever a key arrives.
+request 2 take_key repeatable
+    reply
+        found: bool
         character: u32

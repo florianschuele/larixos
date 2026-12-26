@@ -53,6 +53,8 @@ struct Plan {
     /// The name of the program whose interface it uses, and the label of its handle.
     /// The label tells that program who calls. With 0, there is none.
     calls: Option<(&'static str, u64)>,
+    /// The name of the program that it notifies, which it cannot call.
+    notifies: Option<&'static str>,
     /// The PCI device that it drives: the numbers of its maker and of the product,
     /// and how much memory the device gets to read and write by itself.
     device: Option<(u16, u16, usize)>,
@@ -71,13 +73,14 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 16] = [
+const PLANS: [Plan; 18] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
         line: None,
         serves: Some(interfaces::pci::MAJOR),
         calls: None,
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -87,6 +90,7 @@ const PLANS: [Plan; 16] = [
         line: Some(FIRST_MESSAGE_LINE),
         serves: Some(interfaces::disk::MAJOR),
         calls: None,
+        notifies: None,
         device: Some(VIRTUAL_DISK),
         ends_others: false,
     },
@@ -96,6 +100,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: Some(interfaces::files::MAJOR),
         calls: Some(("disk", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -105,6 +110,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: Some(interfaces::pipes::MAJOR),
         calls: None,
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -114,6 +120,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("pci", ONLY_LOOKING)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -123,6 +130,17 @@ const PLANS: [Plan; 16] = [
         line: Some(1),
         serves: Some(interfaces::keyboard::MAJOR),
         calls: None,
+        notifies: Some("console"),
+        device: None,
+        ends_others: false,
+    },
+    Plan {
+        name: "console",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::console::MAJOR),
+        calls: Some(("keyboard", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -132,6 +150,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("keyboard", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -142,6 +161,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("files", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -151,6 +171,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("files", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -160,6 +181,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("files", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -169,6 +191,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: None,
+        notifies: None,
         device: None,
         ends_others: true,
     },
@@ -178,6 +201,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("files", 0)),
+        notifies: None,
         device: None,
         ends_others: true,
     },
@@ -187,6 +211,17 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("pipes", 0)),
+        notifies: None,
+        device: None,
+        ends_others: false,
+    },
+    Plan {
+        name: "liner",
+        ports: None,
+        line: None,
+        serves: None,
+        calls: Some(("console", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -196,6 +231,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("disk", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -205,6 +241,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: Some(interfaces::fragile::MAJOR),
         calls: None,
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -214,6 +251,7 @@ const PLANS: [Plan; 16] = [
         line: None,
         serves: None,
         calls: Some(("fragile", 0)),
+        notifies: None,
         device: None,
         ends_others: false,
     },
@@ -292,8 +330,8 @@ impl System {
 
     /// Gives a new process what its plan lists. A program expects its handles in this
     /// order: ports, interrupt line, own channel, channel of the program it calls,
-    /// channel of the supervisor, and then what the driver of a PCI device gets. Returns false if its device is
-    /// missing.
+    /// channel of the program it notifies, channel of the supervisor, and then what the
+    /// driver of a PCI device gets. Returns false if its device is missing.
     fn give(&self, name: &str, process: &Process) -> Result<bool, Error> {
         let Some((_, plan)) = Self::plan(name) else {
             return Ok(true);
@@ -320,6 +358,9 @@ impl System {
                 0 => process.give(channel.handle(), Rights::CALL)?,
                 label => process.give_labelled(channel, Rights::CALL, label)?,
             };
+        }
+        if let Some(channel) = plan.notifies.and_then(|watcher| self.channel(watcher)) {
+            process.give(channel.handle(), Rights::NOTIFY)?;
         }
         // The supervisor receives requests in the channel in which the kernel reports
         // the end of programs.

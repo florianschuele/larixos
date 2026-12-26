@@ -33,7 +33,7 @@ pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};
 pub use memory::{Mapping, Memory, Register};
 pub use message::Message;
-pub use print::print;
+pub use print::{print, print_bytes};
 pub use process::{Access, End, Process};
 pub use program::{LoadError, Program};
 pub use time::{now, sleep};

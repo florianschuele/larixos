@@ -1,0 +1,19 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.sh. The last line ends the test.
+#
+# Types "hellp", corrects the last letter, and types a second line. A dot in the
+# pattern stands for the backspace character.
+# Keys: h e l l p backspace o ret shift-l a r i x shift-1 ret
+# Keys after: ^liner: type two lines
+^keyboard: ready
+^console: ready
+^liner: type two lines
+^hellp. .o$
+^Larix!$
+^liner: the console is still there
+^liner: the lines arrived as they were typed
+!^supervisor: console has
+!^supervisor: keyboard has
+^supervisor: liner has ended with the result 0

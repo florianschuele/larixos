@@ -10,7 +10,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use interfaces::keyboard::{Service, serve};
+use interfaces::keyboard::{Service, TakeKeyReply, serve};
 use keyboard::scancode::Decoder;
 use larix::{Channel, Error, Handle, Interrupts, Ports, println};
 
@@ -42,6 +42,9 @@ const TRANSLATE: u8 = 1 << 6; // Always deliver the codes that the decoder knows
 
 /// The bit of the notification for an interrupt.
 const INTERRUPT: u64 = 1;
+
+/// The bit of the notification that tells another program about new keys.
+const NEW_KEYS: u64 = 1;
 
 /// What the driver has got from the supervisor.
 struct Keyboard {
@@ -127,6 +130,9 @@ struct Driver {
     decoder: Decoder,
     typed: [char; MOST_KEPT],
     typed_count: usize,
+    /// Leads to a program that wants to know when keys arrive. The supervisor decides
+    /// whether there is one. Without it, the notifications fail and nothing happens.
+    watcher: Channel,
     /// Why the driver has to stop, if it has to.
     failed: Option<Error>,
 }
@@ -137,6 +143,7 @@ impl Driver {
         // First allow the line again, then ask the controller. A code that arrives in
         // between interrupts again. In the other order, it would be lost.
         self.keyboard.line.allow()?;
+        let before = self.typed_count;
         while let Some(code) = self.keyboard.next_code()? {
             if let Some(character) = self.decoder.decode(code)
                 && self.typed_count < MOST_KEPT
@@ -144,6 +151,9 @@ impl Driver {
                 self.typed[self.typed_count] = character;
                 self.typed_count += 1;
             }
+        }
+        if self.typed_count > before {
+            let _ = self.watcher.notify(NEW_KEYS);
         }
         Ok(())
     }
@@ -160,6 +170,14 @@ impl Service for Driver {
         self.typed.copy_within(1..self.typed_count, 0);
         self.typed_count -= 1;
         Some(first.into())
+    }
+
+    fn take_key(&mut self) -> TakeKeyReply {
+        let key = self.next_key();
+        TakeKeyReply {
+            found: key.is_some(),
+            character: key.unwrap_or(0),
+        }
     }
 
     /// The only notifications are the interrupts of the keyboard.
@@ -207,6 +225,7 @@ fn run() -> Result<(), Error> {
         decoder: Decoder::new(),
         typed: ['\0'; MOST_KEPT],
         typed_count: 0,
+        watcher: Channel::from(Handle::from_start(4)),
         failed: None,
     };
     serve(&channel, &mut driver)?;
