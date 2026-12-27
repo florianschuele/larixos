@@ -87,8 +87,12 @@ pub struct Window {
     title: Text<64>,
     width: u32,
     height: u32,
-    /// Where the notifications about the window go, if the program wants them.
-    watcher: Option<(Channel, u64)>,
+    /// Where the notifications about the window go, and with which bits. A program
+    /// that has not asked for them gets none: the channel is then one that nobody
+    /// reads, with no bits. The window service still learns from it that the
+    /// program has ended, because a notification into its channel then fails, and
+    /// removes the window.
+    watcher: (Channel, u64),
 }
 
 /// Asks the service for a window. Returns the handle for it and its picture.
@@ -116,15 +120,17 @@ impl Window {
         let service = Client::new(service);
         let title = Text::new(title).ok_or(Error::Refused)?;
         let (window, picture) = create(&service, title, width, height)?;
-        Ok(Window {
+        let window = Window {
             service,
             window,
             picture,
             title,
             width,
             height,
-            watcher: None,
-        })
+            watcher: (Channel::create()?, 0),
+        };
+        window.tell_watcher()?;
+        Ok(window)
     }
 
     /// The inside of the window, to draw into. What is drawn appears on the screen
@@ -154,12 +160,17 @@ impl Window {
         let (window, picture) = create(&self.service, self.title, self.width, self.height)?;
         self.window = window;
         self.picture = picture;
-        if let Some((watcher, bits)) = &self.watcher {
-            let rights = Rights::NOTIFY | Rights::GIVE;
-            self.window
-                .watch(Some(watcher.handle().copy(rights)?), *bits)?;
-        }
+        self.tell_watcher()?;
         Ok(Event::DrawAgain)
+    }
+
+    /// Tells the window service where the notifications about the window go.
+    fn tell_watcher(&self) -> Result<(), Error> {
+        let (watcher, bits) = &self.watcher;
+        let rights = Rights::NOTIFY | Rights::GIVE;
+        self.window
+            .watch(Some(watcher.handle().copy(rights)?), *bits)?;
+        Ok(())
     }
 
     /// Turns what the service tells into an event. Returns `None` for what is not
@@ -208,13 +219,10 @@ impl Window {
     /// [`take_event`](Window::take_event).
     pub fn watch(&mut self, channel: &Channel, bits: u64) -> Result<(), Error> {
         let rights = Rights::NOTIFY | Rights::GIVE;
-        let watcher = Channel::from(channel.handle().copy(rights)?);
-        // A service that has started again is asked when the window is created
+        self.watcher = (Channel::from(channel.handle().copy(rights)?), bits);
+        // A service that has started again is told when the window is created
         // again.
-        self.window
-            .watch(Some(watcher.handle().copy(rights)?), bits)?;
-        self.watcher = Some((watcher, bits));
-        Ok(())
+        self.tell_watcher()
     }
 
     /// Returns the next thing that has happened to the window, or `None` if there

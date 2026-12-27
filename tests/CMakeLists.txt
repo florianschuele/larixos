@@ -239,6 +239,10 @@ larix_image(terminal PROGRAMS
     supervisor keyboard display windows console pci disk files pipes terminal)
 larix_boot_test(terminal ALONE)
 
+# Two terminals run a shell each. Ctrl+C stops only the program in the terminal
+# whose window is the active one.
+larix_boot_test(terminals IMAGE terminal ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

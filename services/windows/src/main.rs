@@ -17,6 +17,8 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use core::time::Duration;
+
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
 use interfaces::windows::{
     CreateReply, NextEventReply, ResizeReply, Service, TakeEventReply, serve,
@@ -72,6 +74,9 @@ const SIZE: u8 = 5;
 
 const LEFT_BUTTON: u8 = 1;
 
+/// How often the service looks whether the programs of its windows still run.
+const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(1);
+
 /// The label of a handle for a window is 1 more than: the place of the window in the
 /// lowest 8 bits, and then its turn. No two windows get the same turn, also not
 /// after this service has started again, see the pipe service.
@@ -103,6 +108,9 @@ struct Window {
     /// Who wants a notification when something happens to the window, and with
     /// which bits.
     watcher: Option<(Channel, u64)>,
+    /// The notification did not arrive, because the program of the window has
+    /// ended. The window is removed soon.
+    gone: bool,
 }
 
 impl Window {
@@ -165,8 +173,7 @@ impl Window {
     /// is no room, the oldest entry goes.
     fn tell(&mut self, event: Event) {
         if let Some((watcher, bits)) = &self.watcher {
-            // The program that has asked can be gone.
-            let _ = watcher.notify(*bits);
+            self.gone |= watcher.notify(*bits).is_err();
         }
         let last = self.events[..self.event_count].last_mut();
         if let Some(last) =
@@ -210,6 +217,9 @@ struct Windows {
     /// The window to which the mouse gives another size at the moment, how far
     /// the pointer is from its lower right corner, and the size so far.
     sizing: Option<(usize, i32, i32, u32, u32)>,
+    /// When the service has looked the last time whether the programs of its
+    /// windows still run.
+    looked: Duration,
     /// The place of the window that the current request is about.
     current: Option<usize>,
     /// Whether the current request came through the handle of the service itself.
@@ -497,6 +507,26 @@ impl Windows {
         self.show(before.around(&self.pointer_area()));
     }
 
+    /// Removes the windows of programs that have ended. A program that is ended
+    /// from outside cannot close its windows. With `ask`, every program that has
+    /// asked for notifications gets an empty one, which fails if it has ended.
+    fn remove_left_behind(&mut self, ask: bool) {
+        if ask {
+            self.looked = larix::now();
+        }
+        for place in 0..MOST_WINDOWS {
+            let Some(window) = &mut self.windows[place] else {
+                continue;
+            };
+            if ask && let Some((watcher, _)) = &window.watcher {
+                window.gone |= watcher.notify(0).is_err();
+            }
+            if window.gone {
+                self.remove(place);
+            }
+        }
+    }
+
     /// Fetches what the drivers have: keys for the active window, and what the mouse
     /// has done.
     fn take_input(&mut self) {
@@ -578,6 +608,7 @@ impl Service for Windows {
             }; MOST_EVENTS],
             event_count: 0,
             watcher: None,
+            gone: false,
         });
         self.order[self.count] = place;
         self.count += 1;
@@ -657,7 +688,7 @@ impl Service for Windows {
         if window.event_count != 0
             && let Some((watcher, bits)) = &window.watcher
         {
-            let _ = watcher.notify(*bits);
+            window.gone |= watcher.notify(*bits).is_err();
         }
         window.watcher.is_some()
     }
@@ -733,6 +764,21 @@ impl Service for Windows {
             self.take_input();
         }
     }
+
+    fn asked_again(&mut self) {
+        // Programs that ask for something all the time leave no time in which
+        // nothing arrives. So the service also looks here, when it is time.
+        let ask = larix::now().saturating_sub(self.looked) >= TIME_BETWEEN_LOOKS;
+        self.remove_left_behind(ask);
+    }
+
+    fn longest_wait(&self) -> Option<Duration> {
+        Some(TIME_BETWEEN_LOOKS)
+    }
+
+    fn nothing_arrived(&mut self) {
+        self.remove_left_behind(true);
+    }
 }
 
 fn main() {
@@ -761,6 +807,7 @@ fn run() -> Result<(), Error> {
         buttons: 0,
         moving: None,
         sizing: None,
+        looked: Duration::ZERO,
         current: None,
         by_service_handle: false,
     };

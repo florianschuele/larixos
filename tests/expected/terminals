@@ -1,0 +1,33 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" and "=" are read
+# from a picture of the screen.
+#
+# The shell of the first terminal starts a second terminal, whose window lies on
+# top and is the active one. Its title bar is at 80, 80, the one of the first
+# terminal at 48, 48.
+# Keys after: ^terminal: ready
+# Keys: t e r m i n a l ret
+#
+# A program that never ends by itself runs in the second terminal. Ctrl+C ends
+# it, and nothing else: the shell of the second terminal runs the next command.
+# Keys after: ^terminal: ready
+# Keys: e n d l e s s ret wait:3 ctrl-c wait:2 m a r k spc t w o ret
+#
+# A click on the title bar of the first terminal makes that one the active one.
+# The pointer starts in the middle of the screen. Ctrl+C now ends the program
+# of the first terminal, which is the second terminal. Its window disappears, and
+# the shell of the first terminal runs the next command.
+# Keys after: ^mark: two$
+# Keys: mouse-move:-580:-344 mouse-button:1 mouse-button:0 wait:1 ctrl-c wait:3 m a r k spc o n e ret
+^terminal: ready
+^terminal: ready
+^mark: two$
+!^supervisor: terminal
+# Where only the second terminal was, nothing is now.
+=700,480 28465a
+@^      /> terminal$
+@^      \^C$
+@^      /> mark one$
+^mark: one$
