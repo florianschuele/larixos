@@ -59,8 +59,8 @@ impl TextScreen {
 
     fn draw(&mut self, row: usize, column: usize) {
         self.picture.character(
-            column as u32 * FONT_WIDTH,
-            row as u32 * FONT_HEIGHT,
+            (column as u32 * FONT_WIDTH) as i32,
+            (row as u32 * FONT_HEIGHT) as i32,
             self.text[row][column],
             Color::WHITE,
             Color::BLACK,

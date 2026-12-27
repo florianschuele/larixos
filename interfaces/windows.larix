@@ -1,0 +1,56 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the window service offers (D16). Each window is memory that its program
+# fills: 32 bits for each pixel, red, green and blue from the highest byte in use to
+# the lowest, line by line without gaps. The service copies the windows onto the
+# screen, draws their title bars, and moves and closes them.
+#
+# A program gets a handle for each window that it creates. The requests for a
+# window go through that handle, so a program can reach only its own windows.
+#
+# The window service forgets its windows when it starts again after a failure. The
+# handles for them then stand for nothing: their requests say so, and a program
+# creates its windows again and draws them.
+
+interface windows 0.1
+
+# Creates a window with a title, whose inside has this size in pixels. Returns the
+# handle for the window, and the memory with its pixels. This needs the handle of
+# the service itself.
+request 1 create
+    width: u32
+    height: u32
+    title: text 64
+    reply
+        done: bool
+        window: handle call give
+        pixels: handle read write
+
+# Tells the service that a part of the window has another content now. The service
+# shows it.
+request 2 changed
+    left: u32
+    top: u32
+    width: u32
+    height: u32
+    reply
+        done: bool
+
+# Waits for the next thing that happens to the window, and returns its kind:
+#   1  a key went down or came up: its number in "a", and 1 or 0 in "b"
+#   2  the mouse is at the place "a" from the left and "b" from the top of the
+#      inside of the window, with the buttons in "c" held down
+#   3  the person wants to close the window
+#   4  the window has become the active one (1 in "a") or is no more (0)
+# "done" is false if the handle stands for no window.
+request 3 next_event repeatable waits
+    reply
+        done: bool
+        kind: u8
+        a: i32
+        b: i32
+        c: u32
+
+# Removes the window.
+request 4 close

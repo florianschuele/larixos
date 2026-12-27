@@ -270,6 +270,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "painters"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "larix",
+ "window",
+]
+
+[[package]]
 name = "pci"
 version = "0.1.0"
 dependencies = [
@@ -359,6 +368,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shaker"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "shell"
 version = "0.1.0"
 dependencies = [
@@ -411,6 +428,24 @@ dependencies = [
 name = "unix"
 version = "0.1.0"
 dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "window"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "interfaces",
+ "larix",
+]
+
+[[package]]
+name = "windows"
+version = "0.1.0"
+dependencies = [
+ "draw",
  "interfaces",
  "larix",
 ]

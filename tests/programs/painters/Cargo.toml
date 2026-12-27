@@ -1,0 +1,33 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "painters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+draw.workspace = true
+larix.workspace = true
+window.workspace = true
+
+[lints]
+workspace = true
+
+# Two programs from the same code, with a window each. There is no test framework
+# without an operating system underneath.
+[lib]
+test = false
+bench = false
+
+[[bin]]
+name = "painter-a"
+test = false
+bench = false
+
+[[bin]]
+name = "painter-b"
+test = false
+bench = false

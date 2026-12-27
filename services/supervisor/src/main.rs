@@ -55,8 +55,10 @@ struct Plan {
     /// The names of the programs whose interfaces it uses, and the labels of its
     /// handles. A label tells that program who calls. With 0, there is none.
     calls: &'static [(&'static str, u64)],
-    /// The name of the program that it notifies, which it cannot call.
-    notifies: Option<&'static str>,
+    /// The programs that it can notify, and cannot call. It gets a handle for the
+    /// first one of them that is there: the window service takes the place of the
+    /// console where both exist.
+    notifies: &'static [&'static str],
     /// The PCI device that it drives: the numbers of its maker and of the product,
     /// and how much memory the device gets to read and write by itself.
     device: Option<(u16, u16, usize)>,
@@ -90,14 +92,14 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 25] = [
+const PLANS: [Plan; 29] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
         lines: &[],
         serves: Some(interfaces::pci::MAJOR),
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -110,7 +112,7 @@ const PLANS: [Plan; 25] = [
         lines: &[FIRST_MESSAGE_LINE],
         serves: Some(interfaces::disk::MAJOR),
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: Some(VIRTUAL_DISK),
         ends_others: false,
         at_console: false,
@@ -123,7 +125,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::files::MAJOR),
         calls: &[("disk", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -136,7 +138,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::pipes::MAJOR),
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -149,7 +151,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("pci", ONLY_LOOKING)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -162,7 +164,7 @@ const PLANS: [Plan; 25] = [
         lines: &[1, 12],
         serves: Some(interfaces::keyboard::MAJOR),
         calls: &[],
-        notifies: Some("console"),
+        notifies: &["windows", "console"],
         device: None,
         ends_others: false,
         at_console: false,
@@ -175,7 +177,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::console::MAJOR),
         calls: &[("keyboard", 0), ("display", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -188,7 +190,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::display::MAJOR),
         calls: &[],
-        notifies: Some("console"),
+        notifies: &["windows", "console"],
         device: None,
         ends_others: false,
         at_console: false,
@@ -201,7 +203,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("keyboard", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -215,7 +217,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("files", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -228,7 +230,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("files", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -241,7 +243,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("files", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -254,7 +256,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: true,
         at_console: false,
@@ -267,7 +269,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("files", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: true,
         at_console: false,
@@ -280,7 +282,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("pipes", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -293,7 +295,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("console", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -306,7 +308,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: true,
@@ -319,7 +321,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: true,
@@ -332,7 +334,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: true,
@@ -345,7 +347,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::relay::MAJOR),
         calls: &[("fragile", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -358,7 +360,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("relay", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -371,11 +373,63 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("display", 0), ("keyboard", FOR_MOUSE)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: true,
+        screen: false,
+    },
+    Plan {
+        name: "windows",
+        ports: None,
+        lines: &[],
+        serves: Some(interfaces::windows::MAJOR),
+        calls: &[("display", 0), ("keyboard", 0), ("keyboard", FOR_MOUSE)],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "painter-a",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[("windows", 0)],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "painter-b",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[("windows", 0)],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "shaker",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[],
+        notifies: &[],
+        device: None,
+        ends_others: true,
+        at_console: false,
+        stays_on: false,
         screen: false,
     },
     Plan {
@@ -384,7 +438,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("disk", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -397,7 +451,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: Some(interfaces::fragile::MAJOR),
         calls: &[],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -410,7 +464,7 @@ const PLANS: [Plan; 25] = [
         lines: &[],
         serves: None,
         calls: &[("fragile", 0)],
-        notifies: None,
+        notifies: &[],
         device: None,
         ends_others: false,
         at_console: false,
@@ -541,7 +595,11 @@ impl System {
                 };
             }
         }
-        if let Some(channel) = plan.notifies.and_then(|watcher| self.channel(watcher)) {
+        let watcher = plan
+            .notifies
+            .iter()
+            .find_map(|watcher| self.channel(watcher));
+        if let Some(channel) = watcher {
             process.give(channel.handle(), Rights::NOTIFY)?;
         }
         // The supervisor receives requests in the channel in which the kernel reports
@@ -859,9 +917,11 @@ fn run() -> Result<(), Error> {
             .filter_map(Child::pause_left)
             .min();
         let limit = shortest_pause.map_or(until_check, |pause| pause.min(until_check));
+        let mut answered = false;
         let bits = match system.events.receive(&mut message, Some(limit)) {
             Ok(Received::Notification(bits)) => bits,
             Ok(Received::Call(caller)) => {
+                answered = true;
                 let mut requests = Requests {
                     children: &children,
                     ports: &system.ports,
@@ -895,8 +955,10 @@ fn run() -> Result<(), Error> {
         }
         start_waiting(&mut children, &mut system);
         // A program that hangs is ended here. It then counts as failed, like after a
-        // crash, when the kernel reports its end.
-        if larix::now() >= next_check {
+        // crash, when the kernel reports its end. Not directly after a request: that
+        // may have ended a program, whose end the kernel reports in the next round.
+        // Without that report, the program would look as if it did not answer.
+        if !answered && larix::now() >= next_check {
             for index in 0..children.len() {
                 check(&mut children, index, &system)?;
             }

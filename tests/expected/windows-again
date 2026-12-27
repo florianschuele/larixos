@@ -1,0 +1,17 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen.
+#
+# The window service is ended, and then the driver for the screen. The programs
+# keep running: they create their windows again and draw them, and the window
+# service draws everything again on the new screen.
+^supervisor: windows was ended
+^supervisor: display was ended
+painter-a: drew again$
+painter-b: drew again$
+!^supervisor: painter
+@Window A
+@Window B
+^shaker: both were ended

@@ -1,0 +1,38 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" and "=" are read
+# from a picture of the screen, which has 1280 x 800 pixels.
+#
+# Two programs have a window each. The second one is created later, so it lies on
+# top and is the active one: its title bar is at 80, 80, the one of the first
+# window at 48, 48. A key reaches only the active window.
+# Keys after: painter-b: has a window$
+# Keys: x
+#
+# The pointer starts in the middle of the screen. A click on the title bar of the
+# first window makes that one the active one, and the next key goes there.
+# Keys after: painter-b: key 27$
+# Keys: mouse-move:-560:-344 mouse-button:1 mouse-button:0 y
+#
+# With the button held down, the mouse moves the window: 400 pixels to the right
+# and 304 down, to 448, 352. A click inside of it reaches its program.
+# Keys after: painter-a: key 28$
+# Keys: mouse-button:1 mouse-move:400:304 mouse-button:0 mouse-move:40:60 mouse-button:1 mouse-button:0
+^windows: ready
+painter-a: has a window$
+painter-b: has a window$
+painter-b: key 27$
+!painter-a: key 27
+painter-a: is active$
+painter-a: key 28$
+!painter-b: key 28
+# The inside of the first window after the move, the inside of the second one, and
+# the place where the first window was and nothing is now.
+=500,400 c82828
+=150,120 28a028
+=60,70 28465a
+@Window A
+@Window B
+@drawn by its program
+painter-a: button at 72, 52$

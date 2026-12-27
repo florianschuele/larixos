@@ -11,7 +11,7 @@
 
 use core::time::Duration;
 
-use draw::{Color, Picture};
+use draw::{Area, Color, Picture};
 use interfaces::{display, mouse};
 use larix::{Channel, Handle, Memory, ScreenLayout, println};
 
@@ -47,7 +47,7 @@ fn main() {
     // What the square covers, to put it back when the square moves on.
     let mut covered = [0; (SIZE * SIZE) as usize];
     picture.copy_out(x, y, SIZE, &mut covered);
-    picture.fill(x, y, SIZE, SIZE, COLOR);
+    picture.fill(Area::new(x as i32, y as i32, SIZE, SIZE), COLOR);
     println!("pointer: at {x}, {y}");
 
     let mut buttons = 0;
@@ -70,7 +70,7 @@ fn main() {
         x = moved(x, movement.right, picture.width());
         y = moved(y, movement.down, picture.height());
         picture.copy_out(x, y, SIZE, &mut covered);
-        picture.fill(x, y, SIZE, SIZE, COLOR);
+        picture.fill(Area::new(x as i32, y as i32, SIZE, SIZE), COLOR);
         if movement.buttons & !buttons != 0 {
             println!("pointer: pressed at {x}, {y}");
         }

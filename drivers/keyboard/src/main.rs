@@ -58,8 +58,9 @@ const MOUSE_INTERRUPTS: u64 = 2;
 /// A handle with this label is for the interface of the mouse.
 const FOR_MOUSE: u64 = 1;
 
-/// The bit of the notification that tells another program about new keys.
-const NEW_KEYS: u64 = 1;
+/// The bit of the notification that tells another program about new keys and about
+/// what the mouse has done.
+const NEW_INPUT: u64 = 1;
 
 /// What the driver has got from the supervisor.
 struct Keyboard {
@@ -177,8 +178,9 @@ struct Driver {
     report_length: usize,
     moved: [Movement; MOST_KEPT_OF_MOUSE],
     moved_count: usize,
-    /// Leads to a program that wants to know when keys arrive. The supervisor decides
-    /// whether there is one. Without it, the notifications fail and nothing happens.
+    /// Leads to a program that wants to know when keys arrive or the mouse does
+    /// something. The supervisor decides whether there is one. Without it, the
+    /// notifications fail and nothing happens.
     watcher: Channel,
 }
 
@@ -234,8 +236,10 @@ impl Driver {
         if bits & MOUSE_INTERRUPTS != 0 {
             self.keyboard.mouse_line.allow()?;
         }
-        let before = self.typed_count;
+        let before = (self.typed_count, self.moved_count);
+        let mut mouse_moved = false;
         while let Some((byte, from_mouse)) = self.keyboard.next_byte()? {
+            mouse_moved |= from_mouse;
             if from_mouse {
                 self.mouse_byte(byte);
             } else if let Some(key) = self.decoder.decode(byte)
@@ -245,8 +249,8 @@ impl Driver {
                 self.typed_count += 1;
             }
         }
-        if self.typed_count > before {
-            let _ = self.watcher.notify(NEW_KEYS);
+        if (self.typed_count, self.moved_count) != before || mouse_moved {
+            let _ = self.watcher.notify(NEW_INPUT);
         }
         Ok(())
     }

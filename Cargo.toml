@@ -15,6 +15,7 @@ members = [
     "lib/keymap",
     "lib/larix",
     "lib/unix",
+    "lib/window",
     "programs/cat",
     "programs/cp",
     "programs/grep",
@@ -35,6 +36,7 @@ members = [
     "services/files",
     "services/pipes",
     "services/supervisor",
+    "services/windows",
     "tests/programs/asker",
     "tests/programs/blocks",
     "tests/programs/breaker",
@@ -47,6 +49,7 @@ members = [
     "tests/programs/grower",
     "tests/programs/keeper",
     "tests/programs/launcher",
+    "tests/programs/painters",
     "tests/programs/liner",
     "tests/programs/piper",
     "tests/programs/pointer",
@@ -54,6 +57,7 @@ members = [
     "tests/programs/relay",
     "tests/programs/reopener",
     "tests/programs/scripter",
+    "tests/programs/shaker",
     "tests/programs/teller",
     "tests/programs/tester",
     "tools/interface",
@@ -71,6 +75,7 @@ default-members = [
     "lib/keymap",
     "lib/larix",
     "lib/unix",
+    "lib/window",
     "programs/cat",
     "programs/cp",
     "programs/grep",
@@ -91,6 +96,7 @@ default-members = [
     "services/files",
     "services/pipes",
     "services/supervisor",
+    "services/windows",
     "tests/programs/asker",
     "tests/programs/blocks",
     "tests/programs/breaker",
@@ -103,6 +109,7 @@ default-members = [
     "tests/programs/grower",
     "tests/programs/keeper",
     "tests/programs/launcher",
+    "tests/programs/painters",
     "tests/programs/liner",
     "tests/programs/piper",
     "tests/programs/pointer",
@@ -110,6 +117,7 @@ default-members = [
     "tests/programs/relay",
     "tests/programs/reopener",
     "tests/programs/scripter",
+    "tests/programs/shaker",
     "tests/programs/teller",
     "tests/programs/tester",
 ]
@@ -127,6 +135,7 @@ interfaces = { path = "lib/interfaces" }
 keymap = { path = "lib/keymap" }
 larix = { path = "lib/larix" }
 unix = { path = "lib/unix" }
+window = { path = "lib/window" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -222,6 +222,17 @@ larix_boot_test(pointer ALONE)
 larix_image(grower PROGRAMS supervisor grower)
 larix_boot_test(grower)
 
+# The window service: two programs have a window each. Keys reach the active one,
+# and the mouse makes a window the active one and moves it.
+larix_image(windows PROGRAMS supervisor keyboard display windows painter-a painter-b)
+larix_boot_test(windows ALONE)
+
+# The windows come back after the window service and the driver for the screen
+# were ended, and their programs keep running.
+larix_image(windows-again PROGRAMS
+    supervisor keyboard display windows painter-a painter-b shaker)
+larix_boot_test(windows-again ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

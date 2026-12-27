@@ -1,0 +1,574 @@
+// Copyright 2026 Florian Schuele
+// SPDX-License-Identifier: Apache-2.0
+
+//! The window service (D16). Each window is memory that its program fills. This
+//! service copies the windows onto the screen in their order, the active one on
+//! top, with a title bar for each. It moves a pointer with the mouse, and hands
+//! keys and clicks to the program whose window they are for.
+//!
+//! The service draws nothing for programs, and a program can reach only the windows
+//! for which it holds a handle. The label of a handle tells the service which
+//! window a request is about.
+//!
+//! Everything is first put together in a picture of its own and then copied to the
+//! screen, so that no half-finished picture is ever visible.
+
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+
+use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
+use interfaces::windows::{CreateReply, NextEventReply, Service, serve};
+use interfaces::{display, keyboard, mouse};
+use larix::protocol::Text;
+use larix::{Channel, Error, Handle, Memory, Rights, ScreenLayout, println};
+
+larix::main!(main);
+
+const MOST_WINDOWS: usize = 16;
+const MOST_EVENTS: usize = 32;
+/// The largest inside of a window, in pixels in each direction.
+const LARGEST: u32 = 2048;
+
+/// The title bar is as high as a line of text. A window is placed so that its title
+/// starts at a multiple of the size of a character.
+const TITLE_HEIGHT: u32 = FONT_HEIGHT;
+const BORDER: u32 = 1;
+/// The square at the right end of the title bar that closes the window.
+const CLOSE_WIDTH: u32 = 2 * FONT_WIDTH;
+/// Where the first window goes, and how far each further one is moved.
+const FIRST_PLACE: i32 = 48;
+const NEXT_PLACE: i32 = 32;
+const PLACES: usize = 8;
+
+const BACKGROUND: Color = Color::new(40, 70, 90);
+const ACTIVE_TITLE: Color = Color::new(30, 60, 120);
+const OTHER_TITLE: Color = Color::new(70, 70, 70);
+const BORDER_COLOR: Color = Color::new(10, 10, 10);
+const POINTER_COLOR: Color = Color::new(255, 160, 0);
+const POINTER_SIZE: u32 = 8;
+
+/// The bits of the notifications: a driver has keys or movements of the mouse, and
+/// the driver for the screen has started and the screen is empty.
+const NEW_INPUT: u64 = 1;
+const SCREEN_IS_NEW: u64 = 2;
+
+// The kinds of events, as the description of the interface lists them.
+const KEY: u8 = 1;
+const MOUSE: u8 = 2;
+const CLOSE: u8 = 3;
+const ACTIVE: u8 = 4;
+
+const LEFT_BUTTON: u8 = 1;
+
+/// The label of a handle for a window is 1 more than: the place of the window in the
+/// lowest 8 bits, and then its turn. No two windows get the same turn, also not
+/// after this service has started again, see the pipe service.
+const PLACE_BITS: u64 = 0xff;
+const TURN_SHIFT: u32 = 8;
+const TURN_MASK: u64 = u64::MAX >> (TURN_SHIFT + 1);
+
+#[derive(Clone, Copy)]
+struct Event {
+    kind: u8,
+    a: i32,
+    b: i32,
+    c: u32,
+}
+
+struct Window {
+    turn: u64,
+    /// Where the title bar starts on the screen. The inside lies below it.
+    left: i32,
+    top: i32,
+    title: Text<64>,
+    /// The inside, which the program fills.
+    content: Picture,
+    events: [Event; MOST_EVENTS],
+    event_count: usize,
+}
+
+impl Window {
+    /// The window with its border.
+    fn area(&self) -> Area {
+        let border = BORDER as i32;
+        Area::new(
+            self.left - border,
+            self.top - border,
+            self.content.width() + 2 * BORDER,
+            self.content.height() + TITLE_HEIGHT + 2 * BORDER,
+        )
+    }
+
+    fn title_bar(&self) -> Area {
+        Area::new(self.left, self.top, self.content.width(), TITLE_HEIGHT)
+    }
+
+    fn close_box(&self) -> Area {
+        let width = CLOSE_WIDTH.min(self.content.width());
+        let left = self.left + (self.content.width() - width) as i32;
+        Area::new(left, self.top, width, TITLE_HEIGHT)
+    }
+
+    fn inside(&self) -> Area {
+        Area::new(
+            self.left,
+            self.top + TITLE_HEIGHT as i32,
+            self.content.width(),
+            self.content.height(),
+        )
+    }
+
+    /// Adds something for the program of the window. A place of the mouse takes the
+    /// place of the one before it, if the program has not seen that yet. If there
+    /// is no room, the oldest entry goes.
+    fn tell(&mut self, event: Event) {
+        let last = self.events[..self.event_count].last_mut();
+        if let Some(last) =
+            last.filter(|last| last.kind == MOUSE && event.kind == MOUSE && last.c == event.c)
+        {
+            *last = event;
+            return;
+        }
+        if self.event_count == MOST_EVENTS {
+            self.events.copy_within(1.., 0);
+            self.event_count -= 1;
+        }
+        self.events[self.event_count] = event;
+        self.event_count += 1;
+    }
+}
+
+struct Windows {
+    /// A second handle for the channel of this service, to make labelled handles from.
+    channel: Channel,
+    display: display::Client,
+    keyboard: keyboard::Client,
+    mouse: mouse::Client,
+    /// The screen, if its driver is there.
+    screen: Option<Picture>,
+    /// Everything is put together here before it goes to the screen.
+    composed: Picture,
+    windows: [Option<Window>; MOST_WINDOWS],
+    /// The places of the windows from the lowest to the top one, which is the
+    /// active one.
+    order: [usize; MOST_WINDOWS],
+    count: usize,
+    turns: u64,
+    created: usize,
+    /// Where the pointer is, and which buttons of the mouse are held down.
+    pointer: (i32, i32),
+    buttons: u8,
+    /// The window that the mouse moves at the moment, and where in its title bar
+    /// the pointer holds it.
+    moving: Option<(usize, i32, i32)>,
+    /// The place of the window that the current request is about.
+    current: Option<usize>,
+    /// Whether the current request came through the handle of the service itself.
+    by_service_handle: bool,
+}
+
+impl Windows {
+    /// Asks the driver for the screen. Everything is drawn again afterwards.
+    fn connect(&mut self) {
+        let Ok(layout) = self.display.layout() else {
+            return;
+        };
+        let Ok(Some(memory)) = self.display.screen() else {
+            return;
+        };
+        let layout = ScreenLayout {
+            width: layout.width,
+            height: layout.height,
+            stride: layout.stride,
+            red_shift: layout.red_shift,
+            green_shift: layout.green_shift,
+            blue_shift: layout.blue_shift,
+        };
+        if self.composed.width() != layout.width || self.composed.height() != layout.height {
+            self.composed = Picture::own(layout.width, layout.height);
+            self.pointer = (layout.width as i32 / 2, layout.height as i32 / 2);
+        }
+        self.screen = Picture::new(&Memory::from(memory), layout).ok();
+        self.show(self.composed.area());
+    }
+
+    fn pointer_area(&self) -> Area {
+        Area::new(self.pointer.0, self.pointer.1, POINTER_SIZE, POINTER_SIZE)
+    }
+
+    /// Puts a part of the screen together again and shows it.
+    fn show(&mut self, area: Area) {
+        let area = self.composed.area().common(&area);
+        if area.is_empty() {
+            return;
+        }
+        self.composed.limit_to(area);
+        self.composed.fill(area, BACKGROUND);
+        for (level, &place) in self.order[..self.count].iter().enumerate() {
+            let Some(window) = &self.windows[place] else {
+                continue;
+            };
+            if window.area().common(&area).is_empty() {
+                continue;
+            }
+            let active = level + 1 == self.count;
+            let title_color = if active { ACTIVE_TITLE } else { OTHER_TITLE };
+            self.composed.fill(window.area(), BORDER_COLOR);
+            self.composed.fill(window.title_bar(), title_color);
+            // The title does not reach into the square that closes the window.
+            let letters =
+                ((window.content.width().saturating_sub(CLOSE_WIDTH)) / FONT_WIDTH) as usize;
+            let title = window.title.as_str();
+            let shown = title.get(..letters.min(title.len())).unwrap_or("");
+            self.composed
+                .text(window.left, window.top, shown, Color::WHITE, title_color);
+            let close = window.close_box();
+            self.composed.text(
+                close.left + (close.width / 2 - FONT_WIDTH / 2) as i32,
+                close.top,
+                "x",
+                Color::WHITE,
+                title_color,
+            );
+            let inside = window.inside();
+            self.composed.draw(
+                inside.left,
+                inside.top,
+                &window.content,
+                window.content.area(),
+            );
+        }
+        self.composed.fill(self.pointer_area(), POINTER_COLOR);
+        self.composed.limit_to_all();
+        if let Some(screen) = &mut self.screen {
+            screen.draw(area.left, area.top, &self.composed, area);
+        }
+    }
+
+    /// The topmost window that has a place of the screen in it.
+    fn window_at(&self, x: i32, y: i32) -> Option<usize> {
+        let hit = |place: &&usize| {
+            self.windows[**place]
+                .as_ref()
+                .is_some_and(|window| window.area().contains(x, y))
+        };
+        self.order[..self.count].iter().rev().find(hit).copied()
+    }
+
+    fn active(&self) -> Option<usize> {
+        self.count.checked_sub(1).map(|top| self.order[top])
+    }
+
+    /// Makes a window the top one, and tells the programs whose windows change.
+    fn raise(&mut self, place: usize) {
+        let before = self.active();
+        if before == Some(place) {
+            return;
+        }
+        let level = self.order[..self.count].iter().position(|&p| p == place);
+        let Some(level) = level else {
+            return;
+        };
+        self.order.copy_within(level + 1..self.count, level);
+        self.order[self.count - 1] = place;
+        for (changed, now) in [(before, 0), (Some(place), 1)] {
+            if let Some(window) = changed.and_then(|place| self.windows[place].as_mut()) {
+                window.tell(Event {
+                    kind: ACTIVE,
+                    a: now,
+                    b: 0,
+                    c: 0,
+                });
+                let area = window.area();
+                self.show(area);
+            }
+        }
+    }
+
+    fn remove(&mut self, place: usize) {
+        let Some(window) = self.windows[place].take() else {
+            return;
+        };
+        if let Some(level) = self.order[..self.count].iter().position(|&p| p == place) {
+            self.order.copy_within(level + 1..self.count, level);
+            self.count -= 1;
+        }
+        if self.moving.is_some_and(|(moved, _, _)| moved == place) {
+            self.moving = None;
+        }
+        self.show(window.area());
+        // The window below is the active one now.
+        if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
+            window.tell(Event {
+                kind: ACTIVE,
+                a: 1,
+                b: 0,
+                c: 0,
+            });
+            let area = window.area();
+            self.show(area);
+        }
+    }
+
+    /// Takes what the mouse has done since the last time.
+    fn mouse_moved(&mut self, right: i32, down: i32, buttons: u8) {
+        let before = self.pointer_area();
+        let most = |size: u32| size as i32 - 1;
+        self.pointer.0 = (self.pointer.0 + right).clamp(0, most(self.composed.width()));
+        self.pointer.1 = (self.pointer.1 + down).clamp(0, most(self.composed.height()));
+        let (x, y) = self.pointer;
+        let pressed = buttons & !self.buttons & LEFT_BUTTON != 0;
+        let released = self.buttons & !buttons & LEFT_BUTTON != 0;
+        self.buttons = buttons;
+
+        if pressed && let Some(place) = self.window_at(x, y) {
+            self.raise(place);
+            if let Some(window) = &mut self.windows[place] {
+                if window.close_box().contains(x, y) {
+                    window.tell(Event {
+                        kind: CLOSE,
+                        a: 0,
+                        b: 0,
+                        c: 0,
+                    });
+                } else if window.title_bar().contains(x, y) {
+                    self.moving = Some((place, x - window.left, y - window.top));
+                }
+            }
+        }
+        if released {
+            self.moving = None;
+        }
+        if let Some((place, held_x, held_y)) = self.moving
+            && let Some(window) = &mut self.windows[place]
+        {
+            // A window moves in steps of the size of a character, so that its
+            // title stays where the tests can read it.
+            let step = |value: i32, size: u32| value - value.rem_euclid(size as i32);
+            let old = window.area();
+            window.left = step(x - held_x, FONT_WIDTH);
+            window.top = step(y - held_y, FONT_HEIGHT);
+            let new = window.area();
+            if old != new {
+                self.show(old.around(&new));
+            }
+        } else if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
+            // The active window learns where the mouse is while it is inside of it,
+            // and about every button.
+            let inside = window.inside();
+            if inside.contains(x, y) {
+                window.tell(Event {
+                    kind: MOUSE,
+                    a: x - inside.left,
+                    b: y - inside.top,
+                    c: buttons.into(),
+                });
+            }
+        }
+        self.show(before.around(&self.pointer_area()));
+    }
+
+    /// Fetches what the drivers have: keys for the active window, and what the mouse
+    /// has done.
+    fn take_input(&mut self) {
+        while let Ok(key) = self.keyboard.take_key() {
+            if !key.found {
+                break;
+            }
+            if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
+                window.tell(Event {
+                    kind: KEY,
+                    a: key.key.into(),
+                    b: key.down.into(),
+                    c: 0,
+                });
+            }
+        }
+        while let Ok(moved) = self.mouse.take() {
+            if !moved.found {
+                break;
+            }
+            self.mouse_moved(moved.right, moved.down, moved.buttons);
+        }
+    }
+}
+
+/// The requests of other programs. The code that receives them and calls these
+/// functions is generated from the description of the interface. A function that
+/// returns nothing is called again later, with the same values.
+impl Service for Windows {
+    fn create(&mut self, width: u32, height: u32, title: Text<64>) -> CreateReply {
+        let mut reply = CreateReply {
+            done: false,
+            window: None,
+            pixels: None,
+        };
+        let free = self.windows.iter().position(Option::is_none);
+        let sizes = 1..=LARGEST;
+        let (Some(place), true, true) = (
+            free,
+            self.by_service_handle,
+            sizes.contains(&width) && sizes.contains(&height),
+        ) else {
+            return reply;
+        };
+        let layout = plain_layout(width, height);
+        let Ok(memory) = Memory::create(layout.size()) else {
+            return reply;
+        };
+        let Ok(content) = Picture::new(&memory, layout) else {
+            return reply;
+        };
+        let now = larix::now().as_micros() as u64 & TURN_MASK;
+        self.turns = now.max(self.turns + 1);
+        let label = (self.turns << TURN_SHIFT | place as u64) + 1;
+        reply.window = self
+            .channel
+            .labelled(Rights::CALL | Rights::GIVE, label)
+            .ok();
+        // Only a handle that may be given away can go into a message.
+        let rights = Rights::READ | Rights::WRITE | Rights::GIVE;
+        reply.pixels = memory.handle().copy(rights).ok();
+        if reply.window.is_none() || reply.pixels.is_none() {
+            return reply;
+        }
+        let offset = (self.created % PLACES) as i32 * NEXT_PLACE;
+        self.created += 1;
+        self.windows[place] = Some(Window {
+            turn: self.turns,
+            left: FIRST_PLACE + offset,
+            top: FIRST_PLACE + offset,
+            title,
+            content,
+            events: [Event {
+                kind: 0,
+                a: 0,
+                b: 0,
+                c: 0,
+            }; MOST_EVENTS],
+            event_count: 0,
+        });
+        self.order[self.count] = place;
+        self.count += 1;
+        // The new window is the active one. The one below it is told so.
+        let below = self.count.checked_sub(2).map(|level| self.order[level]);
+        for (changed, now) in [(below, 0), (Some(place), 1)] {
+            if let Some(window) = changed.and_then(|place| self.windows[place].as_mut()) {
+                window.tell(Event {
+                    kind: ACTIVE,
+                    a: now,
+                    b: 0,
+                    c: 0,
+                });
+                let area = window.area();
+                self.show(area);
+            }
+        }
+        reply.done = true;
+        reply
+    }
+
+    fn changed(&mut self, left: u32, top: u32, width: u32, height: u32) -> bool {
+        let Some(window) = self.current.and_then(|place| self.windows[place].as_ref()) else {
+            return false;
+        };
+        let inside = window.inside();
+        let part = Area::new(
+            inside.left.saturating_add_unsigned(left),
+            inside.top.saturating_add_unsigned(top),
+            width,
+            height,
+        );
+        self.show(inside.common(&part));
+        true
+    }
+
+    fn next_event(&mut self) -> Option<NextEventReply> {
+        let Some(window) = self.current.and_then(|place| self.windows[place].as_mut()) else {
+            return Some(NextEventReply {
+                done: false,
+                kind: 0,
+                a: 0,
+                b: 0,
+                c: 0,
+            });
+        };
+        if window.event_count == 0 {
+            return None;
+        }
+        let event = window.events[0];
+        window.events.copy_within(1..window.event_count, 0);
+        window.event_count -= 1;
+        Some(NextEventReply {
+            done: true,
+            kind: event.kind,
+            a: event.a,
+            b: event.b,
+            c: event.c,
+        })
+    }
+
+    fn close(&mut self) {
+        if let Some(place) = self.current.take() {
+            self.remove(place);
+        }
+    }
+
+    fn caller(&mut self, label: u64) {
+        self.by_service_handle = label == 0;
+        let value = label.wrapping_sub(1);
+        let place = (value & PLACE_BITS) as usize;
+        let exists = label != 0
+            && self
+                .windows
+                .get(place)
+                .and_then(Option::as_ref)
+                .is_some_and(|window| window.turn == value >> TURN_SHIFT);
+        self.current = exists.then_some(place);
+    }
+
+    fn notified(&mut self, bits: u64) {
+        if bits & SCREEN_IS_NEW != 0 {
+            self.connect();
+        }
+        if bits & NEW_INPUT != 0 {
+            self.take_input();
+        }
+    }
+}
+
+fn main() {
+    if let Err(error) = run() {
+        println!("windows: stopped, because {error}");
+        larix::exit(1);
+    }
+}
+
+fn run() -> Result<(), Error> {
+    let channel = Channel::from(Handle::from_start(1));
+    let rights = Rights::RECEIVE | Rights::CALL | Rights::GIVE;
+    let mut windows = Windows {
+        channel: Channel::from(channel.handle().copy(rights)?),
+        display: display::Client::new(Channel::from(Handle::from_start(2))),
+        keyboard: keyboard::Client::new(Channel::from(Handle::from_start(3))),
+        mouse: mouse::Client::new(Channel::from(Handle::from_start(4))),
+        screen: None,
+        composed: Picture::own(1, 1),
+        windows: [const { None }; MOST_WINDOWS],
+        order: [0; MOST_WINDOWS],
+        count: 0,
+        turns: 0,
+        created: 0,
+        pointer: (0, 0),
+        buttons: 0,
+        moving: None,
+        current: None,
+        by_service_handle: false,
+    };
+    windows.connect();
+    println!("windows: ready");
+    // What was typed or moved before this start is waiting in the driver.
+    windows.take_input();
+    serve(&channel, &mut windows)
+}

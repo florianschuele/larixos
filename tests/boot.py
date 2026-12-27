@@ -55,6 +55,7 @@ WRONG = "NOT STOPPED|WRONG RESULT|WOKE UP"
 MEASUREMENT = r"^(speed|blocked): .* ns"
 KEYBOARD_READY = "^keyboard: ready"
 TIME_BETWEEN_LOOKS = 0.2
+TIME_AFTER_MOUSE = 0.1
 
 
 class Expected:
@@ -226,7 +227,12 @@ def run_qemu(command, expected, serial, qemu_log, picture):
                         elif kind == "mouse-button":
                             command = "mouse_button " + numbers
                         qemu.stdin.write(f"{command}\n".encode())
-                    qemu.stdin.flush()
+                        qemu.stdin.flush()
+                        if kind.startswith("mouse-"):
+                            # The mouse of QEMU keeps only a few reports. Those
+                            # that find no room are lost, so the system gets time
+                            # to fetch each one.
+                            time.sleep(TIME_AFTER_MOUSE)
                     pressed_at = len(lines)
                     last_line = lines[-1] if lines else None
                 time.sleep(TIME_BETWEEN_LOOKS)
