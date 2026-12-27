@@ -17,7 +17,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use interfaces::console::{ReadReply, Service, serve};
+use interfaces::console::{ReadReply, Service, TakeReply, serve};
 use interfaces::keyboard;
 use larix::{Channel, Error, Handle, print_bytes, println};
 
@@ -53,6 +53,9 @@ struct Console {
     ended: bool,
     /// Ctrl+C was typed just now. The readers that wait get 0 bytes.
     interrupted: bool,
+    /// Every key goes to the readers at once, and nothing is shown, see the
+    /// description of the interface.
+    raw: bool,
     /// Who wants a notification for Ctrl+C, and with which bits.
     watcher: Option<(Channel, u64)>,
 }
@@ -85,6 +88,13 @@ impl Console {
 
     /// Takes one typed character into the line, and shows what it changes.
     fn typed(&mut self, character: char) {
+        if self.raw && character != INTERRUPT {
+            let mut bytes = [0; 4];
+            let bytes = character.encode_utf8(&mut bytes).as_bytes();
+            self.line[..bytes.len()].copy_from_slice(bytes);
+            self.hand_over(bytes.len());
+            return;
+        }
         match character {
             ENTER => {
                 // A line for which there is no room stays as it is. Enter works again
@@ -103,6 +113,7 @@ impl Console {
                 self.line_length = 0;
                 self.count = 0;
                 self.ended = false;
+                self.raw = false;
                 self.interrupted = true;
                 if let Some((watcher, bits)) = &self.watcher {
                     // The program that has asked can be gone.
@@ -185,6 +196,28 @@ impl Service for Console {
         true
     }
 
+    fn set_raw(&mut self, raw: bool) -> bool {
+        self.raw = raw;
+        self.line_length = 0;
+        true
+    }
+
+    fn take(&mut self, wanted: u32) -> TakeReply {
+        let mut reply = TakeReply {
+            done: true,
+            count: 0,
+            data: [0; LARGEST_PIECE],
+        };
+        // The same as reading, when it does not have to wait.
+        if self.count != 0
+            && let Some(read) = self.read(0, wanted)
+        {
+            reply.count = read.count;
+            reply.data = read.data;
+        }
+        reply
+    }
+
     fn watch_interrupt(&mut self, watcher: Option<Handle>, bits: u64) -> bool {
         self.watcher = watcher.map(|handle| (Channel::from(handle), bits));
         self.watcher.is_some()
@@ -219,6 +252,7 @@ fn run() -> Result<(), Error> {
         first: 0,
         count: 0,
         ended: false,
+        raw: false,
         interrupted: false,
         watcher: None,
     };

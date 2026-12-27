@@ -8,7 +8,7 @@
 # files, so a program can use the console where it expects an open file. The
 # position has no meaning for the console.
 
-interface console 0.2
+interface console 0.3
 
 # Takes up to 1000 bytes of what was typed, but not more than one line. It waits
 # until a line is complete, so that the person at the keyboard can still correct it.
@@ -44,3 +44,21 @@ request 16 watch_interrupt
     bits: u64
     reply
         done: bool
+
+# Switches between whole lines and single keys. With "raw", every key goes to the
+# readers at once, nothing is shown and nothing can be corrected. A program that
+# draws the whole screen by itself needs this. Ctrl+C still stops what is going on,
+# and switches back to whole lines.
+request 17 set_raw
+    raw: bool
+    reply
+        done: bool
+
+# Takes up to 1000 bytes of what was typed, as "read" does, but never waits: if
+# nothing is there, it returns 0 bytes.
+request 18 take
+    wanted: u32
+    reply
+        done: bool
+        count: u32
+        data: bytes 1000

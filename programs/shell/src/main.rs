@@ -53,7 +53,7 @@ A line is a program and its arguments. Programs are in /bin: ls /bin lists them.
   \"a b\"      quotes keep spaces in one argument
   Ctrl+C     stops the programs of the line, Ctrl+D ends the input
 Inside the shell: cd, pwd, echo, help, exit. shutdown switches the machine off.
-ps lists the processes, and kill ends the one with a number.
+ps lists the processes, kill ends the one with a number, and top shows who is busy.
 ";
 
 /// The bit of the notification for Ctrl+C. The lower bits stand for the programs of
@@ -466,8 +466,10 @@ fn main() {
     }
     loop {
         if script.is_none() {
-            // A Ctrl+C from before this prompt is over.
+            // A Ctrl+C from before this prompt is over. A program that has asked for
+            // single keys and has not switched back cannot spoil the next line.
             take_interrupt(&events);
+            let _ = unix::console_raw(false);
             let mut directory = [0; LONGEST_PATH];
             let mut output = unix::output();
             let _ = output.write(unix::current_directory(&mut directory).as_bytes());

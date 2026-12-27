@@ -375,3 +375,34 @@ pub fn end_process(number: u64) -> Result<(), Error> {
         false => Err(Error::NotFound),
     }
 }
+
+fn with_console<T>(action: impl FnOnce(&console::Client) -> T) -> T {
+    let input = console::Client::new(Channel::from(Handle::from_start(INPUT)));
+    let result = action(&input);
+    // The handle of the input stays with this program.
+    core::mem::forget(input);
+    result
+}
+
+/// Asks the input of the program, if it is the console, to hand out every key at
+/// once and to show nothing, or to go back to whole lines. A program that draws the
+/// whole screen by itself needs the first. Every other kind of input refuses this.
+pub fn console_raw(raw: bool) -> Result<(), Error> {
+    match with_console(|console| console.set_raw(raw))? {
+        true => Ok(()),
+        false => Err(Error::Refused),
+    }
+}
+
+/// Takes the keys that were typed, without waiting for one. Returns how many bytes
+/// there were, which can be 0. Only for an input that is the console.
+pub fn take_keys(buffer: &mut [u8]) -> Result<usize, Error> {
+    let wanted = buffer.len().min(LARGEST_PIECE);
+    let reply = with_console(|console| console.take(wanted as u32))?;
+    let data = reply.data.get(..reply.count as usize);
+    let Some(data) = data.filter(|data| reply.done && data.len() <= wanted) else {
+        return Err(Error::Refused);
+    };
+    buffer[..data.len()].copy_from_slice(data);
+    Ok(data.len())
+}

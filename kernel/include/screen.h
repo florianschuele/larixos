@@ -14,6 +14,14 @@ void screen_init(const struct screen *screen);
 
 // Prints one character. '\n' starts a new line. '\b' goes back by one character,
 // if needed to the end of the line above, and erases nothing.
+//
+// A few sequences of characters move the position or erase text, as terminals know
+// them. Each one starts with the character 27 and "[":
+//   H       to the upper left corner, or with "ROW;COLUMN" in front to that place,
+//           both counted from 1
+//   2J      erases everything
+//   K       erases from the position to the end of the line
+// Every other sequence of this form is left out.
 void screen_put(char c);
 
 // Keeps text out of the top of the screen. Call it before the first text.

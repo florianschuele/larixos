@@ -3,6 +3,7 @@
 
 #include "screen.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -21,6 +22,13 @@ static size_t rows;
 static size_t top; // First line of pixels of the text area.
 static size_t column;
 static size_t row;
+
+// A sequence that moves the position or erases text, see screen.h. While one
+// arrives, its numbers are collected here.
+enum { ESCAPE = 27, MOST_NUMBERS = 2 };
+static enum { TEXT, AFTER_ESCAPE, IN_SEQUENCE } state;
+static size_t numbers[MOST_NUMBERS];
+static size_t number_count;
 
 // What the screen shows. Reading the pixels back would be very slow, so
 // scrolling works on this copy.
@@ -135,9 +143,64 @@ void screen_draw_char(size_t x, size_t y, char c)
     }
 }
 
+// Carries out a sequence, whose last character says what it does.
+static void finish_sequence(char last)
+{
+    if (last == 'H') {
+        size_t wanted_row = number_count >= 1 && numbers[0] > 0 ? numbers[0] - 1 : 0;
+        size_t wanted_column = number_count >= 2 && numbers[1] > 0 ? numbers[1] - 1 : 0;
+        row = smaller(wanted_row, rows - 1);
+        column = smaller(wanted_column, columns - 1);
+    } else if (last == 'J' && number_count >= 1 && numbers[0] == 2) {
+        for (size_t r = 0; r < rows; r++) {
+            for (size_t c = 0; c < columns; c++) {
+                set(r, c, ' ');
+            }
+        }
+    } else if (last == 'K') {
+        for (size_t c = column; c < columns; c++) {
+            set(row, c, ' ');
+        }
+    }
+}
+
+// Takes a character of a sequence. Returns false if the character is normal text.
+static bool in_sequence(char c)
+{
+    if (state == TEXT) {
+        if (c != ESCAPE) {
+            return false;
+        }
+        state = AFTER_ESCAPE;
+    } else if (state == AFTER_ESCAPE) {
+        if (c != ESCAPE) {
+            state = c == '[' ? IN_SEQUENCE : TEXT;
+        }
+        numbers[0] = numbers[1] = 0;
+        number_count = 0;
+    } else if (c >= '0' && c <= '9') {
+        if (number_count == 0) {
+            number_count = 1;
+        }
+        size_t *number = &numbers[number_count - 1];
+        *number = smaller(*number * 10 + (size_t)(c - '0'), MAX_COLUMNS);
+    } else if (c == ';') {
+        number_count = smaller(number_count + 1, MOST_NUMBERS);
+        if (number_count == 1) {
+            number_count = 2;
+        }
+    } else if (c < ' ' || c > '?') {
+        // The characters from the space to the question mark belong to the inside
+        // of a sequence. Every other one ends it.
+        state = TEXT;
+        finish_sequence(c);
+    }
+    return true;
+}
+
 void screen_put(char c)
 {
-    if (columns == 0) {
+    if (columns == 0 || in_sequence(c)) {
         return;
     }
     if (c == '\n') {

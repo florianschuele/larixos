@@ -55,6 +55,7 @@ ps | grep pipes
 kill 5
 ps | grep pipes
 kill 5 nothing 99999
+top 1 | grep shell
 
 # A program in C, which uses the C library.
 cdemo one two

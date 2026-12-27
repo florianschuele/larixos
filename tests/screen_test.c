@@ -128,6 +128,24 @@ int main(void)
     print("\x01\xff~");
     check(shows(0, "\?\?~"), "unknown characters");
 
+    // Sequences that move the position and erase text.
+    start(80, 48);
+    print("one\ntwo\nthree\x1b[2;2Hxy");
+    check(shows(0, "one ") && shows(1, "txy ") && shows(2, "three"), "to a place");
+    print("\x1b[HO\x1b[3;3H\x1b[K");
+    check(shows(0, "One ") && shows(2, "th        "), "erasing the rest of a line");
+    print("\x1b[9;99Hz");
+    check(shows(2, "th       z"), "a place outside of the screen");
+    print("\x1b[2J\x1b[Hnew");
+    check(shows(0, "new       ") && shows(1, "          ") && shows(2, "          "),
+          "erasing everything");
+    print("\x1b[31m!\x1b[?25l\x1b[0J?");
+    check(shows(0, "new!?     "), "sequences that are left out");
+    print("\x1b\x1b[Hx\x1b");
+    check(shows(0, "xew!?     "), "a sequence that starts twice");
+    print("[2J");
+    check(shows(0, "          "), "a sequence in two pieces");
+
     // A header of 20 pixels leaves one row less, and scrolling never touches it.
     start(80, 68);
     screen_reserve_top(20);

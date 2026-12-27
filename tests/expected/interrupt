@@ -29,6 +29,19 @@
 # Keys: e x i t ret
 # Keys after: ^supervisor: shell starts again at once
 # Keys: e c h o spc a g a i n ret
+#
+# top draws the screen by itself and takes single keys. q ends it without Enter,
+# and lines can be typed again afterwards.
+# Keys after: ^again$
+processes, [0-9]+ s since the start, q ends$
+^ +ID PRIO +CPU% +MEMORY +TIME  NAME$
+^/> echo lines$
+^lines$
+# Keys: t o p ret
+# Keys after: q ends$
+# Keys: q
+# Keys after: ^/> $
+# Keys: e c h o spc l i n e s ret
 ^hi$
 ^endless: running$
 ^/> nothing\^C$
@@ -38,3 +51,7 @@
 !^shell: 
 !^supervisor: shell has failed
 ^again$
+processes, [0-9]+ s since the start, q ends$
+^ +ID PRIO +CPU% +MEMORY +TIME  NAME$
+^/> echo lines$
+^lines$
