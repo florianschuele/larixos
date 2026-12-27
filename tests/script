@@ -41,7 +41,16 @@ echo first line > /notes/new/lines
 echo second line >> /notes/new/lines
 grep line < /notes/new/lines
 rmdir /notes/new
-rm /notes/new/hello.txt /notes/new/second /notes/new/lines
+mv /notes/new/lines /notes/new/texts
+mv /notes/new/texts /notes
+mkdir /notes/deeper
+mv /notes/new /notes/deeper
+ls /notes/deeper/new | grep sec
+mv /notes/deeper /notes/deeper/new/inside
+mv /notes/deeper/new /notes
+rmdir /notes/deeper
+grep first /notes/texts
+rm /notes/new/hello.txt /notes/new/second /notes/texts
 rmdir /notes/new
 ls /notes/new
 echo "a quote that is open

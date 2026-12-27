@@ -251,6 +251,19 @@ pub fn remove_directory(path: &str) -> Result<(), Error> {
     }
 }
 
+/// Gives a file or a directory another name, in the same directory or in another
+/// one. This fails if the new name exists, and as long as a program has it open.
+pub fn rename(from: &str, to: &str) -> Result<(), Error> {
+    let (mut whole_from, mut whole_to) = ([0; LONGEST_PATH], [0; LONGEST_PATH]);
+    let from = Text::new(resolve(from, &mut whole_from)?).ok_or(Error::LongPath)?;
+    let to = Text::new(resolve(to, &mut whole_to)?).ok_or(Error::LongPath)?;
+    if with_service(|service| service.rename(from, to))? {
+        Ok(())
+    } else {
+        Err(Error::Refused)
+    }
+}
+
 /// Removes a file. This fails as long as a program has it open.
 pub fn remove(path: &str) -> Result<(), Error> {
     let mut whole = [0; LONGEST_PATH];

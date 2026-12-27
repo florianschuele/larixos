@@ -32,6 +32,8 @@
 ^first line$
 ^second line$
 ^rmdir: /notes/new: the service has refused the request$
+^mv: /notes/deeper: the service has refused the request$
+^shell: mv has ended with the result 1$
 ^shell: rmdir has ended with the result 1$
 ^ls: /notes/new: there is nothing with this name$
 ^shell: a quote is not closed$

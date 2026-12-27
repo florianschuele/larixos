@@ -60,6 +60,8 @@ pub enum Error {
     BadName,
     /// The directory still contains something.
     NotEmpty,
+    /// A directory cannot move into itself or into a directory inside of it.
+    IntoItself,
 }
 
 /// The largest block that this code can handle. Most disks use this size or less.
@@ -120,6 +122,9 @@ const DIRECT_BLOCKS: u64 = 12;
 const BLOCK_NUMBERS: usize = 15;
 
 const LONGEST_NAME: usize = 255;
+
+/// A directory this deep inside of others is taken for damaged.
+const DEEPEST: usize = 256;
 const ENTRY_HEADER: usize = 8;
 
 fn u16_at(bytes: &[u8], offset: usize) -> u16 {
@@ -1001,6 +1006,84 @@ impl<D: Disk> Volume<D> {
         self.store_inode(parent)?;
         self.release(&inode)?;
         self.count_directory(number, false)
+    }
+
+    /// Whether a directory is another one, or inside of it at any depth.
+    fn is_inside(&mut self, directory: &Inode, other: u32) -> Result<bool, Error> {
+        let mut above = *directory;
+        for _ in 0..DEEPEST {
+            if above.number == other {
+                return Ok(true);
+            }
+            if above.number == ROOT {
+                return Ok(false);
+            }
+            let up = self.lookup(&above, b"..")?;
+            above = self.inode(up.ok_or(Error::Damaged("a directory without the one above"))?)?;
+        }
+        Err(Error::Damaged("directories that contain each other"))
+    }
+
+    /// Gives a file or a directory another name, in the same directory or in another
+    /// one. The two directories are given by the numbers of their inodes. The new
+    /// name must not exist.
+    ///
+    /// The order on the disk is: add the new name, remove the old one, and for a
+    /// directory that moves, change what it knows as the directory above it and
+    /// count it there. If the machine stops in between, the file has two names, but
+    /// it is never without one.
+    pub fn rename(
+        &mut self,
+        from: u32,
+        name: &[u8],
+        to: u32,
+        new_name: &[u8],
+    ) -> Result<(), Error> {
+        let mut source = self.inode(from)?;
+        let mut target = self.inode(to)?;
+        self.prepare_change(&source, name)?;
+        self.prepare_change(&target, new_name)?;
+        let number = self.lookup(&source, name)?.ok_or(Error::Missing)?;
+        if self.lookup(&target, new_name)?.is_some() {
+            return Err(Error::Exists);
+        }
+        let moved = self.inode(number)?;
+        let kind = match (moved.is_directory(), moved.is_file()) {
+            (true, _) => ENTRY_OF_DIRECTORY,
+            (_, true) => ENTRY_OF_FILE,
+            _ => return Err(Error::NotAFile),
+        };
+        let to_another_directory = moved.is_directory() && from != to;
+        if to_another_directory {
+            if target.links >= MOST_LINKS {
+                return Err(Error::Unsupported("so many directories in one"));
+            }
+            if self.is_inside(&target, number)? {
+                return Err(Error::IntoItself);
+            }
+        }
+
+        self.add_entry(&mut target, new_name, number, kind)?;
+        if from == to {
+            // The new name can have made the directory larger.
+            source = target;
+        }
+        self.remove_entry(&source, name)?;
+        if to_another_directory {
+            let block = self.directory_block(&moved, 0)?;
+            let place = self.search_entries(block, |place, _, content| {
+                let its_name = &content[place + ENTRY_HEADER..];
+                (content[place + 6] == 2 && its_name.starts_with(b"..")).then_some(place)
+            })?;
+            let place = place.ok_or(Error::Damaged("a directory without the one above"))?;
+            self.change(block, true, |content| put_u32(content, place, to))?;
+            // The name `..` counts as a name of the directory above.
+            target.links += 1;
+            self.store_inode(&target)?;
+            source.links = source.links.saturating_sub(1);
+            self.store_inode(&source)?;
+        }
+        Ok(())
     }
 
     /// Returns the entry of a directory at a position in its content, and the position

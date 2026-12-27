@@ -325,6 +325,34 @@ impl Service for Files {
         self.done(result)
     }
 
+    fn rename(&mut self, from: Text<255>, to: Text<255>) -> bool {
+        let Some((source, name)) = self.directory_of(from.as_str()) else {
+            return false;
+        };
+        let Some((target, new_name)) = self.directory_of(to.as_str()) else {
+            return false;
+        };
+        let found = self.volume.lookup(&source, name);
+        let Some(Some(number)) = self.note(found) else {
+            return false;
+        };
+        let inode = self.volume.inode(number);
+        if self.note(inode).is_none_or(|inode| self.is_open(&inode)) {
+            return false;
+        }
+        let result = self
+            .volume
+            .rename(source.number(), name, target.number(), new_name);
+        // Both directories can have changed, for those who have them open.
+        for directory in [source.number(), target.number()] {
+            let now = self.volume.inode(directory);
+            if let Some(now) = self.note(now) {
+                self.changed(&now);
+            }
+        }
+        self.done(result)
+    }
+
     /// The label of a handle names a place and the turn of the file that was there.
     /// The handle that the supervisor gives out has the label 0 and stands for no file.
     fn caller(&mut self, label: u64) {

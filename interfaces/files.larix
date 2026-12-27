@@ -12,7 +12,7 @@
 # The handles for them then stand for nothing: their requests fail, and a program has
 # to open its files again.
 
-interface files 0.3
+interface files 0.4
 
 # Opens what a path from the top directory leads to, such as "/notes/today". With
 # "write", the handle also allows to write to the file. A directory cannot be opened
@@ -85,5 +85,14 @@ request 8 create_directory
 # it is open.
 request 9 remove_directory
     path: text 255
+    reply
+        done: bool
+
+# Gives a file or a directory another name, in the same directory or in another one.
+# It fails if the new name exists, if a directory would move into itself, and as long
+# as it is open.
+request 10 rename
+    from: text 255
+    to: text 255
     reply
         done: bool

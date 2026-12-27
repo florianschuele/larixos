@@ -456,6 +456,81 @@ fn check_directories(block_size: usize) {
     assert_eq!(checked(&volume, "/hello.txt"), b"Hello from a file.\n");
 }
 
+fn check_renaming(block_size: usize) {
+    let mut volume = Volume::open(image(block_size)).unwrap();
+    let root = volume.find("/").unwrap().unwrap().number();
+    let notes = volume.find("/notes").unwrap().unwrap().number();
+    let old = volume.find("/notes/old").unwrap().unwrap().number();
+    let many = volume.find("/many").unwrap().unwrap().number();
+
+    // A file: in its directory, into a full one, and back to the top.
+    volume
+        .rename(root, b"hello.txt", root, b"greeting")
+        .unwrap();
+    assert_eq!(volume.find("/hello.txt").unwrap(), None);
+    assert_eq!(read_all(&mut volume, "/greeting"), b"Hello from a file.\n");
+    volume
+        .rename(root, b"greeting", many, b"a-name-that-is-new")
+        .unwrap();
+    assert_eq!(
+        checked(&volume, "/many/a-name-that-is-new"),
+        b"Hello from a file.\n"
+    );
+    volume
+        .rename(many, b"a-name-that-is-new", root, b"hello.txt")
+        .unwrap();
+
+    // What cannot work changes nothing.
+    assert_eq!(
+        volume.rename(root, b"missing", root, b"x"),
+        Err(Error::Missing)
+    );
+    assert_eq!(
+        volume.rename(root, b"hello.txt", root, b"empty"),
+        Err(Error::Exists)
+    );
+    assert_eq!(
+        volume.rename(root, b"hello.txt", root, b"a/b"),
+        Err(Error::BadName)
+    );
+    assert_eq!(
+        volume.rename(root, b"notes", old, b"inside"),
+        Err(Error::IntoItself)
+    );
+    assert_eq!(
+        volume.rename(root, b"notes", notes, b"inside"),
+        Err(Error::IntoItself)
+    );
+    assert_eq!(checked(&volume, "/hello.txt"), b"Hello from a file.\n");
+
+    // A directory with content moves to another one and gets a new name there.
+    volume.rename(notes, b"old", many, b"moved").unwrap();
+    assert_eq!(volume.find("/notes/old").unwrap(), None);
+    assert_eq!(
+        volume.find("/many/moved/..").unwrap().unwrap().number(),
+        many
+    );
+    assert_eq!(checked(&volume, "/many/moved/large"), content(LARGE, 2));
+    // In its directory, and back to where it was.
+    volume.rename(many, b"moved", many, b"again").unwrap();
+    volume.rename(many, b"again", notes, b"old").unwrap();
+    assert_eq!(
+        volume.find("/notes/old/..").unwrap().unwrap().number(),
+        notes
+    );
+    assert_eq!(checked(&volume, "/notes/old/large"), content(LARGE, 2));
+}
+
+#[test]
+fn renaming_small_blocks() {
+    check_renaming(1024);
+}
+
+#[test]
+fn renaming_large_blocks() {
+    check_renaming(4096);
+}
+
 #[test]
 fn directories_small_blocks() {
     check_directories(1024);

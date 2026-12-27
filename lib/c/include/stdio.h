@@ -15,6 +15,10 @@ int puts(const char *line);
 /* Writes one character to the output. */
 int putchar(int character);
 
+/* Gives a file or a directory another name. A file that has the new name already
+   is replaced. */
+int rename(const char *from, const char *to);
+
 /* Writes a text as a format describes it: to the output, to an open file, or into
    a buffer of size bytes. Returns the length of the whole text, or -1. */
 int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));

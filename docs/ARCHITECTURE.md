@@ -82,7 +82,7 @@ The library `lib/ext2` reads files and directories from a disk in this format, w
 
 The file service in `services/files` uses this library on top of the disk driver, and offers the interface in `interfaces/files.larix`:
 
-- **With a path:** open a file or a directory, create a file, create a directory, remove either of them. These requests need the handle of the service itself.
+- **With a path:** open a file or a directory, create a file, create a directory, remove either of them, give either of them another name or move it into another directory. These requests need the handle of the service itself.
 - **With an open file:** read a part of it, write a part of it, list a directory, close.
 
 All handles for open files lead to the channel of the file service. They differ in their labels, which tell it which open file a request is about and whether the handle allows writing. A program that is given an open file can therefore use this file only, and only write to it if the handle says so. A file or directory cannot be removed as long as it is open.
@@ -139,7 +139,7 @@ The supervisor gives the first such program the console three times, the file se
 
 The library `lib/c` gives programs in C the functions with their usual names. The build makes one file of it, `libc.a`, and links it to every such program. The header files are in `lib/c/include`.
 
-- **What is there:** `open`, `read`, `write`, `close`, `unlink`, `mkdir`, `rmdir`, `pipe`, `chdir`, `getcwd`, `posix_spawn`, `waitpid`, `exit`, `puts`, `putchar`, `printf`, `dprintf`, `snprintf`, `strlen`, `strcmp`, the functions for plain memory such as `memcpy`, and `errno`. A program gets its arguments in `main`.
+- **What is there:** `open`, `read`, `write`, `close`, `unlink`, `rename`, `mkdir`, `rmdir`, `pipe`, `chdir`, `getcwd`, `posix_spawn`, `waitpid`, `exit`, `puts`, `putchar`, `printf`, `dprintf`, `snprintf`, `strlen`, `strcmp`, the functions for plain memory such as `memcpy`, and `errno`. A program gets its arguments in `main`.
 - **A thin layer:** each function turns pointers and numbers from C into the values of `lib/unix` and calls it. Only this layer needs `unsafe` Rust. It keeps the table that gives open files their numbers.
 - **One C file:** a function that takes any number of arguments, such as `printf`, cannot be written in the Rust that the project uses. So `lib/c/variadic.c` takes these arguments apart, each one into a number of 64 bits, and a Rust function reads the format and writes the text. The build puts both parts into `libc.a`.
 - **No `fork`:** a program starts another one with `posix_spawn` ([D8](decisions/D08-unix-compatibility.md)). The new program gets the input, the output and the place for errors of its starter.
@@ -156,8 +156,8 @@ The shell in `programs/shell` reads lines and runs the programs that they name. 
 - **Input from a file:** `< PATH` lets the first program read a file as its input.
 - **Inside the shell:** `echo` writes its arguments, `cd` changes the current directory, `pwd` writes it, `help` lists what the shell can do, and `exit` ends the shell. The prompt shows the current directory. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
-- **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text. `cp` copies a file, `rm` removes files, and `mkdir` and `rmdir` create and remove directories. `shutdown` switches the machine off, `ps` lists the running processes, `kill` ends the one with a number, and `top` shows the processes again and again, the one that uses the CPU most at the top, until `q` is pressed.
-- **Limits:** there are no variables and no patterns for names such as `*.txt`. A file cannot be renamed or moved, because the file service has no request for that. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines.
+- **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text. `cp` copies a file, `mv` gives a file or a directory another name or moves it into another directory, `rm` removes files, and `mkdir` and `rmdir` create and remove directories. `shutdown` switches the machine off, `ps` lists the running processes, `kill` ends the one with a number, and `top` shows the processes again and again, the one that uses the CPU most at the top, until `q` is pressed.
+- **Limits:** there are no variables and no patterns for names such as `*.txt`. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines.
 
 The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages. It starts the shell again whenever it ends, also after `exit`.
 

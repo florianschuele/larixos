@@ -74,6 +74,12 @@ int main(int count, char *arguments[])
     expect(getcwd(directory, 6) == NULL && errno == ERANGE, "a buffer that is too small");
     expect(contains("from-c", "written in C\n"), "a path in the current directory");
 
+    replace("before", "moves\n");
+    expect(rename("before", "from-c") == 0, "giving a file another name");
+    expect(contains("from-c", "moves\n") && open("before", O_RDONLY) == -1, "the new name");
+    replace("from-c", "written in C\n");
+    expect(rename("missing", "x") == -1, "another name for nothing");
+
     expect(mkdir("from-c-directory", 0755) == 0, "creating a directory");
     replace("from-c-directory/inside", "x");
     expect(rmdir("from-c-directory") == -1, "removing a directory that is not empty");

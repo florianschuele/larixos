@@ -201,6 +201,26 @@ pub unsafe extern "C" fn rmdir(path: *const c_char) -> c_int {
     unsafe { with_path(path, unix::remove_directory) }
 }
 
+/// Gives a file or a directory another name. A file that has the new name already
+/// is replaced.
+///
+/// # Safety
+///
+/// Both paths end with a zero byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rename(from: *const c_char, to: *const c_char) -> c_int {
+    // SAFETY: The caller promises texts that end with a zero byte.
+    let (Some(from), Some(to)) = (unsafe { text(from) }, unsafe { text(to) }) else {
+        return fail(EINVAL);
+    };
+    // This fails if there is no such file, which is as good.
+    let _ = unix::remove(to);
+    match unix::rename(from, to) {
+        Ok(()) => 0,
+        Err(error) => fail(number(error)),
+    }
+}
+
 /// Makes another directory the current one.
 ///
 /// # Safety
