@@ -134,7 +134,7 @@ The C library is our own and written in Rust ([D13](decisions/D13-c-library-and-
 - **Starting a program:** the library reads a file such as `/bin/ls` from the disk, loads it into a new process, gives it the six handles and the arguments, and starts it. The kernel has no `fork` ([D8](decisions/D08-unix-compatibility.md)).
 - **Limits:** when two programs write into the same file, each one counts its own position, so the second one overwrites what the first one has written. A program is read from the disk in pieces of 1000 bytes.
 
-The supervisor gives the first such program the console three times, the file service, the pipe service, and a handle for itself that only allows to ask for switching the machine off. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
+The supervisor gives the first such program the console three times, the file service, the pipe service, and a handle for itself. This handle allows to ask for three things: switching the machine off, the list of processes, and the end of one of them. A test starts a program from the disk twice: once with the console as its output, and once with a file, whose content it checks afterwards.
 
 The library `lib/c` gives programs in C the functions with their usual names. The build makes one file of it, `libc.a`, and links it to every such program. The header files are in `lib/c/include`.
 
@@ -155,12 +155,14 @@ The shell in `programs/shell` reads lines and runs the programs that they name. 
 - **Input from a file:** `< PATH` lets the first program read a file as its input.
 - **Inside the shell:** `echo` writes its arguments, `cd` changes the current directory, `pwd` writes it, `help` lists what the shell can do, and `exit` ends the shell. The prompt shows the current directory. A line that starts with `#` is a comment.
 - **Scripts:** started with the path of a file, the shell reads its lines from this file and shows no prompt.
-- **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text. `cp` copies a file, `rm` removes files, and `mkdir` and `rmdir` create and remove directories. `shutdown` switches the machine off.
+- **Tools:** `ls` lists the names in directories, `cat` writes the content of files to its output, and `grep` writes the lines that contain a text. `cp` copies a file, `rm` removes files, and `mkdir` and `rmdir` create and remove directories. `shutdown` switches the machine off, `ps` lists the running processes, and `kill` ends the one with a number.
 - **Limits:** there are no variables and no patterns for names such as `*.txt`. A file cannot be renamed or moved, because the file service has no request for that. `grep` looks for a plain text, not for a pattern, and a line of more than 255 bytes counts as several lines.
 
 The system that the target `run` starts has the shell at the console. The supervisor starts it when the programs that only do one piece of work have ended, so that its prompt comes after their messages. It starts the shell again whenever it ends, also after `exit`.
 
 **Switching off:** the program `shutdown` asks the supervisor. The supervisor ends all programs, which loses nothing, because every write to a file is on the disk when it is answered. Then it asks the kernel, with its handle for all ports: who has that can do everything with the machine anyway. The kernel writes the value that stands for "off" to the ports that the firmware names in its ACPI tables. Every program at the console can ask for this, and every program that it starts.
+
+**Processes:** the kernel gives every process a number, counts the memory that is mapped into it, and adds up the time for which it has used the CPU, at every switch to another thread. It tells this about one process at a time, and ends a process by its number, for whoever has the handle for all ports. That is the supervisor, which answers `ps` and `kill` for every program at the console: such a program can see and end every process ([D9](decisions/D09-security-model.md)). A service that is ended like this starts again, as after a crash. The kernel goes through the list of all processes for each question, so a list of n processes takes n times n steps.
 
 A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
 

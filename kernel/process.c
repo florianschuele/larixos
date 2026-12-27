@@ -28,6 +28,12 @@ struct process {
     // ENDING: its thread gives back the memory of the program and then ends.
     enum { NEW, RUNNING, ENDING, ENDED } state;
     char name[LONGEST_NAME + 1];
+    // Every process is in the list of all processes, in the order of their numbers.
+    uint64_t number;
+    struct process *next;
+    struct process *previous;
+    uint64_t mapped_bytes;
+    uint64_t cycles; // For which it has used the CPU, see process_add_time().
     unsigned priority; // Of its thread. No process can give another one a higher one.
     uint64_t space;
     struct mapping *mappings;
@@ -46,6 +52,10 @@ struct process {
     struct handle_table handles;
 };
 _Static_assert(sizeof(struct process) <= HEAP_LARGEST, "a process is too large");
+
+static struct process *first_process;
+static struct process *last_process;
+static uint64_t last_number;
 
 struct process *process_create(const char *name, size_t length)
 {
@@ -67,6 +77,14 @@ struct process *process_create(const char *name, size_t length)
         heap_free(process);
         return NULL;
     }
+    process->number = ++last_number;
+    process->previous = last_process;
+    if (last_process != NULL) {
+        last_process->next = process;
+    } else {
+        first_process = process;
+    }
+    last_process = process;
     return process;
 }
 
@@ -143,6 +161,7 @@ static int64_t map(struct process *process, struct memory *memory, uint64_t addr
         }
     }
     object_keep(&memory->object);
+    process->mapped_bytes += memory->pages * PAGE_SIZE;
     *mapping = (struct mapping){
         .next = process->mappings, .memory = memory, .address = address,
     };
@@ -172,6 +191,7 @@ static void unmap_first(struct process *process, bool with_pauses)
     struct mapping *mapping = process->mappings;
     unmap_pages(process, mapping->address, mapping->memory->pages, with_pauses);
     process->mappings = mapping->next;
+    process->mapped_bytes -= mapping->memory->pages * PAGE_SIZE;
     object_release(&mapping->memory->object);
     heap_free(mapping);
 }
@@ -487,7 +507,53 @@ void process_destroy(struct process *process)
         clean_up(process);
         drop_watcher(process, false);
     }
+    if (process->previous != NULL) {
+        process->previous->next = process->next;
+    } else {
+        first_process = process->next;
+    }
+    if (process->next != NULL) {
+        process->next->previous = process->previous;
+    } else {
+        last_process = process->previous;
+    }
     heap_free(process);
+}
+
+void process_add_time(struct process *process, uint64_t cycles)
+{
+    process->cycles += cycles;
+}
+
+bool process_info_after(uint64_t number, struct process_info *info)
+{
+    for (const struct process *process = first_process; process != NULL;
+         process = process->next) {
+        if (process->number <= number || process->state != RUNNING) {
+            continue;
+        }
+        *info = (struct process_info){
+            .number = process->number,
+            .priority = process->priority,
+            .memory = process->mapped_bytes,
+            .time = arch_cycles_to_ns(process->cycles),
+        };
+        for (size_t i = 0; i < LONGEST_NAME; i++) {
+            info->name[i] = process->name[i];
+        }
+        return true;
+    }
+    return false;
+}
+
+int64_t process_end_number(uint64_t number)
+{
+    for (struct process *process = first_process; process != NULL; process = process->next) {
+        if (process->number == number) {
+            return process_end(process);
+        }
+    }
+    return ERROR_BAD_ARGUMENT;
 }
 
 struct process *process_current(void)

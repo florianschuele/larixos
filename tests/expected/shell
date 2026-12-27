@@ -36,6 +36,15 @@
 ^ls: /notes/new: there is nothing with this name$
 ^shell: a quote is not closed$
 quotes keep spaces in one argument$
+^ +1 +31 +[0-9]+ K +[0-9]+\.[0-9]{3} s  supervisor$
+^ +5 +16 +[0-9]+ K +[0-9]+\.[0-9]{3} s  pipes$
+^supervisor: pipes was ended$
+^supervisor: pipes starts again at once$
+^ +[0-9]{2} +16 +[0-9]+ K +[0-9]+\.[0-9]{3} s  pipes$
+^kill: 5: there is nothing with this name$
+^kill: nothing: this is not a number$
+^kill: 99999: there is nothing with this name$
+^shell: kill has ended with the result 1$
 ^cdemo: argument 0 is cdemo$
 ^cdemo: argument 1 is one$
 ^cdemo: argument 2 is two$

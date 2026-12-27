@@ -18,6 +18,7 @@
 
 use core::time::Duration;
 
+use interfaces::supervisor::ProcessReply;
 use larix::println;
 use larix::protocol::{self, CallError, Text};
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
@@ -649,13 +650,16 @@ impl Child {
     }
 }
 
-/// The label of the handle of a program at the console. With it, a program can only
-/// ask to switch the machine off. A handle without a label can do everything.
+/// The label of the handle of a program at the console. With it, a program can ask
+/// to switch the machine off, to list the processes and to end one of them. A handle
+/// without a label can also end a program by its name.
 const AT_CONSOLE: u64 = 1;
 
 /// The requests of the programs that can ask the supervisor for something.
 struct Requests<'a> {
     children: &'a [Option<Child>],
+    /// With it, the kernel tells about all processes and ends each one.
+    ports: &'a Ports,
     /// The label of the handle that the caller has used.
     label: u64,
     /// Whether somebody has asked to switch the machine off.
@@ -670,6 +674,32 @@ impl interfaces::supervisor::Service for Requests<'_> {
     fn shut_down(&mut self) -> bool {
         self.shut_down = true;
         true
+    }
+
+    fn process(&mut self, after: u64) -> ProcessReply {
+        let mut reply = ProcessReply {
+            found: false,
+            number: 0,
+            priority: 0,
+            memory: 0,
+            time: 0,
+            name: Text::new("").unwrap_or_else(|| unreachable!()),
+        };
+        if let Ok(Some(process)) = self.ports.process_after(after) {
+            reply = ProcessReply {
+                found: true,
+                number: process.number,
+                priority: process.priority,
+                memory: process.memory,
+                time: process.time.as_nanos() as u64,
+                name: Text::new(process.name()).unwrap_or(reply.name),
+            };
+        }
+        reply
+    }
+
+    fn end_process(&mut self, number: u64) -> bool {
+        self.ports.end_process(number).is_ok()
     }
 
     fn end(&mut self, name: Text<32>) -> bool {
@@ -739,6 +769,7 @@ fn run() -> Result<(), Error> {
             Ok(Received::Call(caller)) => {
                 let mut requests = Requests {
                     children: &children,
+                    ports: &system.ports,
                     label: 0,
                     shut_down: false,
                 };

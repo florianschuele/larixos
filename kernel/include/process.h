@@ -95,4 +95,17 @@ void process_thread_ended(struct process *process);
 // Called when nothing refers to the process any more.
 void process_destroy(struct process *process);
 
+// Adds to the time for which the process has used the CPU, in the unit of
+// arch_cycles().
+void process_add_time(struct process *process, uint64_t cycles);
+
+// Fills in what is known about the running process with the lowest number that is
+// higher than the given one. Returns false if there is none. This goes through the
+// list of all processes.
+struct process_info;
+bool process_info_after(uint64_t number, struct process_info *info);
+
+// Ends the process with a number. Returns an error from syscall.h if there is none.
+int64_t process_end_number(uint64_t number);
+
 #endif

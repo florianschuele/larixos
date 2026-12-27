@@ -280,17 +280,46 @@ static int64_t port_write(uint64_t number, uint64_t port, uint64_t size, uint64_
                       : ports_write((struct ports *)handle->object, port, size, value);
 }
 
-static int64_t power_off(uint64_t number)
+// Whether a handle is the one for all ports, for reading and writing. Who has that
+// can do everything with the machine, so it also stands for the right to switch it
+// off and to see and end every process.
+static int64_t allows_everything(uint64_t number)
 {
     const struct handle *handle;
     int64_t error = find(number, OBJECT_PORTS, RIGHT_READ | RIGHT_WRITE, &handle);
     if (error != 0) {
         return error;
     }
-    if (!ports_are_all((struct ports *)handle->object)) {
-        return ERROR_NO_RIGHT;
+    return ports_are_all((struct ports *)handle->object) ? 0 : ERROR_NO_RIGHT;
+}
+
+static int64_t power_off(uint64_t number)
+{
+    int64_t error = allows_everything(number);
+    if (error != 0) {
+        return error;
     }
     arch_power_off();
+}
+
+static int64_t process_info(uint64_t number, uint64_t after, uint64_t address)
+{
+    int64_t error = allows_everything(number);
+    if (error != 0) {
+        return error;
+    }
+    struct process_info info;
+    if (!process_info_after(after, &info)) {
+        return 0;
+    }
+    return process_write(process_current(), address, &info, sizeof(info)) ? 1
+                                                                          : ERROR_BAD_ADDRESS;
+}
+
+static int64_t end_number(uint64_t number, uint64_t process)
+{
+    int64_t error = allows_everything(number);
+    return error != 0 ? error : process_end_number(process);
 }
 
 static int64_t interrupt_part_of(uint64_t number, uint64_t line)
@@ -435,6 +464,10 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return (int64_t)kernel_longest_hold();
     case SYSCALL_POWER_OFF:
         return power_off(a[0]);
+    case SYSCALL_PROCESS_INFO:
+        return process_info(a[0], a[1], a[2]);
+    case SYSCALL_PROCESS_END_NUMBER:
+        return end_number(a[0], a[1]);
     default:
         return ERROR_UNKNOWN_CALL;
     }

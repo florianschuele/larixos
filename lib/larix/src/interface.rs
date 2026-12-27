@@ -46,6 +46,8 @@ pub enum SystemCall {
     LongestBlock,
     ProcessPriority,
     PowerOff,
+    ProcessInfo,
+    ProcessEndNumber,
 }
 
 pub const HANDLE_SELF: u64 = 0;
@@ -314,6 +316,31 @@ pub fn power_off(ports: u64) -> Result<(), Error> {
     unsafe { system_call(SystemCall::PowerOff, [ports, 0, 0, 0]) }.map(drop)
 }
 
+/// What the kernel tells about a process, as `struct process_info` in syscall.h.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct RawProcessInfo {
+    pub number: u64,
+    pub priority: u64,
+    pub memory: u64,
+    pub time: u64,
+    pub name: [u8; 32],
+}
+
+/// Returns whether there is a running process with a higher number than this one.
+pub fn process_info(ports: u64, after: u64, info: &mut RawProcessInfo) -> Result<bool, Error> {
+    let address = core::ptr::from_mut(info) as u64;
+    // SAFETY: The address leads to a value of the size that the kernel writes, and
+    // every content of it is valid.
+    unsafe { system_call(SystemCall::ProcessInfo, [ports, after, address, 0]) }
+        .map(|found| found != 0)
+}
+
+pub fn process_end_number(ports: u64, number: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::ProcessEndNumber, [ports, number, 0, 0]) }.map(drop)
+}
+
 pub fn interrupt_part(interrupts: u64, line: u64) -> Result<u64, Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::InterruptPart, [interrupts, line, 0, 0]) }
@@ -391,7 +418,7 @@ mod tests {
             .filter(|word| word.starts_with("SYSCALL_") && !word.contains(' '))
             .map(rust_name)
             .collect();
-        assert_eq!(names.len(), SystemCall::PowerOff as usize + 1);
+        assert_eq!(names.len(), SystemCall::ProcessEndNumber as usize + 1);
         for (number, name) in names.iter().enumerate() {
             // SAFETY: The line above has checked that this number exists.
             let call: SystemCall = unsafe { core::mem::transmute(number as u64) };

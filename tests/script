@@ -47,6 +47,15 @@ ls /notes/new
 echo "a quote that is open
 help | grep quotes
 
+# The list of processes, and ending one of them. The pipe service is the fifth
+# process that is created in this test: the supervisor is the first one and starts
+# the others in the order of the image. The supervisor starts it again.
+ps | grep supervisor
+ps | grep pipes
+kill 5
+ps | grep pipes
+kill 5 nothing 99999
+
 # A program in C, which uses the C library.
 cdemo one two
 

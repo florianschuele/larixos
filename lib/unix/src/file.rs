@@ -331,3 +331,47 @@ pub fn shut_down() -> Result<(), Error> {
         false => Err(Error::Refused),
     }
 }
+
+/// What is known about a running process.
+#[derive(Clone, Copy, Debug)]
+pub struct ProcessEntry {
+    /// Every process gets its own number, in the order of their creation.
+    pub number: u64,
+    /// How urgent it is, from 1 to 31.
+    pub priority: u8,
+    /// How many bytes of memory are mapped into it.
+    pub memory: u64,
+    /// For how long it has used the CPU.
+    pub time: core::time::Duration,
+    /// The name of its program.
+    pub name: Text<32>,
+}
+
+fn with_supervisor<T>(action: impl FnOnce(&supervisor::Client) -> T) -> T {
+    let service = supervisor::Client::new(Channel::from(Handle::from_start(SUPERVISOR)));
+    let result = action(&service);
+    // The handle of the supervisor stays with this program.
+    core::mem::forget(service);
+    result
+}
+
+/// Tells about the running process with the lowest number that is higher than this
+/// one, or returns `None` if there is none. A list of all processes starts with 0.
+pub fn process_after(number: u64) -> Result<Option<ProcessEntry>, Error> {
+    let reply = with_supervisor(|supervisor| supervisor.process(number))?;
+    Ok(reply.found.then_some(ProcessEntry {
+        number: reply.number,
+        priority: reply.priority,
+        memory: reply.memory,
+        time: core::time::Duration::from_nanos(reply.time),
+        name: reply.name,
+    }))
+}
+
+/// Ends the process with a number, whatever it is doing.
+pub fn end_process(number: u64) -> Result<(), Error> {
+    match with_supervisor(|supervisor| supervisor.end_process(number))? {
+        true => Ok(()),
+        false => Err(Error::NotFound),
+    }
+}

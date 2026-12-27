@@ -43,6 +43,28 @@ impl Ports {
         }
     }
 
+    /// Tells about the running process with the lowest number that is higher than
+    /// this one, or returns `None` if there is none. A list of all processes starts
+    /// with 0. Only the handle for all ports allows that.
+    pub fn process_after(&self, number: u64) -> Result<Option<ProcessInfo>, Error> {
+        let mut raw = interface::RawProcessInfo::default();
+        if !interface::process_info(self.0.number(), number, &mut raw)? {
+            return Ok(None);
+        }
+        Ok(Some(ProcessInfo {
+            number: raw.number,
+            priority: raw.priority as u8,
+            memory: raw.memory,
+            time: core::time::Duration::from_nanos(raw.time),
+            name: raw.name,
+        }))
+    }
+
+    /// Ends the process with a number. Only the handle for all ports allows that.
+    pub fn end_process(&self, number: u64) -> Result<(), Error> {
+        interface::process_end_number(self.0.number(), number)
+    }
+
     /// Writes a number of four bytes to a port.
     pub fn write_u32(&self, port: u16, value: u32) -> Result<(), Error> {
         interface::port_write(self.0.number(), port.into(), 4, value.into())
@@ -149,5 +171,27 @@ impl DeviceMemory {
 impl From<Handle> for Interrupts {
     fn from(handle: Handle) -> Interrupts {
         Interrupts(handle)
+    }
+}
+
+/// What the kernel knows about a running process.
+#[derive(Clone, Copy, Debug)]
+pub struct ProcessInfo {
+    /// Every process gets its own number, in the order of their creation.
+    pub number: u64,
+    /// How urgent it is, from 1 to 31.
+    pub priority: u8,
+    /// How many bytes of memory are mapped into it.
+    pub memory: u64,
+    /// For how long it has used the CPU.
+    pub time: core::time::Duration,
+    name: [u8; 32],
+}
+
+impl ProcessInfo {
+    /// The name that the process got when it was created.
+    pub fn name(&self) -> &str {
+        let length = self.name.iter().position(|&byte| byte == 0);
+        core::str::from_utf8(&self.name[..length.unwrap_or(self.name.len())]).unwrap_or("?")
     }
 }

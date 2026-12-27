@@ -4,7 +4,7 @@
 # What the supervisor offers to the few programs that its list names for it, and to
 # the programs at the console.
 
-interface supervisor 0.2
+interface supervisor 0.3
 
 # Ends a program that the supervisor has started, by the name of its file. For the
 # supervisor, the program has failed: it starts again, as after a crash.
@@ -16,5 +16,25 @@ request 1 end
 # Ends all programs and switches the machine off. Programs at the console can ask
 # for this, and the programs that they start.
 request 2 shut_down
+    reply
+        done: bool
+
+# Tells about the running process with the lowest number that is higher than the
+# given one. A list of all processes starts with 0 and ends when none is found. The
+# time is the one for which the process has used the CPU, in nanoseconds. Programs
+# at the console can ask for this, and the programs that they start.
+request 3 process repeatable
+    after: u64
+    reply
+        found: bool
+        number: u64
+        priority: u8
+        memory: u64
+        time: u64
+        name: text 32
+
+# Ends the process with a number, whatever it is doing. For the same callers.
+request 4 end_process
+    number: u64
     reply
         done: bool

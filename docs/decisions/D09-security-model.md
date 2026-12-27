@@ -30,6 +30,8 @@ How does the kernel decide what a process may access?
 2. The kernel knows no users. Unix users and file permissions come later, in the file service.
 3. A right ends with the process that holds it or with the object it refers to.
 
+Addition (2026-12-27): a program at the console can see every process and end every one of them, and so can each program that it starts. It asks the supervisor, which alone has the right for that in the kernel. The other choice was that a program sees and ends only what was started from the same shell.
+
 ## Why
 
 - A driver needs access to exactly its own device memory and interrupts, and to nothing else. Capabilities express this directly.

@@ -193,6 +193,17 @@ enum {
     // writing. Who has that can do everything with the machine anyway. Returns only
     // if the handle does not allow it.
     SYSCALL_POWER_OFF,
+
+    // Tells about the next running process. Arguments: a handle for all ports, as
+    // for SYSCALL_POWER_OFF, a number, and the address of a struct process_info.
+    // The kernel fills it for the process with the lowest number that is higher
+    // than the given one. Returns 1, or 0 if there is no such process. A list of
+    // all processes starts with the number 0.
+    SYSCALL_PROCESS_INFO,
+
+    // Ends the process with a number, as SYSCALL_PROCESS_END does. Arguments: a
+    // handle for all ports, and the number.
+    SYSCALL_PROCESS_END_NUMBER,
 };
 
 // The priorities of processes. A process with a higher one always runs first, and
@@ -224,6 +235,16 @@ struct message {
 };
 // Programs in other languages rely on it.
 _Static_assert(sizeof(struct message) == 1160, "the layout of messages has changed");
+
+// What SYSCALL_PROCESS_INFO tells about a process.
+struct process_info {
+    uint64_t number;   // Every process gets its own, in the order of their creation.
+    uint64_t priority;
+    uint64_t memory;   // Bytes that are mapped into it.
+    uint64_t time;     // Nanoseconds for which it has used the CPU.
+    char name[32];     // With a zero byte behind it.
+};
+_Static_assert(sizeof(struct process_info) == 64, "the layout has changed");
 
 // Results of SYSCALL_PROCESS_WAIT that no program can choose by itself.
 enum {

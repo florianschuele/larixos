@@ -53,6 +53,7 @@ A line is a program and its arguments. Programs are in /bin: ls /bin lists them.
   \"a b\"      quotes keep spaces in one argument
   Ctrl+C     stops the programs of the line, Ctrl+D ends the input
 Inside the shell: cd, pwd, echo, help, exit. shutdown switches the machine off.
+ps lists the processes, and kill ends the one with a number.
 ";
 
 /// The bit of the notification for Ctrl+C. The lower bits stand for the programs of

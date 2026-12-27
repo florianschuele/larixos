@@ -187,6 +187,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kill"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "larix"
 version = "0.1.0"
 
@@ -245,6 +253,14 @@ version = "0.1.0"
 dependencies = [
  "interfaces",
  "larix",
+]
+
+[[package]]
+name = "ps"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
 ]
 
 [[package]]

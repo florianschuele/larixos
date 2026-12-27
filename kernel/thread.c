@@ -51,6 +51,7 @@ static struct thread first_thread = {
 static struct {
     struct thread *current;
     struct thread *ended; // Its memory can be freed as soon as another one runs.
+    uint64_t running_since; // When the current thread got the CPU, as arch_cycles().
 } cpu = {.current = &first_thread};
 
 static void append(struct wait_queue *queue, struct thread *thread)
@@ -127,6 +128,12 @@ static void switch_to_next(void)
     if (next == previous) {
         return;
     }
+    // The time since the last switch goes to the process that has used it.
+    uint64_t now = arch_cycles();
+    if (previous->process != NULL) {
+        process_add_time(previous->process, now - cpu.running_since);
+    }
+    cpu.running_since = now;
     cpu.current = next;
     arch_space_use(process_space(next->process));
     arch_user_set_stack(next->stack);
