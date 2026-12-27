@@ -13,6 +13,7 @@
 #include "boot.h"
 #include "fadt.h"
 #include "kprintf.h"
+#include "syscall.h"
 
 enum {
     VALUE_SHIFT = 10,   // Where the value is in what is written.
@@ -48,6 +49,11 @@ _Noreturn void arch_power_off(void)
                 uint32_t value = (uint32_t)off_values[i] << VALUE_SHIFT | GO_TO_SLEEP;
                 arch_port_write(ports[i], PORT_SIZE, value);
             }
+        }
+        // The machine needs a moment for that. Only if it is still running after a
+        // second, it has not understood.
+        uint64_t until = arch_uptime_ns() + SECOND;
+        while (arch_uptime_ns() < until) {
         }
     }
     kprintf("This machine cannot be switched off. The system is halted\n");
