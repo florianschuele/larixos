@@ -44,8 +44,14 @@ The first driver process, its restart after a failure, and the messaging underne
 | 8 | Multi-core | planned |
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
+| 11a | Driver for the screen, mouse, keys that go down and up | planned |
+| 11b | Window service: each program draws its windows, the service composes them | planned |
+| 11c | Terminal in a window, buttons, lists and fields for text | planned |
+| 11d | Desktop: bar that starts programs, files, editor | planned |
 
 Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, as listed in [D18](docs/decisions/D18-real-time.md).
+
+The desktop of phase 11 is a proposal. Its options and steps are in [D16](docs/decisions/D16-desktop.md).
 
 ## Building
 

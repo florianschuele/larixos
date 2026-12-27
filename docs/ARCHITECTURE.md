@@ -118,7 +118,7 @@ The console is the keyboard and the screen as one place to read from and to writ
 - **Ctrl+D** ends the input: the reader gets what is typed so far, and 0 bytes if that is nothing, which programs take as the end of a file.
 - **Ctrl+C** stops what is going on. The console throws away what is typed and not read, the readers that wait get 0 bytes, and the console notifies the shell, which has asked for that. The shell ends the programs of the line that is running, because only it knows which ones it has started ([D13](decisions/D13-c-library-and-base-programs.md)). A program cannot catch this or clean up first. One that reads the console sees the end of its input and can end by itself before that.
 - **Keys:** the console must not wait for the keyboard, because programs write while nobody types. So the keyboard driver notifies the console when keys have arrived, and the console then fetches them with a request that does not wait. The supervisor gives the driver the handle for these notifications at each start, so nothing has to be set up again after a restart of either of them.
-- **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists.
+- **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists. This driver is planned as the first step of the desktop ([D16](decisions/D16-desktop.md)).
 - **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Only one program is told about Ctrl+C, the last one that has asked for it.
 
 A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way.
@@ -291,7 +291,7 @@ docs/decisions/      one file per decision
 | [D13](decisions/D13-c-library-and-base-programs.md) | C library and base programs | accepted |
 | D14 | Reference machine | open |
 | D15 | Updates and packages | open |
-| D16 | Desktop | open |
+| [D16](decisions/D16-desktop.md) | Desktop | proposed |
 | [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |
 | [D18](decisions/D18-real-time.md) | Real time | accepted |
 | [D19](decisions/D19-device-access.md) | Access to devices | accepted |
