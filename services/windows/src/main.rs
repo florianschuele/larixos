@@ -19,7 +19,7 @@
 
 use core::time::Duration;
 
-use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
+use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, Typeface, plain_layout};
 use interfaces::windows::{
     CreateReply, NextEventReply, PasteReply, ResizeReply, ScreenSizeReply, Service, TakeEventReply,
     WindowAfterReply, serve,
@@ -39,6 +39,10 @@ const LARGEST: u32 = 2048;
 /// starts at a multiple of the size of a character.
 const TITLE_HEIGHT: u32 = FONT_HEIGHT;
 const BORDER: u32 = 1;
+/// How far a title in the font with outlines is from the left edge.
+const TITLE_GAP: i32 = 4;
+/// The argument with which the supervisor says that all text is in the fixed font.
+const FIXED_FONT: &str = "fixed-font";
 /// The square at the right end of the title bar that closes the window.
 const CLOSE_WIDTH: u32 = 2 * FONT_WIDTH;
 /// The square in the lower right corner of a window that gives it another size.
@@ -251,6 +255,9 @@ struct Windows {
     /// The window to which the mouse gives another size at the moment, how far
     /// the pointer is from its lower right corner, and the size so far.
     sizing: Option<(usize, i32, i32, u32, u32)>,
+    /// The font with outlines for the titles of the windows. Without it, they are
+    /// in the fixed font, as all text is then.
+    face: Option<Typeface>,
     /// The text that was copied last.
     copied: [u8; LARGEST_TEXT],
     copied_count: usize,
@@ -323,9 +330,30 @@ impl Windows {
             let letters =
                 ((window.content.width().saturating_sub(CLOSE_WIDTH)) / FONT_WIDTH) as usize;
             let title = window.title.as_str();
-            let shown = title.get(..letters.min(title.len())).unwrap_or("");
-            self.composed
-                .text(window.left, window.top, shown, Color::WHITE, title_color);
+            match &mut self.face {
+                // In the font with outlines, a little away from the edge. A title
+                // that is too long is cut off where the square starts.
+                Some(face) => {
+                    let room = window.content.width().saturating_sub(CLOSE_WIDTH);
+                    let for_title = Area::new(window.left, window.top, room, TITLE_HEIGHT);
+                    self.composed.limit_to(area.common(&for_title));
+                    let left = window.left + TITLE_GAP;
+                    self.composed.smooth_text(
+                        face,
+                        left,
+                        window.top,
+                        title,
+                        Color::WHITE,
+                        title_color,
+                    );
+                    self.composed.limit_to(area);
+                }
+                None => {
+                    let shown = title.get(..letters.min(title.len())).unwrap_or("");
+                    self.composed
+                        .text(window.left, window.top, shown, Color::WHITE, title_color);
+                }
+            }
             let close = window.close_box();
             self.composed.text(
                 close.left + (close.width / 2 - FONT_WIDTH / 2) as i32,
@@ -873,6 +901,10 @@ impl Service for Windows {
         reply
     }
 
+    fn fixed_font(&mut self) -> bool {
+        self.face.is_none()
+    }
+
     fn screen_size(&mut self) -> ScreenSizeReply {
         ScreenSizeReply {
             width: self.composed.width(),
@@ -973,6 +1005,10 @@ fn run() -> Result<(), Error> {
         buttons: 0,
         moving: None,
         sizing: None,
+        face: match larix::arguments().any(|argument| argument == FIXED_FONT) {
+            true => None,
+            false => Typeface::new(TITLE_HEIGHT),
+        },
         copied: [0; LARGEST_TEXT],
         copied_count: 0,
         looked: Duration::ZERO,

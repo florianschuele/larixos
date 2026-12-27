@@ -191,7 +191,7 @@ What is planned:
 - **Desktop:** the program `desktop` has a bar at the lower edge of the screen. It starts the terminal, the window with the files and the list of processes, has a button for each window, shows the date and the time, and switches the machine off. The supervisor gives it a handle for the window service that no other program has: only with it, the window service makes a bar, lists the windows of other programs and lets a program choose the active one.
 - **Programs with windows:** `browser` shows the files of a directory and opens a file in `editor`, which changes a text file and saves it. `processes` lists the processes and ends the one that is chosen. All are made with `lib/ui`.
 - **Time:** the driver in `drivers/clock` reads the date and the time from the clock chip.
-- **Not there yet:** fonts with outlines. All text uses the fixed font.
+- **Fonts:** labels, buttons, lists, the bar and the title bars use a font with outlines, Go Regular, with smooth edges. `lib/draw` reads the font file, which is a part of the library, and turns the outlines into pixels with its own code, in whole numbers. Text that is typed, in a terminal, a field or the editor, keeps the fixed font, and so does text in columns. An image with the file `fixed-font` shows all text in the fixed font: the automatic tests use that, because they read the fixed font from pictures of the screen.
 - **Copying text:** the window service keeps the text that was copied last. Only the program of the active window can set it or fetch it.
 - **Windows of ended programs:** the window service removes the windows of a program that has ended without closing them. It notices that because a notification to that program fails.
 

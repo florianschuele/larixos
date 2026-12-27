@@ -8,12 +8,12 @@
 # top and is the active one. Its title bar is at 80, 80, the one of the first
 # terminal at 48, 48.
 # Keys after: ^terminal: ready
-# Keys: t e r m i n a l ret
+# Keys: wait:2 t e r m i n a l ret
 #
 # A program that never ends by itself runs in the second terminal. Ctrl+C ends
 # it, and nothing else: the shell of the second terminal runs the next command.
 # Keys after: ^terminal: ready
-# Keys: e n d l e s s ret wait:3 ctrl-c wait:2 m a r k spc t w o ret
+# Keys: wait:2 e n d l e s s ret wait:3 ctrl-c wait:2 m a r k spc t w o ret
 #
 # A click on the title bar of the first terminal makes that one the active one.
 # The pointer starts in the middle of the screen. Ctrl+C now ends the program

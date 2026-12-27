@@ -85,6 +85,12 @@ const FOR_MOUSE: u64 = 1;
 /// list of devices.
 const ONLY_LOOKING: u64 = u64::MAX;
 
+/// The name of a file in the image that is a setting and not a program: with it,
+/// all text is in the fixed font and none in the font with outlines (D16). The
+/// automatic tests read the fixed font from pictures of the screen. The window
+/// service gets the same word as an argument.
+const FIXED_FONT: &str = "fixed-font";
+
 /// The label of the handle for the window service that only the desktop gets. With
 /// it, the window service lets a program have a bar, list all windows and choose
 /// the active one.
@@ -565,6 +571,9 @@ struct System {
     /// layout, or nothing if the machine has no screen. The kernel gives the screen
     /// away when it is asked, and draws on it no more.
     screen: OnceCell<Option<(Memory, ScreenLayout)>>,
+    /// The boot loader has loaded a file with the name `FIXED_FONT`: all text is
+    /// shown in the fixed font. The window service is told so.
+    fixed_font: bool,
     /// The channels of the programs that offer an interface, in the order of `PLANS`.
     /// They belong to the supervisor, so they outlive a restart of their program, and
     /// the handles of its callers stay valid.
@@ -960,6 +969,7 @@ fn run() -> Result<(), Error> {
         lines: Interrupts::all(),
         memory: DeviceMemory::all(),
         screen: OnceCell::new(),
+        fixed_font: false,
         channels: [const { None }; PLANS.len()],
     };
     for (place, plan) in system.channels.iter_mut().zip(&PLANS) {
@@ -972,6 +982,11 @@ fn run() -> Result<(), Error> {
     let mut files = [const { None }; MOST_PROGRAMS];
     let mut present = [false; PLANS.len()];
     for (place, file) in files.iter_mut().zip(larix::boot_files()?) {
+        // Not a program, but a setting.
+        if file.name() == FIXED_FONT {
+            system.fixed_font = true;
+            continue;
+        }
         if let Some((plan, _)) = System::plan(file.name()) {
             present[plan] = true;
         }
@@ -1256,6 +1271,9 @@ fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
                 *argument = number.text();
             }
             program.set_arguments("/", &arguments)?;
+        }
+        if file.name() == "windows" && system.fixed_font {
+            program.set_arguments("/", &[file.name(), FIXED_FONT])?;
         }
         program.process().set_priority(PROGRAM_PRIORITY)?;
         program.process().watch(&system.events, bit)?;

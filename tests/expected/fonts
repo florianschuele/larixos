@@ -1,0 +1,29 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "=" are read from a
+# picture of the screen, which has 1280 x 800 pixels.
+#
+# The image that people start shows the text of the bar and of the title bars in
+# the font with outlines. All other tests with windows use the fixed font.
+#
+# The pointer starts in the middle of the screen. A click on the first button of
+# the bar starts a terminal, and the pointer leaves the bar.
+# Keys after: ^desktop: ready
+# Keys: mouse-move:-600:384 mouse-button:1 mouse-button:0 mouse-move:0:-200
+# Keys after: ^terminal: ready
+# Keys: wait:2 m a r k spc u p ret
+^desktop: ready
+^terminal: ready
+# The first letter of the first button of the bar, a "T": a pixel of its stem,
+# the pixel on the left of it, which the stem covers in part and which has a
+# colour between white and the colour of the button, and a pixel of the button
+# beside the stem. The fixed font would have only white and the colour of the
+# button.
+=12,784 f2f4f8
+=11,784 9aaac9
+=9,784 3c5a96
+# The same letter in the title bar of the terminal, which is the active window.
+=56,56 f0f2f6
+=55,56 8b9ab9
+^mark: up$

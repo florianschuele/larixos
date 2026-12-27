@@ -116,7 +116,7 @@ Today the kernel prints all text on the screen of the boot loader, the keyboard 
 5. The mouse is a PS/2 mouse first. The driver for the keyboard becomes the driver for the keyboard controller, with one interface for the keyboard and one for the mouse.
 6. The keyboard driver reports keys that go down and up. A library turns them into characters.
 7. Drawing and the parts of a window are own libraries in Rust: `lib/draw` for pixels and text, `lib/window` for windows and input, `lib/ui` for buttons, lists and fields for text.
-8. Text uses the fixed font first. Fonts with outlines follow when the desktop works.
+8. Text uses the fixed font first. Fonts with outlines follow when the desktop works. Decided on 2026-12-27 for that step: the font is Go Regular (BSD-3-Clause), in `third_party/go-font`. Our own code in `lib/draw` reads the file and draws the outlines, as decision 7 says for all drawing, and no ported library does, as option 8b had it. The file is compiled into `lib/draw`. A setting in the image keeps all text in the fixed font, for the automatic tests, which read the fixed font from pictures of the screen.
 9. The window service draws the title bars and borders, and moves, resizes and closes windows.
 10. Windows lie on top of each other.
 11. After a restart of the window service, the library creates the windows of a program again and draws them. After a restart of the driver for the screen, the window service draws everything again.

@@ -28,7 +28,7 @@ add_test(NAME rust-lint-tool
 # Run on this computer, not on LarixOS.
 add_test(NAME rust-test
     COMMAND ${CARGO} test --package larix --package keyboard --package keymap --package ext2
-            --package interface-tool --lib --target ${host_target} --locked --quiet
+            --package draw --package interface-tool --lib --target ${host_target} --locked --quiet
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 # --- Unit tests ----------------------------------------------------------------
@@ -229,19 +229,20 @@ larix_boot_test(grower)
 
 # The window service: two programs have a window each. Keys reach the active one,
 # and the mouse makes a window the active one and moves it.
-larix_image(windows PROGRAMS supervisor keyboard display windows painter-a painter-b)
+larix_image(windows PROGRAMS
+    supervisor keyboard display windows painter-a painter-b fixed-font)
 larix_boot_test(windows ALONE)
 
 # The windows come back after the window service and the driver for the screen
 # were ended several times at different moments, and their programs keep running.
 larix_image(windows-again PROGRAMS
-    supervisor keyboard display windows painter-a painter-b shaker)
+    supervisor keyboard display windows painter-a painter-b shaker fixed-font)
 larix_boot_test(windows-again ALONE)
 
 # A terminal in a window runs a shell from the disk. The shell connects programs
 # with a pipe and sends their output into a file, as it does at the console.
 larix_image(terminal PROGRAMS
-    supervisor keyboard display windows console pci disk files pipes terminal)
+    supervisor keyboard display windows console pci disk files pipes terminal fixed-font)
 larix_boot_test(terminal ALONE)
 
 # Two terminals run a shell each. Ctrl+C stops only the program in the terminal
@@ -251,20 +252,28 @@ larix_boot_test(terminals IMAGE terminal ALONE)
 # A window with a field for text, a button and a list. Text is copied from its
 # field into a terminal, and from the terminal back into the field.
 larix_image(copy PROGRAMS
-    supervisor keyboard display windows console pci disk files pipes terminal form)
+    supervisor keyboard display windows console pci disk files pipes terminal form fixed-font)
 larix_boot_test(copy ALONE)
 
 # The desktop: a bar at the lower edge of the screen that starts a terminal, shows
 # its window and shows the time.
-# The image is the one that people start.
-larix_boot_test(desktop IMAGE larixos TIME 2030-01-02T03:04:05 ALONE)
+# The image is the one that people start, with all text in the fixed font, which
+# the tests can read.
+larix_image(desktop PROGRAMS
+    supervisor keyboard display windows console clock pci disk files pipes hardware hello
+    desktop fixed-font)
+larix_boot_test(desktop TIME 2030-01-02T03:04:05 ALONE)
+
+# The image that people start shows the text of the bar, of buttons and of title
+# bars in the font with outlines.
+larix_boot_test(fonts IMAGE larixos ALONE)
 
 # With the mouse alone: open a text file from the window with the files, open a
 # terminal, copy text from it into the file, and save the file.
-larix_boot_test(session IMAGE larixos ALONE)
+larix_boot_test(session IMAGE desktop ALONE)
 
 # A click on the last button of the bar switches the machine off.
-larix_boot_test(off IMAGE larixos ALONE)
+larix_boot_test(off IMAGE desktop ALONE)
 
 # The driver for the clock chip tells the date and the time that the virtual
 # machine was started with.

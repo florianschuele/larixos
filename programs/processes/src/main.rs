@@ -57,12 +57,15 @@ fn run() -> Result<(), window::Error> {
     let full = COLUMNS * FONT_WIDTH;
     let end = ui.button(Area::new(0, 0, 5 * FONT_WIDTH, FONT_HEIGHT), "End");
     let head = Area::new(0, FONT_HEIGHT as i32, full, FONT_HEIGHT);
-    ui.label(
+    let head = ui.label(
         head,
         &format!("{:>4} {:>4} {:>9}  NAME", "ID", "PRIO", "MEMORY"),
     );
     let rest = Area::new(0, 2 * FONT_HEIGHT as i32, full, (ROWS - 2) * FONT_HEIGHT);
     let processes = ui.list(rest);
+    // The numbers stand in columns.
+    ui.keep_columns(head);
+    ui.keep_columns(processes);
     let mut numbers;
     loop {
         let lines;

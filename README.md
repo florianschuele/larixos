@@ -47,7 +47,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 11a | Driver for the screen, mouse, keys that go down and up | done |
 | 11b | Window service: each program draws its windows, the service composes them | done |
 | 11c | Terminal in a window, buttons, lists and fields for text | done |
-| 11d | Desktop: bar that starts programs, files, editor | done, except fonts with outlines |
+| 11d | Desktop: bar that starts programs, files, editor | done |
 
 Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, as listed in [D18](docs/decisions/D18-real-time.md).
 

@@ -135,3 +135,11 @@ request 12 raise
     number: u64
     reply
         done: bool
+
+# Tells whether this system shows all text in the fixed font, in which every
+# character has the same size, and no text in the font with outlines. The
+# automatic tests use such a system, because they read the fixed font from
+# pictures of the screen. The libraries for programs ask this.
+request 13 fixed_font repeatable
+    reply
+        fixed: bool

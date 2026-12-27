@@ -346,6 +346,13 @@ impl Window {
         Ok(self.service.raise(number)?)
     }
 
+    /// Whether this system shows all text in the fixed font, and none in the font
+    /// with outlines. That is so where the automatic tests read the screen, and
+    /// where the window service does not say.
+    pub fn fixed_font(&self) -> bool {
+        self.service.fixed_font().unwrap_or(true)
+    }
+
     /// Keeps a text for every program to paste, while this window is the active
     /// one. Of a longer text, the first 1000 bytes are kept. Returns whether the
     /// window service has taken it.

@@ -5,8 +5,8 @@
 //! a program keeps for itself (D16). The memory has 32 bits for each pixel, line by
 //! line.
 //!
-//! This library knows areas of one colour, text in one fixed font, and copying a
-//! part of one picture into another. Everything outside of the picture is left out,
+//! This library knows areas of one colour, text in one fixed font, text in a font
+//! with outlines in every size, and copying a part of one picture into another. Everything outside of the picture is left out,
 //! so no caller has to check its numbers.
 
 #![no_std]
@@ -22,6 +22,9 @@ use larix::{Error, Mapping, Memory, ScreenLayout};
 mod font {
     include!(concat!(env!("OUT_DIR"), "/font.rs"));
 }
+mod outline;
+
+pub use outline::Typeface;
 
 /// The size of every character of the font, in pixels.
 pub const FONT_WIDTH: u32 = 8;
@@ -280,6 +283,38 @@ impl Picture {
             let x = left + (number as u32 * FONT_WIDTH) as i32;
             self.character(x, top, character, color, behind);
         }
+    }
+
+    /// Draws a text in a font with outlines, with its upper left corner at a place,
+    /// on a background. The edges of the characters are smooth: a pixel that a
+    /// character covers in part gets a colour between the two. Returns the width
+    /// of the text in pixels.
+    pub fn smooth_text(
+        &mut self,
+        face: &mut Typeface,
+        left: i32,
+        top: i32,
+        text: &str,
+        color: Color,
+        behind: Color,
+    ) -> u32 {
+        let width = face.width(text);
+        self.fill(Area::new(left, top, width, face.height()), behind);
+        let between = |text: u8, behind: u8, share: u8| {
+            let (text, behind, share) = (u32::from(text), u32::from(behind), u32::from(share));
+            ((text * share + behind * (255 - share)) / 255) as u8
+        };
+        face.pixels(text, |x, y, share| {
+            let (x, y) = (left + x, top + y);
+            if self.limit.contains(x, y) {
+                let mixed = Color::new(
+                    between(color.red, behind.red, share),
+                    between(color.green, behind.green, share),
+                    between(color.blue, behind.blue, share),
+                );
+                self.set(self.place(x, y), self.value(mixed));
+            }
+        })
     }
 
     /// Copies a part of another picture to a place in this one. `from` is the part of

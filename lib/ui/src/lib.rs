@@ -24,7 +24,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture};
+use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, Typeface};
 use keymap::{Keyboard, Layout};
 use window::{Error, Event, Window};
 
@@ -87,6 +87,8 @@ struct Part {
     kind: Kind,
     /// A button that stands out from the others, see [`Ui::mark`].
     marked: bool,
+    /// Its text is always in the fixed font, see [`Ui::keep_columns`].
+    columns: bool,
     /// It looks different from what was drawn last.
     changed: bool,
 }
@@ -101,6 +103,10 @@ pub struct Ui {
     buttons: u32,
     /// Nothing is drawn yet, or the window is new: the background is missing too.
     empty: bool,
+    /// The font with outlines for labels, buttons and lists, once the window
+    /// service was asked whether this system uses it. Text that is typed is
+    /// always in the fixed font, in which a click finds its character easily.
+    face: Option<Option<Typeface>>,
 }
 
 impl Default for Ui {
@@ -136,6 +142,7 @@ impl Ui {
             keys: Keyboard::new(Layout::US),
             buttons: 0,
             empty: true,
+            face: None,
         }
     }
 
@@ -145,6 +152,7 @@ impl Ui {
             text: String::from(text),
             kind,
             marked: false,
+            columns: false,
             changed: true,
         });
         Id(self.parts.len() - 1)
@@ -230,6 +238,15 @@ impl Ui {
     pub fn set_text(&mut self, id: Id, text: &str) {
         if let Some(part) = self.parts.get_mut(id.0) {
             part.text = String::from(text);
+            part.changed = true;
+        }
+    }
+
+    /// Lets a label or a list always use the fixed font, in which all characters
+    /// are equally wide: for text in columns, which line up only then.
+    pub fn keep_columns(&mut self, id: Id) {
+        if let Some(part) = self.parts.get_mut(id.0) {
+            part.columns = true;
             part.changed = true;
         }
     }
@@ -461,6 +478,11 @@ impl Ui {
     /// Draws the parts that look different from what the window shows, and lets
     /// the screen show them.
     pub fn draw(&mut self, window: &mut Window) -> Result<(), Error> {
+        let fixed = window.fixed_font();
+        let face = self.face.get_or_insert_with(|| match fixed {
+            true => None,
+            false => Typeface::new(FONT_HEIGHT),
+        });
         let picture = window.picture();
         let mut shown = Area::new(0, 0, 0, 0);
         if self.empty {
@@ -474,7 +496,8 @@ impl Ui {
             part.changed = false;
             shown = shown.around(&part.area);
             picture.limit_to(part.area);
-            Self::draw_part(picture, part, self.focus == Some(number));
+            let face = face.as_mut().filter(|_| !part.columns);
+            Self::draw_part(picture, part, self.focus == Some(number), face);
             picture.limit_to_all();
         }
         self.empty = false;
@@ -484,14 +507,36 @@ impl Ui {
         window.show_part(shown)
     }
 
-    fn draw_part(picture: &mut Picture, part: &Part, has_keys: bool) {
+    /// Writes a text in the font with outlines if there is one, and in the fixed
+    /// font otherwise.
+    fn write(
+        picture: &mut Picture,
+        face: &mut Option<&mut Typeface>,
+        place: (i32, i32),
+        text: &str,
+        behind: Color,
+    ) {
+        match face {
+            Some(face) => {
+                picture.smooth_text(face, place.0, place.1, text, Color::WHITE, behind);
+            }
+            None => picture.text(place.0, place.1, text, Color::WHITE, behind),
+        }
+    }
+
+    fn draw_part(
+        picture: &mut Picture,
+        part: &Part,
+        has_keys: bool,
+        mut face: Option<&mut Typeface>,
+    ) {
         let Area {
             left, top, width, ..
         } = part.area;
         match &part.kind {
             Kind::Label => {
                 picture.fill(part.area, BACKGROUND);
-                picture.text(left, top, &part.text, Color::WHITE, BACKGROUND);
+                Self::write(picture, &mut face, (left, top), &part.text, BACKGROUND);
             }
             Kind::Button => {
                 let color = if part.marked { MARKED } else { BUTTON };
@@ -500,13 +545,8 @@ impl Ui {
                 // the left edge.
                 let down = part.area.height.saturating_sub(FONT_HEIGHT) / 2;
                 let text_left = left + FONT_WIDTH as i32;
-                picture.text(
-                    text_left,
-                    top + down as i32,
-                    &part.text,
-                    Color::WHITE,
-                    color,
-                );
+                let place = (text_left, top + down as i32);
+                Self::write(picture, &mut face, place, &part.text, color);
             }
             Kind::Field => {
                 picture.fill(part.area, FIELD);
@@ -549,7 +589,7 @@ impl Ui {
                         LIST
                     };
                     picture.fill(Area::new(left, line_top, width, FONT_HEIGHT), behind);
-                    picture.text(left, line_top, entry, Color::WHITE, behind);
+                    Self::write(picture, &mut face, (left, line_top), entry, behind);
                 }
             }
         }

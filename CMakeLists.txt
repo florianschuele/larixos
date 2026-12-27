@@ -195,6 +195,10 @@ set(LARIX_QEMU
     -drive if=none,id=data,format=raw,file=${LARIX_DATA_DISK}
     -device virtio-blk-pci,drive=data,disable-legacy=on)
 
+# A file that is a setting: an image with it shows all text in the fixed font,
+# which the tests can read from a picture of the screen.
+file(WRITE ${LARIX_PROGRAMS_DIR}/fixed-font "All text is in the fixed font.\n")
+
 # The image that people start. After the start, the desktop appears (D16). The
 # programs that it starts are on the second disk.
 larix_image(larixos PROGRAMS
