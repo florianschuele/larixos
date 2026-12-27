@@ -222,7 +222,7 @@ All cores of the machine run threads ([D7](decisions/D07-scheduling-and-multi-co
 - **A crash of the kernel** stops all other cores before the report is printed.
 - **Limits:** the interrupts of devices all arrive at the core that connected them. With one lock, only one core at a time is in the kernel, so several cores help programs that calculate, and not programs that mostly ask the kernel or services for something. A virtual machine with many more cores than the computer under it is very slow, because each core waits until the computer runs the virtual core whose turn it is.
 
-The kernels for tests of the order of threads still use one core. A test checks that every core runs threads, with one, two and four cores, and the tests of the whole system run again with two and four cores.
+The kernels for tests of the order of threads still use one core. A test checks that every core runs threads, with one, two and four cores. The tests of the whole system run again with two cores, and the larger ones with four and eight, as far as the computer that runs them has cores for that. On one core, a message and its reply take about 4 percent longer than before, because the kernel now asks the CPU which core it is.
 
 ## Real time
 

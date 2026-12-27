@@ -41,7 +41,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 5b | Messaging, times in nanoseconds, first Rust program | done |
 | 6 | Driver processes and supervisor, priorities for programs, storage, files | done |
 | 7 | C library, console, shell, basic tools | done |
-| 8 | Multi-core | in progress |
+| 8 | Multi-core | done |
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
 | 11a | Driver for the screen, mouse, keys that go down and up | planned |

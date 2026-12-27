@@ -28,11 +28,11 @@ static uint64_t longest;
 static void take(void)
 {
     uint32_t mine = __atomic_fetch_add(&next_number, 1, __ATOMIC_SEQ_CST);
-    while (__atomic_load_n(&served, __ATOMIC_SEQ_CST) != mine) {
+    while (__atomic_load_n(&served, __ATOMIC_ACQUIRE) != mine) {
         // The core that holds the lock can be waiting for this one.
         arch_cpu_answer();
     }
-    __atomic_store_n(&holder, arch_cpu() + 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&holder, arch_cpu() + 1, __ATOMIC_RELAXED);
     taken_at = arch_cycles();
 }
 
@@ -43,14 +43,14 @@ static void release(void)
     if (cycles > longest && taken_at != 0) {
         longest = cycles;
     }
-    __atomic_store_n(&holder, 0, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&served, served + 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&holder, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&served, served + 1, __ATOMIC_RELEASE);
 }
 
 void kernel_lock(void)
 {
     arch_block_interrupts();
-    if (__atomic_load_n(&holder, __ATOMIC_SEQ_CST) == arch_cpu() + 1) {
+    if (__atomic_load_n(&holder, __ATOMIC_RELAXED) == arch_cpu() + 1) {
         panic("the kernel lock is already held");
     }
     take();
@@ -89,7 +89,7 @@ void kernel_unlock_in_interrupt(void)
 
 void kernel_check_lock(void)
 {
-    if (__atomic_load_n(&holder, __ATOMIC_SEQ_CST) != arch_cpu() + 1) {
+    if (__atomic_load_n(&holder, __ATOMIC_RELAXED) != arch_cpu() + 1) {
         panic("this needs the kernel lock");
     }
 }
