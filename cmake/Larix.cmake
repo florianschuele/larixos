@@ -98,17 +98,18 @@ function(larix_image name)
 endfunction()
 
 # larix_boot_test(NAME [IMAGE IMAGE_NAME] [KERNEL KERNEL_NAME] [EXPECTED FILE]
-#                 [CORES COUNT] [ALONE])
+#                 [CORES COUNT] [TIME DATE_AND_TIME] [ALONE])
 #
 # A test that boots an image and checks the messages that tests/expected/NAME
 # lists. Without IMAGE, the image has the name of the test, and EXPECTED names
 # another file with messages. KERNEL names the kernel in the image, for the names
 # in a crash report. CORES gives the virtual machine that many CPU cores in place
-# of one. ALONE marks a test that needs the machine for itself: one that measures
+# of one. TIME sets the clock chip of the virtual machine, as in 2030-01-02T03:04:05.
+# ALONE marks a test that needs the machine for itself: one that measures
 # times, or one in which the supervisor ends a service that does not answer within
 # a second.
 function(larix_boot_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "ALONE" "IMAGE;KERNEL;EXPECTED;CORES" "")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "ALONE" "IMAGE;KERNEL;EXPECTED;CORES;TIME" "")
     if(NOT arg_IMAGE)
         set(arg_IMAGE ${name})
     endif()
@@ -122,10 +123,14 @@ function(larix_boot_test name)
     if(arg_CORES)
         set(cores -smp ${arg_CORES})
     endif()
+    set(time "")
+    if(arg_TIME)
+        set(time -rtc base=${arg_TIME})
+    endif()
     add_test(NAME ${name}
         COMMAND ${CMAKE_SOURCE_DIR}/tests/boot.py
                 ${CMAKE_SOURCE_DIR}/tests/expected/${arg_EXPECTED}
-                $<TARGET_FILE:kernel_${arg_KERNEL}> ${LARIX_QEMU} ${cores}
+                $<TARGET_FILE:kernel_${arg_KERNEL}> ${LARIX_QEMU} ${cores} ${time}
                 -drive format=raw,file=${CMAKE_BINARY_DIR}/${arg_IMAGE}.img)
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT MEASUREMENTS=${CMAKE_BINARY_DIR}/measurements.log)

@@ -92,7 +92,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 31] = [
+const PLANS: [Plan; 33] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -458,6 +458,32 @@ const PLANS: [Plan; 31] = [
         // So that it does not count as a program that does one piece of work,
         // for whose end the programs at the console wait.
         stays_on: true,
+        screen: false,
+    },
+    Plan {
+        name: "clock",
+        ports: Some((0x70, 2)),
+        lines: &[],
+        serves: Some(interfaces::clock::MAJOR),
+        calls: &[],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "today",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[("clock", 0)],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
         screen: false,
     },
     Plan {

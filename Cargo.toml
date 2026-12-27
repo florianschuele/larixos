@@ -5,6 +5,7 @@
 resolver = "3"
 members = [
     "drivers/disk",
+    "drivers/clock",
     "drivers/display",
     "drivers/keyboard",
     "drivers/pci",
@@ -64,12 +65,14 @@ members = [
     "tests/programs/scripter",
     "tests/programs/shaker",
     "tests/programs/teller",
+    "tests/programs/today",
     "tests/programs/tester",
     "tools/interface",
 ]
 # The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
 default-members = [
     "drivers/disk",
+    "drivers/clock",
     "drivers/display",
     "drivers/keyboard",
     "drivers/pci",
@@ -129,6 +132,7 @@ default-members = [
     "tests/programs/scripter",
     "tests/programs/shaker",
     "tests/programs/teller",
+    "tests/programs/today",
     "tests/programs/tester",
 ]
 

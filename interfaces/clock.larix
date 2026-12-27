@@ -1,0 +1,21 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the driver for the clock chip offers: the date and the time of day. The chip
+# runs on a battery while the machine is off.
+#
+# The time is the one that the chip has, which is by convention the time at the
+# meridian of Greenwich, without summer time.
+
+interface clock 0.1
+
+# Returns the date and the time. "done" is false if the chip cannot be read.
+request 1 now repeatable
+    reply
+        done: bool
+        year: u16
+        month: u8
+        day: u8
+        hour: u8
+        minute: u8
+        second: u8

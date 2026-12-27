@@ -59,6 +59,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clock"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
+ "larix",
+]
+
+[[package]]
 name = "console"
 version = "0.1.0"
 dependencies = [
@@ -453,6 +461,14 @@ dependencies = [
  "draw",
  "interfaces",
  "keymap",
+ "larix",
+]
+
+[[package]]
+name = "today"
+version = "0.1.0"
+dependencies = [
+ "interfaces",
  "larix",
 ]
 

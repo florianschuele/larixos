@@ -249,6 +249,11 @@ larix_image(copy PROGRAMS
     supervisor keyboard display windows console pci disk files pipes terminal form)
 larix_boot_test(copy ALONE)
 
+# The driver for the clock chip tells the date and the time that the virtual
+# machine was started with.
+larix_image(clock PROGRAMS supervisor clock today)
+larix_boot_test(clock TIME 2030-01-02T03:04:05)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)
