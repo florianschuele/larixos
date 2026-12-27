@@ -22,7 +22,7 @@ The clock is running
 Larix kernel started
 ^Hello from the first program in Rust, [0-9]* ms after the start
 ^supervisor: hello has ended with the result 0
-^keyboard: ready, US layout
+^keyboard: ready
 ^pci: found [1-9][0-9]* devices
 ^hardware: device [0-9]* at 00:[0-9a-f]*.0: 1af4:1042, class 01.00.00
 ^hardware:   registers 4 at [0-9a-f]*, 16384 bytes

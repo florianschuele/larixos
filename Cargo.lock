@@ -64,7 +64,7 @@ version = "0.1.0"
 dependencies = [
  "draw",
  "interfaces",
- "keyboard",
+ "keymap",
  "larix",
 ]
 
@@ -192,14 +192,20 @@ name = "keyboard"
 version = "0.1.0"
 dependencies = [
  "interfaces",
+ "keymap",
  "larix",
 ]
+
+[[package]]
+name = "keymap"
+version = "0.1.0"
 
 [[package]]
 name = "keys"
 version = "0.1.0"
 dependencies = [
  "interfaces",
+ "keymap",
  "larix",
 ]
 

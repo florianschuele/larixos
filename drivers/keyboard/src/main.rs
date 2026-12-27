@@ -10,7 +10,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use interfaces::keyboard::{Service, TakeKeyReply, serve};
+use interfaces::keyboard::{NextKeyReply, Service, TakeKeyReply, serve};
 use keyboard::scancode::Decoder;
 use larix::{Channel, Error, Handle, Interrupts, Ports, println};
 
@@ -121,14 +121,14 @@ impl Keyboard {
     }
 }
 
-/// Typed characters that nobody has asked for yet. If it is full, further ones are
-/// lost.
+/// Keys that nobody has asked for yet. If it is full, further ones are lost.
 const MOST_KEPT: usize = 64;
 
 struct Driver {
     keyboard: Keyboard,
     decoder: Decoder,
-    typed: [char; MOST_KEPT],
+    /// The number of each key, and whether it went down.
+    typed: [(u16, bool); MOST_KEPT],
     typed_count: usize,
     /// Leads to a program that wants to know when keys arrive. The supervisor decides
     /// whether there is one. Without it, the notifications fail and nothing happens.
@@ -145,10 +145,10 @@ impl Driver {
         self.keyboard.line.allow()?;
         let before = self.typed_count;
         while let Some(code) = self.keyboard.next_code()? {
-            if let Some(character) = self.decoder.decode(code)
+            if let Some(key) = self.decoder.decode(code)
                 && self.typed_count < MOST_KEPT
             {
-                self.typed[self.typed_count] = character;
+                self.typed[self.typed_count] = key;
                 self.typed_count += 1;
             }
         }
@@ -162,21 +162,22 @@ impl Driver {
 /// The requests of other programs. The code that receives them and calls these
 /// functions is generated from the description of the interface.
 impl Service for Driver {
-    fn next_key(&mut self) -> Option<u32> {
+    fn next_key(&mut self) -> Option<NextKeyReply> {
         if self.typed_count == 0 {
             return None;
         }
-        let first = self.typed[0];
+        let (key, down) = self.typed[0];
         self.typed.copy_within(1..self.typed_count, 0);
         self.typed_count -= 1;
-        Some(first.into())
+        Some(NextKeyReply { key, down })
     }
 
     fn take_key(&mut self) -> TakeKeyReply {
         let key = self.next_key();
         TakeKeyReply {
             found: key.is_some(),
-            character: key.unwrap_or(0),
+            key: key.as_ref().map_or(0, |key| key.key),
+            down: key.is_some_and(|key| key.down),
         }
     }
 
@@ -218,12 +219,12 @@ fn run() -> Result<(), Error> {
     // The controller interrupts only when new data arrives. A key pressed before the
     // line above would block it forever.
     keyboard.discard_data()?;
-    println!("keyboard: ready, US layout");
+    println!("keyboard: ready");
 
     let mut driver = Driver {
         keyboard,
         decoder: Decoder::new(),
-        typed: ['\0'; MOST_KEPT],
+        typed: [(0, false); MOST_KEPT],
         typed_count: 0,
         watcher: Channel::from(Handle::from_start(4)),
         failed: None,

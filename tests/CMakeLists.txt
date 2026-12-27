@@ -27,7 +27,7 @@ add_test(NAME rust-lint-tool
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # Run on this computer, not on LarixOS.
 add_test(NAME rust-test
-    COMMAND ${CARGO} test --package larix --package keyboard --package ext2
+    COMMAND ${CARGO} test --package larix --package keyboard --package keymap --package ext2
             --package interface-tool --lib --target ${host_target} --locked --quiet
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 

@@ -3,23 +3,24 @@
 #
 # What a keyboard driver offers to other programs.
 
-interface keyboard 0.3
+interface keyboard 1.0
 
-# Waits until a key was typed and returns its character. Enter is 10 and backspace
-# is 8. Keys that are typed while nobody asks are kept, up to a limit.
-#
-# A letter with the control key is the number of the letter in the alphabet: 3 for
-# Ctrl+C. The keys without a character of their own are characters from the range
-# that Unicode leaves to private use: 0xe001 up, 0xe002 down, 0xe003 left, 0xe004
-# right, 0xe005 home, 0xe006 end and 0xe007 delete.
+# Waits until a key goes down or comes up, and returns its number and which of the
+# two it was. The numbers are those of the USB standard for keyboards, whatever kind
+# of keyboard this is: they name places on the keyboard and not characters. The
+# library "keymap" turns them into characters, with a table for the layout. A key
+# that is held down goes down again and again. Keys that are pressed while nobody
+# asks are kept, up to a limit.
 request 1 next_key repeatable waits
     reply
-        character: u32
+        key: u16
+        down: bool
 
-# Returns the next key that was typed, if there is one, without waiting. For a
-# program that cannot wait, such as the console: the supervisor can give the driver
-# a handle through which it notifies that program whenever a key arrives.
+# Returns the next key, if there is one, without waiting. For a program that cannot
+# wait, such as the console: the supervisor can give the driver a handle through
+# which it notifies that program whenever a key arrives.
 request 2 take_key repeatable
     reply
         found: bool
-        character: u32
+        key: u16
+        down: bool

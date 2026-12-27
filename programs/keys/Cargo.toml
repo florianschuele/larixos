@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 interfaces.workspace = true
+keymap.workspace = true
 larix.workspace = true
 
 [lints]

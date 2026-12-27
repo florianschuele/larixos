@@ -9,17 +9,22 @@
 #![forbid(unsafe_code)]
 
 use interfaces::keyboard::Client;
+use keymap::{Keyboard, Layout};
 use larix::{Channel, Handle, print, println};
 
 larix::main!(main);
 
 fn main() {
     let keyboard = Client::new(Channel::from(Handle::from_start(1)));
+    let mut keys = Keyboard::new(Layout::US);
     // Backspace never goes back further than the start of the line.
     let mut length = 0;
     loop {
         let character = match keyboard.next_key() {
-            Ok(character) => char::from_u32(character).unwrap_or('?'),
+            Ok(key) => match keys.press(key.key, key.down) {
+                Some(character) => character,
+                None => continue,
+            },
             Err(error) => {
                 println!("keys: stopped, because {error}");
                 larix::exit(1);

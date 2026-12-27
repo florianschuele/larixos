@@ -24,11 +24,11 @@
 mod line;
 mod screen;
 
-use ::keyboard::keys;
 use draw::Picture;
 use interfaces::console::{ReadReply, Service, TakeReply, serve};
 use interfaces::display;
 use interfaces::keyboard;
+use keymap::{self as keys, Keyboard, Layout};
 use larix::{Channel, Error, Handle, Memory, ScreenLayout, print_bytes, println};
 
 use crate::line::{LONGEST_LINE, Line};
@@ -99,6 +99,8 @@ impl Output {
 
 struct Console {
     keyboard: keyboard::Client,
+    /// Turns the keys that the driver reports into characters.
+    keys: Keyboard,
     output: Output,
     /// The line that is being typed. It can still change.
     line: Line,
@@ -127,7 +129,9 @@ impl Console {
             if !key.found {
                 break;
             }
-            self.typed(char::from_u32(key.character).unwrap_or('?'));
+            if let Some(character) = self.keys.press(key.key, key.down) {
+                self.typed(character);
+            }
         }
     }
 
@@ -281,8 +285,12 @@ impl Service for Console {
     }
 
     fn set_raw(&mut self, raw: bool) -> bool {
-        self.raw = raw;
-        self.line.finish(false);
+        // A shell asks for whole lines before each prompt. What was typed ahead of
+        // that prompt stays.
+        if self.raw != raw {
+            self.raw = raw;
+            self.line.finish(false);
+        }
         true
     }
 
@@ -334,6 +342,7 @@ fn run() -> Result<(), Error> {
     let channel = Channel::from(Handle::from_start(1));
     let mut console = Console {
         keyboard: keyboard::Client::new(Channel::from(Handle::from_start(2))),
+        keys: Keyboard::new(Layout::US),
         output: Output {
             display: display::Client::new(Channel::from(Handle::from_start(3))),
             screen: None,
