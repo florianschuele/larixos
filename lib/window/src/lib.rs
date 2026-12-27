@@ -73,7 +73,8 @@ pub enum Event {
     Close,
     /// The window has become the active one, or is no more.
     Active(bool),
-    /// The window is new and empty: the program has to draw all of it again.
+    /// The window is new and empty, or has another size: the program has to draw
+    /// all of it again, as large as its picture is now.
     DrawAgain,
 }
 
@@ -171,10 +172,34 @@ impl Window {
                 }
                 3 => return Ok(Event::Close),
                 4 => return Ok(Event::Active(reply.a != 0)),
+                5 => {
+                    let (Ok(width), Ok(height)) = (u32::try_from(reply.a), u32::try_from(reply.b))
+                    else {
+                        continue;
+                    };
+                    if self.resize(width, height)? {
+                        return Ok(Event::DrawAgain);
+                    }
+                }
                 // A newer service can know more than this library.
                 _ => {}
             }
         }
+    }
+
+    /// Gives the inside of the window another size. Returns whether the window
+    /// service has agreed. The picture then has the new size, with the old content
+    /// in its upper left corner, and the screen shows it after the next
+    /// [`show`](Window::show).
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<bool, Error> {
+        let reply = self.window.resize(width, height)?;
+        let (true, Some(pixels)) = (reply.done, reply.pixels) else {
+            return Ok(false);
+        };
+        self.picture = Picture::new(&Memory::from(pixels), plain_layout(width, height))?;
+        self.width = width;
+        self.height = height;
+        Ok(true)
     }
 
     /// Removes the window from the screen.

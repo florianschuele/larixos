@@ -45,7 +45,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
 | 11a | Driver for the screen, mouse, keys that go down and up | done |
-| 11b | Window service: each program draws its windows, the service composes them | planned |
+| 11b | Window service: each program draws its windows, the service composes them | done |
 | 11c | Terminal in a window, buttons, lists and fields for text | planned |
 | 11d | Desktop: bar that starts programs, files, editor | planned |
 

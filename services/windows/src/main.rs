@@ -18,7 +18,7 @@
 #![forbid(unsafe_code)]
 
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
-use interfaces::windows::{CreateReply, NextEventReply, Service, serve};
+use interfaces::windows::{CreateReply, NextEventReply, ResizeReply, Service, serve};
 use interfaces::{display, keyboard, mouse};
 use larix::protocol::Text;
 use larix::{Channel, Error, Handle, Memory, Rights, ScreenLayout, println};
@@ -36,6 +36,14 @@ const TITLE_HEIGHT: u32 = FONT_HEIGHT;
 const BORDER: u32 = 1;
 /// The square at the right end of the title bar that closes the window.
 const CLOSE_WIDTH: u32 = 2 * FONT_WIDTH;
+/// The square in the lower right corner of a window that gives it another size.
+const GRIP: u32 = FONT_HEIGHT;
+const GRIP_MARK: u32 = 6;
+/// The smallest inside that the mouse can give a window.
+const SMALLEST_WIDTH: u32 = CLOSE_WIDTH + 4 * FONT_WIDTH;
+const SMALLEST_HEIGHT: u32 = FONT_HEIGHT;
+/// How thick the frame is that shows the new size while the mouse chooses it.
+const FRAME: u32 = 2;
 /// Where the first window goes, and how far each further one is moved.
 const FIRST_PLACE: i32 = 48;
 const NEXT_PLACE: i32 = 32;
@@ -58,6 +66,7 @@ const KEY: u8 = 1;
 const MOUSE: u8 = 2;
 const CLOSE: u8 = 3;
 const ACTIVE: u8 = 4;
+const SIZE: u8 = 5;
 
 const LEFT_BUTTON: u8 = 1;
 
@@ -84,6 +93,9 @@ struct Window {
     title: Text<64>,
     /// The inside, which the program fills.
     content: Picture,
+    /// The inside in the size that the program has asked for. It takes the place of
+    /// the content when the program has drawn it.
+    next: Option<Picture>,
     events: [Event; MOST_EVENTS],
     event_count: usize,
 }
@@ -116,6 +128,30 @@ impl Window {
             self.top + TITLE_HEIGHT as i32,
             self.content.width(),
             self.content.height(),
+        )
+    }
+
+    /// The square in the lower right corner of the inside.
+    fn grip(&self) -> Area {
+        let inside = self.inside();
+        let width = GRIP.min(inside.width);
+        let height = GRIP.min(inside.height);
+        Area::new(
+            inside.left + (inside.width - width) as i32,
+            inside.top + (inside.height - height) as i32,
+            width,
+            height,
+        )
+    }
+
+    /// What the window with its border would cover if its inside had this size.
+    fn area_with(&self, width: u32, height: u32) -> Area {
+        let border = BORDER as i32;
+        Area::new(
+            self.left - border,
+            self.top - border,
+            width + 2 * BORDER,
+            height + TITLE_HEIGHT + 2 * BORDER,
         )
     }
 
@@ -162,6 +198,9 @@ struct Windows {
     /// The window that the mouse moves at the moment, and where in its title bar
     /// the pointer holds it.
     moving: Option<(usize, i32, i32)>,
+    /// The window to which the mouse gives another size at the moment, how far
+    /// the pointer is from its lower right corner, and the size so far.
+    sizing: Option<(usize, i32, i32, u32, u32)>,
     /// The place of the window that the current request is about.
     current: Option<usize>,
     /// Whether the current request came through the handle of the service itself.
@@ -244,6 +283,33 @@ impl Windows {
                 &window.content,
                 window.content.area(),
             );
+            // The mark in the corner that gives the window another size.
+            let mark = GRIP_MARK.min(inside.width).min(inside.height);
+            let corner = Area::new(
+                inside.left + (inside.width - mark) as i32,
+                inside.top + (inside.height - mark) as i32,
+                mark,
+                mark,
+            );
+            self.composed.fill(corner, BORDER_COLOR);
+        }
+        // The frame of the size that the mouse is choosing.
+        if let Some((place, _, _, width, height)) = self.sizing
+            && let Some(window) = &self.windows[place]
+        {
+            let frame = window.area_with(width, height);
+            let (right, bottom) = (
+                frame.left + (frame.width - FRAME) as i32,
+                frame.top + (frame.height - FRAME) as i32,
+            );
+            for side in [
+                Area::new(frame.left, frame.top, frame.width, FRAME),
+                Area::new(frame.left, bottom, frame.width, FRAME),
+                Area::new(frame.left, frame.top, FRAME, frame.height),
+                Area::new(right, frame.top, FRAME, frame.height),
+            ] {
+                self.composed.fill(side, Color::WHITE);
+            }
         }
         self.composed.fill(self.pointer_area(), POINTER_COLOR);
         self.composed.limit_to_all();
@@ -303,6 +369,12 @@ impl Windows {
         if self.moving.is_some_and(|(moved, _, _)| moved == place) {
             self.moving = None;
         }
+        if let Some((sized, _, _, width, height)) = self.sizing
+            && sized == place
+        {
+            self.sizing = None;
+            self.show(window.area_with(width, height));
+        }
         self.show(window.area());
         // The window below is the active one now.
         if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
@@ -340,11 +412,52 @@ impl Windows {
                     });
                 } else if window.title_bar().contains(x, y) {
                     self.moving = Some((place, x - window.left, y - window.top));
+                } else if window.grip().contains(x, y) {
+                    let inside = window.inside();
+                    let right = inside.left + inside.width as i32;
+                    let bottom = inside.top + inside.height as i32;
+                    self.sizing = Some((place, right - x, bottom - y, inside.width, inside.height));
                 }
             }
         }
         if released {
             self.moving = None;
+            // The program learns which size the person wants. The window changes
+            // when the program has drawn it in that size.
+            if let Some((place, _, _, width, height)) = self.sizing.take()
+                && let Some(window) = &mut self.windows[place]
+            {
+                if (width, height) != (window.content.width(), window.content.height()) {
+                    window.tell(Event {
+                        kind: SIZE,
+                        a: width as i32,
+                        b: height as i32,
+                        c: 0,
+                    });
+                }
+                let frame = window.area_with(width, height);
+                self.show(frame);
+            }
+        }
+        if let Some((place, from_right, from_bottom, old_width, old_height)) = self.sizing
+            && let Some(window) = &self.windows[place]
+        {
+            // The size changes in steps of the size of a character, like the place.
+            let inside = window.inside();
+            let size = |wanted: i32, step: u32, smallest: u32| {
+                let wanted = wanted.clamp(smallest as i32, LARGEST as i32) as u32;
+                wanted - wanted % step
+            };
+            let width = size(x + from_right - inside.left, FONT_WIDTH, SMALLEST_WIDTH);
+            let height = size(y + from_bottom - inside.top, FONT_HEIGHT, SMALLEST_HEIGHT);
+            if (width, height) != (old_width, old_height) {
+                let old = window.area_with(old_width, old_height);
+                let new = window.area_with(width, height);
+                self.sizing = Some((place, from_right, from_bottom, width, height));
+                self.show(old.around(&new));
+            }
+            self.show(before.around(&self.pointer_area()));
+            return;
         }
         if let Some((place, held_x, held_y)) = self.moving
             && let Some(window) = &mut self.windows[place]
@@ -447,6 +560,7 @@ impl Service for Windows {
             top: FIRST_PLACE + offset,
             title,
             content,
+            next: None,
             events: [Event {
                 kind: 0,
                 a: 0,
@@ -476,9 +590,18 @@ impl Service for Windows {
     }
 
     fn changed(&mut self, left: u32, top: u32, width: u32, height: u32) -> bool {
-        let Some(window) = self.current.and_then(|place| self.windows[place].as_ref()) else {
+        let Some(window) = self.current.and_then(|place| self.windows[place].as_mut()) else {
             return false;
         };
+        // The program has drawn the window in its new size. Everything that the
+        // old or the new one covers is shown again.
+        if let Some(next) = window.next.take() {
+            let old = window.area();
+            window.content = next;
+            let both = old.around(&window.area());
+            self.show(both);
+            return true;
+        }
         let inside = window.inside();
         let part = Area::new(
             inside.left.saturating_add_unsigned(left),
@@ -519,6 +642,36 @@ impl Service for Windows {
         if let Some(place) = self.current.take() {
             self.remove(place);
         }
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> ResizeReply {
+        let mut reply = ResizeReply {
+            done: false,
+            pixels: None,
+        };
+        let sizes = 1..=LARGEST;
+        let Some(window) = self.current.and_then(|place| self.windows[place].as_mut()) else {
+            return reply;
+        };
+        if !sizes.contains(&width) || !sizes.contains(&height) {
+            return reply;
+        }
+        let layout = plain_layout(width, height);
+        let Ok(memory) = Memory::create(layout.size()) else {
+            return reply;
+        };
+        let Ok(mut next) = Picture::new(&memory, layout) else {
+            return reply;
+        };
+        // A program that draws only what has changed finds the rest in its place.
+        next.draw(0, 0, &window.content, window.content.area());
+        let rights = Rights::READ | Rights::WRITE | Rights::GIVE;
+        reply.pixels = memory.handle().copy(rights).ok();
+        if reply.pixels.is_some() {
+            window.next = Some(next);
+            reply.done = true;
+        }
+        reply
     }
 
     fn caller(&mut self, label: u64) {
@@ -569,6 +722,7 @@ fn run() -> Result<(), Error> {
         pointer: (0, 0),
         buttons: 0,
         moving: None,
+        sizing: None,
         current: None,
         by_service_handle: false,
     };

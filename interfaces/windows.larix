@@ -43,6 +43,8 @@ request 2 changed
 #      inside of the window, with the buttons in "c" held down
 #   3  the person wants to close the window
 #   4  the window has become the active one (1 in "a") or is no more (0)
+#   5  the person wants the inside of the window to have the width "a" and the
+#      height "b". A program that agrees asks for that with "resize".
 # "done" is false if the handle stands for no window.
 request 3 next_event repeatable waits
     reply
@@ -54,3 +56,14 @@ request 3 next_event repeatable waits
 
 # Removes the window.
 request 4 close
+
+# Gives the inside of the window another size. Returns new memory for its pixels,
+# which starts with the old content in its upper left corner. The screen shows the
+# window in its new size when the program has drawn it and says so with "changed".
+# Until then, it shows the old one.
+request 5 resize
+    width: u32
+    height: u32
+    reply
+        done: bool
+        pixels: handle read write

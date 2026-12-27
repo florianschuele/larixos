@@ -19,6 +19,11 @@
 # and 304 down, to 448, 352. A click inside of it reaches its program.
 # Keys after: painter-a: key 28$
 # Keys: mouse-button:1 mouse-move:400:304 mouse-button:0 mouse-move:40:60 mouse-button:1 mouse-button:0
+#
+# The square in the lower right corner of the window gives it another size: 80
+# pixels wider and 48 higher. Its program draws it again in that size.
+# Keys after: painter-a: button at 72, 52$
+# Keys: mouse-move:120:50 mouse-button:1 mouse-move:80:48 mouse-button:0
 ^windows: ready
 painter-a: has a window$
 painter-b: has a window$
@@ -27,12 +32,15 @@ painter-b: key 27$
 painter-a: is active$
 painter-a: key 28$
 !painter-b: key 28
-# The inside of the first window after the move, the inside of the second one, and
-# the place where the first window was and nothing is now.
+# The inside of the first window after the move, a place that it covers only in
+# its new size, the inside of the second one, and the place where the first window
+# was and nothing is now.
 =500,400 c82828
+=700,510 c82828
 =150,120 28a028
 =60,70 28465a
 @Window A
 @Window B
 @drawn by its program
 painter-a: button at 72, 52$
+painter-a: drew again$
