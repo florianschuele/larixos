@@ -197,6 +197,10 @@ larix_boot_test(shell ALONE)
 larix_image(interrupt PROGRAMS supervisor keyboard console pci disk files pipes shell)
 larix_boot_test(interrupt ALONE)
 
+# The program "shutdown" asks the supervisor, which ends all programs and switches
+# the machine off.
+larix_boot_test(shutdown IMAGE interrupt ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

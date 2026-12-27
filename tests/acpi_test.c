@@ -194,6 +194,31 @@ static void test_fadt(void)
     memory[AT + 91] = 0;
     check(!fadt_timer_port(fadt, &port), "no timer");
 
+    uint16_t first = 0, second = 1;
+    uint64_t dsdt = 0;
+    check(!fadt_power(fadt, &first, &second, &dsdt), "no port for the power");
+    put(AT + 64, 0x604, 4);
+    check(!fadt_power(fadt, &first, &second, &dsdt), "no table with the values");
+    put(AT + 40, 0x7000, 4);
+    check(fadt_power(fadt, &first, &second, &dsdt) && first == 0x604 && second == 0 &&
+              dsdt == 0x7000,
+          "one port for the power");
+    put(AT + 68, 0x704, 4);
+    put(AT + 140, 0x123456000, 8);
+    check(fadt_power(fadt, &first, &second, &dsdt) && second == 0x704 && dsdt == 0x123456000,
+          "two ports and a long address");
+
+    // The object _S5_ as QEMU writes it, and with larger values behind other code.
+    static const uint8_t zeros[] = {0x08, '_', 'S', '5', '_', 0x12, 0x06, 0x04, 0, 0, 0, 0};
+    static const uint8_t larger[] = {0x10, 0x08, '_', 'S', '4', '_', 0x08, '_', 'S', '5', '_',
+                                     0x12, 0x08, 0x04, 0x0a, 0x05, 0x0a, 0x07, 0, 0};
+    static const uint8_t cut_off[] = {0x08, '_', 'S', '5', '_', 0x12, 0x06, 0x04, 0x0a};
+    uint8_t a = 9, b = 9;
+    check(fadt_off_values(zeros, sizeof zeros, &a, &b) && a == 0 && b == 0, "values of 0");
+    check(fadt_off_values(larger, sizeof larger, &a, &b) && a == 5 && b == 7, "larger values");
+    check(!fadt_off_values(cut_off, sizeof cut_off, &a, &b), "a table that ends too early");
+    check(!fadt_off_values(zeros, 5, &a, &b), "no such object");
+
     // Exactly the size of the table, as above.
     for (uint32_t length = 36; length < NEW_LENGTH; length++) {
         memory[AT + 91] = 4;

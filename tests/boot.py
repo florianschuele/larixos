@@ -13,6 +13,10 @@ Measurements go to the file that MEASUREMENTS names, or to build/measurements.lo
 
 A line that starts with "!" is a pattern for a message that must not appear.
 
+A line "# QEMU ends by itself" is for a test in which the system switches the
+machine off. The last message then does not end the test, and the test fails if
+QEMU is still running at the time limit.
+
 A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
 driver is ready. A line "# Keys after: PATTERN" in front of it names another
 message to wait for. A file can have several such pairs. The keys of each one are
@@ -48,11 +52,14 @@ class Expected:
     def __init__(self, path):
         self.patterns = []
         self.forbidden = []
+        self.ends_itself = False
         # Pairs of a message to wait for and the keys to press then.
         self.keys = []
         after = KEYBOARD_READY
         for line in Path(path).read_text(encoding="utf-8").splitlines():
-            if line.startswith("# Keys: "):
+            if line == "# QEMU ends by itself":
+                self.ends_itself = True
+            elif line.startswith("# Keys: "):
                 self.keys.append((after, line.removeprefix("# Keys: ").split()))
                 after = KEYBOARD_READY
             elif line.startswith("# Keys after: "):
@@ -90,7 +97,7 @@ def visible(line):
 
 def run_qemu(command, expected, serial, qemu_log):
     """Lets QEMU run until the last message appears, the kernel stops, QEMU ends
-    or the time is over."""
+    or the time is over. Returns whether QEMU has ended by itself."""
     limit = time.monotonic() + float(os.environ.get("BOOT_TIMEOUT", "180"))
     keys = list(expected.keys)
     # How many lines there were when the last keys were pressed, and the last one of
@@ -106,7 +113,7 @@ def run_qemu(command, expected, serial, qemu_log):
         try:
             while time.monotonic() < limit and qemu.poll() is None:
                 lines = read_lines(serial)
-                if found(last, lines) or found(END, lines):
+                if (found(last, lines) and not expected.ends_itself) or found(END, lines):
                     break
                 new = lines[pressed_at:]
                 if pressed_at > 0 and lines[pressed_at - 1] != last_line:
@@ -118,6 +125,7 @@ def run_qemu(command, expected, serial, qemu_log):
                     pressed_at = len(lines)
                     last_line = lines[-1] if lines else None
                 time.sleep(TIME_BETWEEN_LOOKS)
+            return qemu.poll() is not None
         finally:
             qemu.kill()
             qemu.wait()
@@ -156,7 +164,7 @@ def main():
         serial = Path(directory) / "serial.log"
         qemu_log = Path(directory) / "qemu.log"
         serial.write_bytes(b"")
-        run_qemu(sys.argv[3:], expected, serial, qemu_log)
+        ended_itself = run_qemu(sys.argv[3:], expected, serial, qemu_log)
         named = subprocess.run(
             [sys.executable, NAME_ADDRESSES, kernel],
             input=serial.read_bytes(),
@@ -167,6 +175,9 @@ def main():
         qemu_lines = read_lines(qemu_log)
 
     failed = False
+    if expected.ends_itself and not ended_itself:
+        print(f"{name}: the machine was not switched off", file=sys.stderr)
+        failed = True
     for pattern in expected.patterns:
         if not found(pattern, lines):
             print(f"{name}: missing message: {pattern}", file=sys.stderr)

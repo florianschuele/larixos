@@ -91,6 +91,11 @@ void arch_paging_init(const struct boot_info *info);
 // arch_paging_init().
 void arch_interrupts_init(const struct boot_info *info);
 
+// Finds out how the machine is switched off, and does that. Without the first one,
+// or on a machine that does not say how, the second one only halts the CPU.
+void arch_power_init(const struct boot_info *info);
+_Noreturn void arch_power_off(void);
+
 // Only for the kernel lock, see lock.h. Waiting allows interrupts for as long as
 // the CPU sleeps, and returns after one has been handled.
 void arch_allow_interrupts(void);

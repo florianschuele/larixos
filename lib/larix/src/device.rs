@@ -34,6 +34,15 @@ impl Ports {
         interface::port_read(self.0.number(), port.into(), 4).map(|value| value as u32)
     }
 
+    /// Switches the machine off. Only the handle for all ports allows that. Returns
+    /// only if it did not work.
+    pub fn power_off(&self) -> Error {
+        match interface::power_off(self.0.number()) {
+            Err(error) => error,
+            Ok(()) => Error::Unknown,
+        }
+    }
+
     /// Writes a number of four bytes to a port.
     pub fn write_u32(&self, port: u16, value: u32) -> Result<(), Error> {
         interface::port_write(self.0.number(), port.into(), 4, value.into())

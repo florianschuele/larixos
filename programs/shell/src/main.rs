@@ -52,7 +52,7 @@ A line is a program and its arguments. Programs are in /bin: ls /bin lists them.
   < FILE     the input comes from a file
   \"a b\"      quotes keep spaces in one argument
   Ctrl+C     stops the programs of the line, Ctrl+D ends the input
-Inside the shell: cd, pwd, echo, help, exit
+Inside the shell: cd, pwd, echo, help, exit. shutdown switches the machine off.
 ";
 
 /// The bit of the notification for Ctrl+C. The lower bits stand for the programs of

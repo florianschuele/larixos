@@ -66,6 +66,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     threads_init();
     arch_interrupts_init(info);
+    arch_power_init(info);
     thread_sleep(MILLISECOND); // Returns only if the timer works.
     kprintf("The clock is running\n");
 

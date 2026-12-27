@@ -188,6 +188,11 @@ enum {
     // The priority cannot be higher than the one of the caller. Without this call,
     // a process gets the priority of the process that has created it.
     SYSCALL_PROCESS_PRIORITY,
+
+    // Switches the machine off. Argument: a handle for all ports, for reading and
+    // writing. Who has that can do everything with the machine anyway. Returns only
+    // if the handle does not allow it.
+    SYSCALL_POWER_OFF,
 };
 
 // The priorities of processes. A process with a higher one always runs first, and

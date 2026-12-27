@@ -53,8 +53,8 @@ static bool checksum_ok(const void *start, size_t length)
     return sum == 0;
 }
 
-static const struct acpi_table *table_at(const struct boot_info *info,
-                                         uint64_t physical, const char *signature)
+const struct acpi_table *acpi_table_at(const struct boot_info *info, uint64_t physical,
+                                       const char *signature)
 {
     if (physical == 0) {
         return NULL;
@@ -79,11 +79,11 @@ const struct acpi_table *acpi_find(const struct boot_info *info, const char *sig
     size_t entry_size = sizeof(uint64_t);
     const struct acpi_table *list = NULL;
     if (root->revision >= 2) {
-        list = table_at(info, root->xsdt, "XSDT");
+        list = acpi_table_at(info, root->xsdt, "XSDT");
     }
     if (list == NULL) {
         entry_size = sizeof(uint32_t);
-        list = table_at(info, root->rsdt, "RSDT");
+        list = acpi_table_at(info, root->rsdt, "RSDT");
     }
     if (list == NULL) {
         return NULL;
@@ -97,7 +97,7 @@ const struct acpi_table *acpi_find(const struct boot_info *info, const char *sig
         for (size_t b = entry_size; b > 0; b--) {
             physical = physical << 8 | entries[i * entry_size + b - 1];
         }
-        const struct acpi_table *table = table_at(info, physical, signature);
+        const struct acpi_table *table = acpi_table_at(info, physical, signature);
         if (table != NULL) {
             return table;
         }

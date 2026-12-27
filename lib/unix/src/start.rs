@@ -4,7 +4,7 @@
 use larix::{Channel, Handle, Memory, Process, Program, Rights};
 
 use crate::directory::{LONGEST_PATH, current_directory};
-use crate::file::{FILE_SERVICE, PIPE_SERVICE, open_with_size};
+use crate::file::{FILE_SERVICE, PIPE_SERVICE, SUPERVISOR, open_with_size};
 use crate::{Error, File};
 
 /// The kernel keeps at most this many bytes of the name of a process.
@@ -67,9 +67,15 @@ pub fn start(
     given?;
     // A system without the pipe service has no handle for it. The new program then
     // gets none either, and cannot create pipes.
-    let pipes = Channel::from(Handle::from_start(PIPE_SERVICE));
-    let _ = program.process().give(pipes.handle(), rights);
-    core::mem::forget(pipes);
+    // The same goes for the supervisor, which is asked to switch the machine off.
+    for place in [PIPE_SERVICE, SUPERVISOR] {
+        let service = Channel::from(Handle::from_start(place));
+        let given = program.process().give(service.handle(), rights);
+        core::mem::forget(service);
+        if given.is_err() {
+            break;
+        }
+    }
     let mut directory = [0; LONGEST_PATH];
     program.set_arguments(current_directory(&mut directory), arguments)?;
     Ok(program.start()?)

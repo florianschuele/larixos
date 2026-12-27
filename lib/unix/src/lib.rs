@@ -4,8 +4,9 @@
 //! What Unix programs expect: files, standard input and output, and starting other
 //! programs. This is the lower layer of the C library (D13), for programs in Rust.
 //!
-//! A program that uses this library finds five handles at fixed places when it starts:
-//! its input, its output, its place for errors, the file service and the pipe service. Whoever starts
+//! A program that uses this library finds six handles at fixed places when it starts:
+//! its input, its output, its place for errors, the file service, the pipe service
+//! and the supervisor. Whoever starts
 //! the program decides what they lead to, so the program does not know whether it
 //! writes to the console, into a file or into a pipe.
 
@@ -26,7 +27,7 @@ use larix::protocol::CallError;
 pub use directory::{LONGEST_PATH, change_directory, current_directory};
 pub use file::{
     Directory, File, append, create, create_directory, errors, input, list, open, output, pipe,
-    remove, remove_directory, watch_interrupt,
+    remove, remove_directory, shut_down, watch_interrupt,
 };
 pub use lines::{LONGEST_LINE, Lines};
 pub use print::{print, print_error};

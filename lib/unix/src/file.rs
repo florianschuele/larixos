@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use interfaces::files::Client;
-use interfaces::{console, pipes};
+use interfaces::{console, pipes, supervisor};
 use larix::protocol::Text;
 use larix::{Channel, Handle};
 
@@ -17,6 +17,7 @@ const OUTPUT: u64 = 2;
 const ERRORS: u64 = 3;
 pub(crate) const FILE_SERVICE: u64 = 4;
 pub(crate) const PIPE_SERVICE: u64 = 5;
+pub(crate) const SUPERVISOR: u64 = 6;
 
 /// The largest piece that fits into one request.
 const LARGEST_PIECE: usize = 1000;
@@ -313,6 +314,19 @@ pub fn watch_interrupt(channel: &Channel, bits: u64) -> Result<(), Error> {
     // The handle of the input stays with this program.
     core::mem::forget(input);
     match done?? {
+        true => Ok(()),
+        false => Err(Error::Refused),
+    }
+}
+
+/// Asks the supervisor to end all programs and to switch the machine off. If that
+/// works, this program is ended like all others.
+pub fn shut_down() -> Result<(), Error> {
+    let service = supervisor::Client::new(Channel::from(Handle::from_start(SUPERVISOR)));
+    let done = service.shut_down();
+    // The handle of the supervisor stays with this program.
+    core::mem::forget(service);
+    match done? {
         true => Ok(()),
         false => Err(Error::Refused),
     }

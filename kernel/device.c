@@ -136,6 +136,11 @@ int64_t ports_read(const struct ports *ports, uint64_t port, uint64_t size)
     return arch_port_read((uint16_t)port, (unsigned)size);
 }
 
+bool ports_are_all(const struct ports *ports)
+{
+    return ports->first == 0 && ports->count == ARCH_PORTS;
+}
+
 int64_t ports_write(const struct ports *ports, uint64_t port, uint64_t size,
                     uint64_t value)
 {

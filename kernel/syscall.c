@@ -280,6 +280,19 @@ static int64_t port_write(uint64_t number, uint64_t port, uint64_t size, uint64_
                       : ports_write((struct ports *)handle->object, port, size, value);
 }
 
+static int64_t power_off(uint64_t number)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_PORTS, RIGHT_READ | RIGHT_WRITE, &handle);
+    if (error != 0) {
+        return error;
+    }
+    if (!ports_are_all((struct ports *)handle->object)) {
+        return ERROR_NO_RIGHT;
+    }
+    arch_power_off();
+}
+
 static int64_t interrupt_part_of(uint64_t number, uint64_t line)
 {
     const struct handle *handle;
@@ -420,6 +433,8 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return (int64_t)arch_uptime_ns();
     case SYSCALL_LONGEST_BLOCK:
         return (int64_t)kernel_longest_hold();
+    case SYSCALL_POWER_OFF:
+        return power_off(a[0]);
     default:
         return ERROR_UNKNOWN_CALL;
     }

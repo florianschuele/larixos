@@ -29,4 +29,9 @@ struct __attribute__((packed)) acpi_table {
 // not exist or is damaged.
 const struct acpi_table *acpi_find(const struct boot_info *info, const char *signature);
 
+// The table at a physical address, which another table has named. Returns NULL if
+// there is no valid table with this signature.
+const struct acpi_table *acpi_table_at(const struct boot_info *info, uint64_t physical,
+                                       const char *signature);
+
 #endif

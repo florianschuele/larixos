@@ -1,13 +1,20 @@
 # Copyright 2026 Florian Schuele
 # SPDX-License-Identifier: Apache-2.0
 #
-# What the supervisor offers to the few programs that its list names for it.
+# What the supervisor offers to the few programs that its list names for it, and to
+# the programs at the console.
 
-interface supervisor 0.1
+interface supervisor 0.2
 
 # Ends a program that the supervisor has started, by the name of its file. For the
 # supervisor, the program has failed: it starts again, as after a crash.
 request 1 end
     name: text 32
+    reply
+        done: bool
+
+# Ends all programs and switches the machine off. Programs at the console can ask
+# for this, and the programs that they start.
+request 2 shut_down
     reply
         done: bool

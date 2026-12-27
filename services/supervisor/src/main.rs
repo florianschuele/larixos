@@ -61,9 +61,10 @@ struct Plan {
     /// Whether it can ask the supervisor to end other programs.
     ends_others: bool,
     /// Whether it is a program for the person at the console. It then gets what such
-    /// programs expect at their first five places: the console as its input, its
-    /// output and its place for errors, the file service and the pipe service. It can
-    /// give all of them on to the programs that it starts.
+    /// programs expect at their first six places: the console as its input, its
+    /// output and its place for errors, the file service, the pipe service, and the
+    /// supervisor itself, which it can ask to switch the machine off. It can give all
+    /// of them on to the programs that it starts.
     at_console: bool,
     /// Whether it starts again when it has finished, like the shell at the console.
     stays_on: bool,
@@ -446,6 +447,7 @@ impl System {
                     process.give(channel.handle(), rights)?;
                 }
             }
+            process.give_labelled(&self.events, rights, AT_CONSOLE)?;
         }
         // This program does not keep the handles for the device: a line is free
         // again only when no handle for it is left.
@@ -647,13 +649,33 @@ impl Child {
     }
 }
 
+/// The label of the handle of a program at the console. With it, a program can only
+/// ask to switch the machine off. A handle without a label can do everything.
+const AT_CONSOLE: u64 = 1;
+
 /// The requests of the programs that can ask the supervisor for something.
 struct Requests<'a> {
     children: &'a [Option<Child>],
+    /// The label of the handle that the caller has used.
+    label: u64,
+    /// Whether somebody has asked to switch the machine off.
+    shut_down: bool,
 }
 
 impl interfaces::supervisor::Service for Requests<'_> {
+    fn caller(&mut self, label: u64) {
+        self.label = label;
+    }
+
+    fn shut_down(&mut self) -> bool {
+        self.shut_down = true;
+        true
+    }
+
     fn end(&mut self, name: Text<32>) -> bool {
+        if self.label != 0 {
+            return false;
+        }
         let running = self.children.iter().flatten().find_map(|child| {
             match (&child.state, child.file.name() == name.as_str()) {
                 (State::Running(process), true) => Some(process),
@@ -717,8 +739,13 @@ fn run() -> Result<(), Error> {
             Ok(Received::Call(caller)) => {
                 let mut requests = Requests {
                     children: &children,
+                    label: 0,
+                    shut_down: false,
                 };
                 interfaces::supervisor::answer_call(&mut requests, &mut message, caller)?;
+                if requests.shut_down {
+                    return Err(shut_down(&children, &system));
+                }
                 0
             }
             Err(Error::TimeOver) => 0,
@@ -752,6 +779,25 @@ fn run() -> Result<(), Error> {
     }
     println!("supervisor: all programs have ended");
     Ok(())
+}
+
+/// Ends all programs and switches the machine off. Returns only if that did not
+/// work, with the reason.
+fn shut_down(children: &[Option<Child>], system: &System) -> Error {
+    println!("supervisor: shutting down");
+    // Every write to a file is on the disk when it is answered, so nothing is lost
+    // when the programs end in the middle of their work.
+    for child in children.iter().flatten() {
+        if let State::Running(process) = &child.state {
+            let _ = process.end();
+        }
+    }
+    for child in children.iter().flatten() {
+        if let State::Running(process) = &child.state {
+            let _ = process.wait();
+        }
+    }
+    system.ports.power_off()
 }
 
 /// Looks whether a program that offers an interface still answers, and ends the one

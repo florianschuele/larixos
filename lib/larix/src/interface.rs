@@ -45,6 +45,7 @@ pub enum SystemCall {
     Time,
     LongestBlock,
     ProcessPriority,
+    PowerOff,
 }
 
 pub const HANDLE_SELF: u64 = 0;
@@ -308,6 +309,11 @@ pub fn port_write(ports: u64, port: u64, size: u64, value: u64) -> Result<(), Er
     unsafe { system_call(SystemCall::PortWrite, [ports, port, size, value]) }.map(drop)
 }
 
+pub fn power_off(ports: u64) -> Result<(), Error> {
+    // SAFETY: No addresses.
+    unsafe { system_call(SystemCall::PowerOff, [ports, 0, 0, 0]) }.map(drop)
+}
+
 pub fn interrupt_part(interrupts: u64, line: u64) -> Result<u64, Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::InterruptPart, [interrupts, line, 0, 0]) }
@@ -385,7 +391,7 @@ mod tests {
             .filter(|word| word.starts_with("SYSCALL_") && !word.contains(' '))
             .map(rust_name)
             .collect();
-        assert_eq!(names.len(), SystemCall::ProcessPriority as usize + 1);
+        assert_eq!(names.len(), SystemCall::PowerOff as usize + 1);
         for (number, name) in names.iter().enumerate() {
             // SAFETY: The line above has checked that this number exists.
             let call: SystemCall = unsafe { core::mem::transmute(number as u64) };

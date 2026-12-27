@@ -304,6 +304,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shutdown"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "supervisor"
 version = "0.1.0"
 dependencies = [

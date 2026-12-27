@@ -10,6 +10,7 @@
 #ifndef LARIX_DEVICE_H
 #define LARIX_DEVICE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "channel.h"
@@ -43,6 +44,9 @@ int64_t interrupts_part(const struct interrupts *interrupts, uint64_t line,
                         struct interrupts **part);
 
 // Read and write a value of 1, 2 or 4 bytes. Reading returns the value.
+// Whether these are all ports of the machine.
+bool ports_are_all(const struct ports *ports);
+
 int64_t ports_read(const struct ports *ports, uint64_t port, uint64_t size);
 int64_t ports_write(const struct ports *ports, uint64_t port, uint64_t size,
                     uint64_t value);

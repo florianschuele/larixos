@@ -1,0 +1,11 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The machine switches itself off, which ends the test.
+# QEMU ends by itself
+# Keys after: ^/> $
+# Keys: s h u t d o w n ret
+^supervisor: shutting down
+!^supervisor: .* has failed
+!cannot be switched off
+^The system is switched off
