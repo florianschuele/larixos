@@ -1,0 +1,33 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen, which has 1280 x 800 pixels.
+#
+# The terminal has its title bar at 48, 48. The window with the form opens later:
+# its title bar is at 80, 80, and it is the active one. What is typed goes into
+# its field. Ctrl+C copies the text of the field, and Enter adds it to the list.
+# Keys after: ^form: ready
+# Keys: p e a r ctrl-c ret
+#
+# The pointer starts in the middle of the screen. It takes the terminal by its
+# title bar and moves it 400 pixels to the right and 304 down, to 448, 352, so
+# that both windows are visible. The terminal is the active one now. Ctrl+V types
+# the copied text there.
+# Keys after: ^form: added pear$
+# Keys: mouse-move:-140:-344 mouse-button:1 mouse-move:400:304 mouse-button:0 wait:1 m a r k spc ctrl-v ret
+#
+# The mouse selects the word "mark" in the first line of the terminal, which
+# copies it. A click on the title bar of the form makes that one the active one,
+# and Ctrl+V adds the word to its field.
+# Keys after: ^mark: pear$
+# Keys: mouse-move:-426:16 mouse-button:1 mouse-move:28:0 mouse-button:0 mouse-move:-402:-288 mouse-button:1 mouse-button:0 wait:1 ctrl-v ret
+^terminal: ready
+^form: ready
+^form: added pear$
+^mark: pear$
+!WRONG RESULT
+@^          pear$
+@^          mark$
+@Add +or Enter$
+^form: added mark$

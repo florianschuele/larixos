@@ -243,6 +243,12 @@ larix_boot_test(terminal ALONE)
 # whose window is the active one.
 larix_boot_test(terminals IMAGE terminal ALONE)
 
+# A window with a field for text, a button and a list. Text is copied from its
+# field into a terminal, and from the terminal back into the field.
+larix_image(copy PROGRAMS
+    supervisor keyboard display windows console pci disk files pipes terminal form)
+larix_boot_test(copy ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

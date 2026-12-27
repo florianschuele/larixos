@@ -12,10 +12,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
+use alloc::string::String;
+
 use draw::{Area, Picture, plain_layout};
 use interfaces::windows::Client;
 use larix::protocol::{CallError, Text};
 use larix::{Channel, Memory, Rights};
+
+/// The longest text that can be copied from one window to another.
+const LARGEST_TEXT: usize = 1000;
 
 /// Why something with a window did not work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,6 +266,27 @@ impl Window {
         self.width = width;
         self.height = height;
         Ok(true)
+    }
+
+    /// Keeps a text for every program to paste, while this window is the active
+    /// one. Of a longer text, the first 1000 bytes are kept. Returns whether the
+    /// window service has taken it.
+    pub fn copy(&self, text: &str) -> Result<bool, Error> {
+        let mut data = [0; LARGEST_TEXT];
+        let mut count = text.len().min(LARGEST_TEXT);
+        while !text.is_char_boundary(count) {
+            count -= 1;
+        }
+        data[..count].copy_from_slice(&text.as_bytes()[..count]);
+        Ok(self.window.copy(count as u32, data)?)
+    }
+
+    /// Returns the text that was copied last, in whichever window. It is empty if
+    /// there is none, or if this window is not the active one.
+    pub fn paste(&self) -> Result<String, Error> {
+        let reply = self.window.paste()?;
+        let text = reply.data.get(..reply.count as usize).unwrap_or(&[]);
+        Ok(String::from(core::str::from_utf8(text).unwrap_or("")))
     }
 
     /// Removes the window from the screen.

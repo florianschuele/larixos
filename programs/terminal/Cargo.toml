@@ -12,6 +12,7 @@ publish.workspace = true
 larix.workspace = true
 draw.workspace = true
 interfaces.workspace = true
+keymap.workspace = true
 text.workspace = true
 unix.workspace = true
 window.workspace = true

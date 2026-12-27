@@ -15,6 +15,7 @@ members = [
     "lib/keymap",
     "lib/larix",
     "lib/text",
+    "lib/ui",
     "lib/unix",
     "lib/window",
     "programs/cat",
@@ -47,6 +48,7 @@ members = [
     "tests/programs/copier",
     "tests/programs/echo",
     "tests/programs/endless",
+    "tests/programs/form",
     "tests/programs/fragile",
     "tests/programs/grower",
     "tests/programs/keeper",
@@ -78,6 +80,7 @@ default-members = [
     "lib/keymap",
     "lib/larix",
     "lib/text",
+    "lib/ui",
     "lib/unix",
     "lib/window",
     "programs/cat",
@@ -110,6 +113,7 @@ default-members = [
     "tests/programs/copier",
     "tests/programs/echo",
     "tests/programs/endless",
+    "tests/programs/form",
     "tests/programs/fragile",
     "tests/programs/grower",
     "tests/programs/keeper",
@@ -141,6 +145,7 @@ interfaces = { path = "lib/interfaces" }
 keymap = { path = "lib/keymap" }
 larix = { path = "lib/larix" }
 text = { path = "lib/text" }
+ui = { path = "lib/ui" }
 unix = { path = "lib/unix" }
 window = { path = "lib/window" }
 

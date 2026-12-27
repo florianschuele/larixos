@@ -185,9 +185,11 @@ What is planned:
 - **Windows:** each window is shared memory that its program fills. The window service in `services/windows` copies the windows onto the screen, draws their title bars and borders, and moves, resizes and closes them. Windows lie on top of each other.
 - **Input:** the driver for the keyboard controller also drives a PS/2 mouse, and reports keys that go down and up. A library turns keys into characters. The window service sends input to the active window only.
 - **Rights:** a program sees the pixels of its own windows only. Reading the whole screen needs a handle of its own ([D9](decisions/D09-security-model.md)).
-- **Libraries:** `lib/draw` for pixels and text, `lib/window` for windows and input, and `lib/ui` for buttons, lists and fields for text. All are our own and written in Rust.
+- **Libraries:** `lib/draw` for pixels and text, `lib/window` for windows and input, and `lib/ui` for buttons, lists and fields for text. All are our own and written in Rust. `lib/text` has the rules of a console: the line that is typed and text in rows and columns. The console of the system and every terminal use it.
 - **Restart:** after a restart of the window service, the library creates the windows of a program again and draws them. After a restart of the driver for the screen, the window service draws everything again.
-- **Terminal:** a program with a window, which offers the interface of the console to the programs that it starts. Any number of terminals can run.
+- **Terminal:** a program with a window, which offers the interface of the console to the programs that it starts. Any number of terminals can run. Where there are windows, the console of the system shows its text on the serial port only.
+- **Copying text:** the window service keeps the text that was copied last. Only the program of the active window can set it or fetch it.
+- **Windows of ended programs:** the window service removes the windows of a program that has ended without closing them. It notices that because a notification to that program fails.
 
 ## CPU support
 

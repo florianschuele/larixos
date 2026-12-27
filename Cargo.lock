@@ -137,6 +137,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "form"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "larix",
+ "ui",
+ "window",
+]
+
+[[package]]
 name = "fragile"
 version = "0.1.0"
 dependencies = [
@@ -421,6 +431,7 @@ version = "0.1.0"
 dependencies = [
  "draw",
  "interfaces",
+ "keymap",
  "larix",
  "text",
  "unix",
@@ -451,6 +462,15 @@ version = "0.1.0"
 dependencies = [
  "larix",
  "unix",
+]
+
+[[package]]
+name = "ui"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "keymap",
+ "window",
 ]
 
 [[package]]

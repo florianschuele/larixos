@@ -1,0 +1,18 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "ui"
+description = "The parts of a window: labels, buttons, fields for text and lists"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+draw.workspace = true
+keymap.workspace = true
+window.workspace = true
+
+[lints]
+workspace = true

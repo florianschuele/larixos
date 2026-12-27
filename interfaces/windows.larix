@@ -87,3 +87,20 @@ request 7 take_event
         a: i32
         b: i32
         c: u32
+
+# Keeps up to 1000 bytes of text, which a program has copied, for every program to
+# paste. Only the program of the active window can do this, and only that one can
+# fetch the text with "paste": a program in the background neither changes nor
+# reads what the person has copied.
+request 8 copy
+    count: u32
+    data: bytes 1000
+    reply
+        done: bool
+
+# Returns the text that was copied last, which can be empty.
+request 9 paste
+    reply
+        done: bool
+        count: u32
+        data: bytes 1000

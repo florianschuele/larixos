@@ -21,7 +21,7 @@ use core::time::Duration;
 
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
 use interfaces::windows::{
-    CreateReply, NextEventReply, ResizeReply, Service, TakeEventReply, serve,
+    CreateReply, NextEventReply, PasteReply, ResizeReply, Service, TakeEventReply, serve,
 };
 use interfaces::{display, keyboard, mouse};
 use larix::protocol::Text;
@@ -73,6 +73,8 @@ const ACTIVE: u8 = 4;
 const SIZE: u8 = 5;
 
 const LEFT_BUTTON: u8 = 1;
+/// The longest text that can be copied from one window to another.
+const LARGEST_TEXT: usize = 1000;
 
 /// How often the service looks whether the programs of its windows still run.
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(1);
@@ -90,6 +92,10 @@ struct Event {
     a: i32,
     b: i32,
     c: u32,
+    /// It tells only where the mouse is now, with the buttons as they were. A
+    /// later one of this kind can take its place. The place at which a button
+    /// went down or came up is never replaced.
+    only_moved: bool,
 }
 
 struct Window {
@@ -111,6 +117,19 @@ struct Window {
     /// The notification did not arrive, because the program of the window has
     /// ended. The window is removed soon.
     gone: bool,
+}
+
+impl Event {
+    /// Something that happens to a window and has one value at most.
+    const fn new(kind: u8, a: i32) -> Event {
+        Event {
+            kind,
+            a,
+            b: 0,
+            c: 0,
+            only_moved: false,
+        }
+    }
 }
 
 impl Window {
@@ -176,9 +195,7 @@ impl Window {
             self.gone |= watcher.notify(*bits).is_err();
         }
         let last = self.events[..self.event_count].last_mut();
-        if let Some(last) =
-            last.filter(|last| last.kind == MOUSE && event.kind == MOUSE && last.c == event.c)
-        {
+        if let Some(last) = last.filter(|last| last.only_moved && event.only_moved) {
             *last = event;
             return;
         }
@@ -217,6 +234,9 @@ struct Windows {
     /// The window to which the mouse gives another size at the moment, how far
     /// the pointer is from its lower right corner, and the size so far.
     sizing: Option<(usize, i32, i32, u32, u32)>,
+    /// The text that was copied last.
+    copied: [u8; LARGEST_TEXT],
+    copied_count: usize,
     /// When the service has looked the last time whether the programs of its
     /// windows still run.
     looked: Duration,
@@ -347,6 +367,11 @@ impl Windows {
         self.order[..self.count].iter().rev().find(hit).copied()
     }
 
+    /// Whether the current request is about the active window.
+    fn current_is_active(&self) -> bool {
+        self.current.is_some() && self.current == self.active()
+    }
+
     fn active(&self) -> Option<usize> {
         self.count.checked_sub(1).map(|top| self.order[top])
     }
@@ -365,12 +390,7 @@ impl Windows {
         self.order[self.count - 1] = place;
         for (changed, now) in [(before, 0), (Some(place), 1)] {
             if let Some(window) = changed.and_then(|place| self.windows[place].as_mut()) {
-                window.tell(Event {
-                    kind: ACTIVE,
-                    a: now,
-                    b: 0,
-                    c: 0,
-                });
+                window.tell(Event::new(ACTIVE, now));
                 let area = window.area();
                 self.show(area);
             }
@@ -397,12 +417,7 @@ impl Windows {
         self.show(window.area());
         // The window below is the active one now.
         if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
-            window.tell(Event {
-                kind: ACTIVE,
-                a: 1,
-                b: 0,
-                c: 0,
-            });
+            window.tell(Event::new(ACTIVE, 1));
             let area = window.area();
             self.show(area);
         }
@@ -417,18 +432,14 @@ impl Windows {
         let (x, y) = self.pointer;
         let pressed = buttons & !self.buttons & LEFT_BUTTON != 0;
         let released = self.buttons & !buttons & LEFT_BUTTON != 0;
+        let only_moved = buttons == self.buttons;
         self.buttons = buttons;
 
         if pressed && let Some(place) = self.window_at(x, y) {
             self.raise(place);
             if let Some(window) = &mut self.windows[place] {
                 if window.close_box().contains(x, y) {
-                    window.tell(Event {
-                        kind: CLOSE,
-                        a: 0,
-                        b: 0,
-                        c: 0,
-                    });
+                    window.tell(Event::new(CLOSE, 0));
                 } else if window.title_bar().contains(x, y) {
                     self.moving = Some((place, x - window.left, y - window.top));
                 } else if window.grip().contains(x, y) {
@@ -452,6 +463,7 @@ impl Windows {
                         a: width as i32,
                         b: height as i32,
                         c: 0,
+                        only_moved: false,
                     });
                 }
                 let frame = window.area_with(width, height);
@@ -501,6 +513,7 @@ impl Windows {
                     a: x - inside.left,
                     b: y - inside.top,
                     c: buttons.into(),
+                    only_moved,
                 });
             }
         }
@@ -540,6 +553,7 @@ impl Windows {
                     a: key.key.into(),
                     b: key.down.into(),
                     c: 0,
+                    only_moved: false,
                 });
             }
         }
@@ -600,12 +614,7 @@ impl Service for Windows {
             title,
             content,
             next: None,
-            events: [Event {
-                kind: 0,
-                a: 0,
-                b: 0,
-                c: 0,
-            }; MOST_EVENTS],
+            events: [Event::new(0, 0); MOST_EVENTS],
             event_count: 0,
             watcher: None,
             gone: false,
@@ -616,12 +625,7 @@ impl Service for Windows {
         let below = self.count.checked_sub(2).map(|level| self.order[level]);
         for (changed, now) in [(below, 0), (Some(place), 1)] {
             if let Some(window) = changed.and_then(|place| self.windows[place].as_mut()) {
-                window.tell(Event {
-                    kind: ACTIVE,
-                    a: now,
-                    b: 0,
-                    c: 0,
-                });
+                window.tell(Event::new(ACTIVE, now));
                 let area = window.area();
                 self.show(area);
             }
@@ -704,6 +708,25 @@ impl Service for Windows {
             a: event.as_ref().map_or(0, |event| event.a),
             b: event.as_ref().map_or(0, |event| event.b),
             c: event.as_ref().map_or(0, |event| event.c),
+        }
+    }
+
+    fn copy(&mut self, count: u32, data: [u8; LARGEST_TEXT]) -> bool {
+        let text = data.get(..count as usize);
+        let (Some(text), true) = (text, self.current_is_active()) else {
+            return false;
+        };
+        self.copied[..text.len()].copy_from_slice(text);
+        self.copied_count = text.len();
+        true
+    }
+
+    fn paste(&mut self) -> PasteReply {
+        let done = self.current_is_active();
+        PasteReply {
+            done,
+            count: if done { self.copied_count as u32 } else { 0 },
+            data: if done { self.copied } else { [0; LARGEST_TEXT] },
         }
     }
 
@@ -807,6 +830,8 @@ fn run() -> Result<(), Error> {
         buttons: 0,
         moving: None,
         sizing: None,
+        copied: [0; LARGEST_TEXT],
+        copied_count: 0,
         looked: Duration::ZERO,
         current: None,
         by_service_handle: false,

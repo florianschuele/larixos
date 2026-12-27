@@ -12,6 +12,8 @@
 //!   K       erases from the position to the end of the line
 //! Every other sequence of this form is left out.
 
+use alloc::string::String;
+
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture};
 
 /// A larger screen shows text only in this many columns and rows.
@@ -44,6 +46,9 @@ pub struct TextScreen {
     number_count: usize,
     /// The part of the picture that was drawn into since somebody has asked.
     changed: Area,
+    /// The first and the last place of the text that is selected, counted row by
+    /// row from the upper left corner. It is shown with the colours exchanged.
+    selected: Option<(usize, usize)>,
 }
 
 impl TextScreen {
@@ -59,7 +64,72 @@ impl TextScreen {
             numbers: [0; 2],
             number_count: 0,
             changed: Area::new(0, 0, 0, 0),
+            selected: None,
         }
+    }
+
+    /// The place of the character at a pixel of the picture, counted row by row.
+    fn place_at(&self, x: i32, y: i32) -> usize {
+        let column = (x.max(0) as u32 / FONT_WIDTH) as usize;
+        let row = (y.max(0) as u32 / FONT_HEIGHT) as usize;
+        row.min(self.rows.saturating_sub(1)) * self.columns
+            + column.min(self.columns.saturating_sub(1))
+    }
+
+    /// Draws the places whose selection changes between two selections.
+    fn draw_selection(&mut self, picture: &mut Picture, old: Option<(usize, usize)>) {
+        let inside = |range: Option<(usize, usize)>, place: usize| {
+            range.is_some_and(|(first, last)| (first..=last).contains(&place))
+        };
+        for place in 0..self.rows * self.columns {
+            if inside(old, place) != inside(self.selected, place) {
+                self.draw(picture, place / self.columns, place % self.columns);
+            }
+        }
+    }
+
+    /// Selects the text from the character at one pixel of the picture to the
+    /// character at another one, row by row, in place of what was selected before.
+    pub fn select(&mut self, picture: &mut Picture, from: (i32, i32), to: (i32, i32)) {
+        if self.columns == 0 || self.rows == 0 {
+            return;
+        }
+        let (from, to) = (self.place_at(from.0, from.1), self.place_at(to.0, to.1));
+        let old = self.selected.replace((from.min(to), from.max(to)));
+        self.draw_selection(picture, old);
+    }
+
+    /// Selects nothing any more.
+    pub fn unselect(&mut self, picture: &mut Picture) {
+        let old = self.selected.take();
+        self.draw_selection(picture, old);
+    }
+
+    /// The text that is selected. The spaces at the end of a row are left out, and
+    /// a new line starts where the selection goes on in the next row.
+    pub fn selected_text(&self) -> String {
+        let mut text = String::new();
+        let Some((first, last)) = self.selected else {
+            return text;
+        };
+        let last = last.min((self.rows * self.columns).saturating_sub(1));
+        let mut spaces = 0;
+        for place in first..=last {
+            let (row, column) = (place / self.columns, place % self.columns);
+            if column == 0 && place != first {
+                text.push('\n');
+                spaces = 0;
+            }
+            match self.text[row][column] {
+                b' ' => spaces += 1,
+                character => {
+                    text.extend(core::iter::repeat_n(' ', spaces));
+                    spaces = 0;
+                    text.push(char::from(character));
+                }
+            }
+        }
+        text
     }
 
     /// How many columns and rows of text there are.
@@ -77,13 +147,16 @@ impl TextScreen {
     fn draw(&mut self, picture: &mut Picture, row: usize, column: usize) {
         let left = (column as u32 * FONT_WIDTH) as i32;
         let top = (row as u32 * FONT_HEIGHT) as i32;
-        picture.character(
-            left,
-            top,
-            self.text[row][column],
-            Color::WHITE,
-            Color::BLACK,
-        );
+        let place = row * self.columns + column;
+        let selected = self
+            .selected
+            .is_some_and(|(first, last)| (first..=last).contains(&place));
+        let (color, behind) = if selected {
+            (Color::BLACK, Color::WHITE)
+        } else {
+            (Color::WHITE, Color::BLACK)
+        };
+        picture.character(left, top, self.text[row][column], color, behind);
         let cell = Area::new(left, top, FONT_WIDTH, FONT_HEIGHT);
         self.changed = self.changed.around(&cell);
     }
