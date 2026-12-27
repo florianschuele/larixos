@@ -15,7 +15,7 @@
 use draw::{Area, Picture, plain_layout};
 use interfaces::windows::Client;
 use larix::protocol::{CallError, Text};
-use larix::{Channel, Memory};
+use larix::{Channel, Memory, Rights};
 
 /// Why something with a window did not work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +87,8 @@ pub struct Window {
     title: Text<64>,
     width: u32,
     height: u32,
+    /// Where the notifications about the window go, if the program wants them.
+    watcher: Option<(Channel, u64)>,
 }
 
 /// Asks the service for a window. Returns the handle for it and its picture.
@@ -121,6 +123,7 @@ impl Window {
             title,
             width,
             height,
+            watcher: None,
         })
     }
 
@@ -145,44 +148,92 @@ impl Window {
         self.show_part(self.picture.area())
     }
 
+    /// The window service has started again and has forgotten the window: creates
+    /// it again, and asks again for the notifications.
+    fn create_again(&mut self) -> Result<Event, Error> {
+        let (window, picture) = create(&self.service, self.title, self.width, self.height)?;
+        self.window = window;
+        self.picture = picture;
+        if let Some((watcher, bits)) = &self.watcher {
+            let rights = Rights::NOTIFY | Rights::GIVE;
+            self.window
+                .watch(Some(watcher.handle().copy(rights)?), *bits)?;
+        }
+        Ok(Event::DrawAgain)
+    }
+
+    /// Turns what the service tells into an event. Returns `None` for what is not
+    /// for the program.
+    fn event(&mut self, kind: u8, a: i32, b: i32, c: u32) -> Result<Option<Event>, Error> {
+        Ok(match kind {
+            1 => Some(Event::Key {
+                number: a as u16,
+                down: b != 0,
+            }),
+            2 => Some(Event::Mouse {
+                x: a,
+                y: b,
+                buttons: c,
+            }),
+            3 => Some(Event::Close),
+            4 => Some(Event::Active(a != 0)),
+            5 => {
+                let (Ok(width), Ok(height)) = (u32::try_from(a), u32::try_from(b)) else {
+                    return Ok(None);
+                };
+                self.resize(width, height)?.then_some(Event::DrawAgain)
+            }
+            // A newer service can know more than this library.
+            _ => None,
+        })
+    }
+
     /// Waits for the next thing that happens to the window.
     pub fn next_event(&mut self) -> Result<Event, Error> {
         loop {
             let reply = self.window.next_event()?;
             if !reply.done {
-                // The window service has started again and has forgotten the window.
-                let (window, picture) = create(&self.service, self.title, self.width, self.height)?;
-                self.window = window;
-                self.picture = picture;
-                return Ok(Event::DrawAgain);
+                return self.create_again();
             }
-            match reply.kind {
-                1 => {
-                    return Ok(Event::Key {
-                        number: reply.a as u16,
-                        down: reply.b != 0,
-                    });
-                }
-                2 => {
-                    return Ok(Event::Mouse {
-                        x: reply.a,
-                        y: reply.b,
-                        buttons: reply.c,
-                    });
-                }
-                3 => return Ok(Event::Close),
-                4 => return Ok(Event::Active(reply.a != 0)),
-                5 => {
-                    let (Ok(width), Ok(height)) = (u32::try_from(reply.a), u32::try_from(reply.b))
-                    else {
-                        continue;
-                    };
-                    if self.resize(width, height)? {
-                        return Ok(Event::DrawAgain);
-                    }
-                }
-                // A newer service can know more than this library.
-                _ => {}
+            if let Some(event) = self.event(reply.kind, reply.a, reply.b, reply.c)? {
+                return Ok(event);
+            }
+        }
+    }
+
+    /// Asks for a notification with these bits into a channel whenever something
+    /// happens to the window. For a program that cannot wait in
+    /// [`next_event`](Window::next_event), because it receives messages of others
+    /// in this channel. It then fetches what has happened with
+    /// [`take_event`](Window::take_event).
+    pub fn watch(&mut self, channel: &Channel, bits: u64) -> Result<(), Error> {
+        let rights = Rights::NOTIFY | Rights::GIVE;
+        let watcher = Channel::from(channel.handle().copy(rights)?);
+        // A service that has started again is asked when the window is created
+        // again.
+        self.window
+            .watch(Some(watcher.handle().copy(rights)?), bits)?;
+        self.watcher = Some((watcher, bits));
+        Ok(())
+    }
+
+    /// Returns the next thing that has happened to the window, or `None` if there
+    /// is nothing. It never waits.
+    ///
+    /// No notification tells that the window service has started again. A program
+    /// that only waits for notifications calls this from time to time, so that
+    /// its window comes back.
+    pub fn take_event(&mut self) -> Result<Option<Event>, Error> {
+        loop {
+            let reply = self.window.take_event()?;
+            if !reply.done {
+                return self.create_again().map(Some);
+            }
+            if reply.kind == 0 {
+                return Ok(None);
+            }
+            if let Some(event) = self.event(reply.kind, reply.a, reply.b, reply.c)? {
+                return Ok(Some(event));
             }
         }
     }

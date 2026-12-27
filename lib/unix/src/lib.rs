@@ -28,7 +28,7 @@ pub use directory::{LONGEST_PATH, change_directory, current_directory};
 pub use file::{
     Directory, File, ProcessEntry, append, console_raw, create, create_directory, end_process,
     errors, input, list, open, output, pipe, process_after, remove, remove_directory, rename,
-    shut_down, take_keys, watch_interrupt,
+    shut_down, take_keys, watch_interrupt, window_service,
 };
 pub use lines::{LONGEST_LINE, Lines};
 pub use print::{print, print_error};

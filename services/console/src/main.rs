@@ -40,7 +40,8 @@ const SCREEN_IS_NEW: u64 = 2;
 /// given the screen away then and draws nothing on it any more.
 struct Output {
     display: display::Client,
-    screen: Option<TextScreen>,
+    /// The text on the screen, and the screen to draw it on.
+    screen: Option<(TextScreen, Picture)>,
 }
 
 impl Output {
@@ -62,21 +63,26 @@ impl Output {
 
     /// Starts to use the screen, or draws the text again on a screen that is new.
     fn connect(&mut self) {
-        let Some(picture) = self.picture() else {
+        let Some(mut new) = self.picture() else {
             return;
         };
         match &mut self.screen {
-            Some(screen) => screen.draw_again(picture),
-            None => self.screen = Some(TextScreen::new(picture)),
+            Some((text, picture)) => {
+                text.draw_again(&mut new);
+                *picture = new;
+            }
+            None => self.screen = Some((TextScreen::new(&new), new)),
         }
     }
 
     fn show(&mut self, bytes: &[u8]) {
         print_bytes(bytes);
-        if let Some(screen) = &mut self.screen {
+        if let Some((text, picture)) = &mut self.screen {
             for byte in bytes {
-                screen.put(*byte);
+                text.put(picture, *byte);
             }
+            // Nobody has to be told about what has changed on the screen itself.
+            let _ = text.take_changed();
         }
     }
 }

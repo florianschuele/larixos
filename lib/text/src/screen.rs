@@ -12,7 +12,7 @@
 //!   K       erases from the position to the end of the line
 //! Every other sequence of this form is left out.
 
-use draw::{Color, FONT_HEIGHT, FONT_WIDTH, Picture};
+use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture};
 
 /// A larger screen shows text only in this many columns and rows.
 const MOST_COLUMNS: usize = 160;
@@ -28,8 +28,10 @@ enum State {
 }
 
 /// Text in rows and columns on a picture, with a position that moves on.
+///
+/// The picture belongs to the program, which hands it over for everything that
+/// draws: the screen, or the inside of a window.
 pub struct TextScreen {
-    picture: Picture,
     columns: usize,
     rows: usize,
     column: usize,
@@ -40,55 +42,80 @@ pub struct TextScreen {
     state: State,
     numbers: [usize; 2],
     number_count: usize,
+    /// The part of the picture that was drawn into since somebody has asked.
+    changed: Area,
 }
 
 impl TextScreen {
-    /// Text on an empty picture.
-    pub fn new(picture: Picture) -> TextScreen {
+    /// Text for an empty picture of this size.
+    pub fn new(picture: &Picture) -> TextScreen {
         TextScreen {
             columns: ((picture.width() / FONT_WIDTH) as usize).min(MOST_COLUMNS),
             rows: ((picture.height() / FONT_HEIGHT) as usize).min(MOST_ROWS),
-            picture,
             column: 0,
             row: 0,
             text: [[b' '; MOST_COLUMNS]; MOST_ROWS],
             state: State::Text,
             numbers: [0; 2],
             number_count: 0,
+            changed: Area::new(0, 0, 0, 0),
         }
     }
 
-    fn draw(&mut self, row: usize, column: usize) {
-        self.picture.character(
-            (column as u32 * FONT_WIDTH) as i32,
-            (row as u32 * FONT_HEIGHT) as i32,
+    /// How many columns and rows of text there are.
+    pub fn size(&self) -> (usize, usize) {
+        (self.columns, self.rows)
+    }
+
+    /// Returns the part of the picture that was drawn into since the last time,
+    /// which can be empty. A program whose picture is a window tells the window
+    /// service about it.
+    pub fn take_changed(&mut self) -> Area {
+        core::mem::replace(&mut self.changed, Area::new(0, 0, 0, 0))
+    }
+
+    fn draw(&mut self, picture: &mut Picture, row: usize, column: usize) {
+        let left = (column as u32 * FONT_WIDTH) as i32;
+        let top = (row as u32 * FONT_HEIGHT) as i32;
+        picture.character(
+            left,
+            top,
             self.text[row][column],
             Color::WHITE,
             Color::BLACK,
         );
+        let cell = Area::new(left, top, FONT_WIDTH, FONT_HEIGHT);
+        self.changed = self.changed.around(&cell);
     }
 
-    fn set(&mut self, row: usize, column: usize, character: u8) {
+    fn set(&mut self, picture: &mut Picture, row: usize, column: usize, character: u8) {
         if self.text[row][column] != character {
             self.text[row][column] = character;
-            self.draw(row, column);
+            self.draw(picture, row, column);
         }
     }
 
-    /// Draws the same text on another picture, which is empty: the screen after its
-    /// driver has started again.
-    pub fn draw_again(&mut self, picture: Picture) {
-        self.picture = picture;
+    /// Draws the same text on another picture, whatever that shows: the screen
+    /// after its driver has started again, or a window that is new or has another
+    /// size. Text for which a smaller picture has no room is left out, and comes
+    /// back on a larger one.
+    pub fn draw_again(&mut self, picture: &mut Picture) {
+        self.columns = ((picture.width() / FONT_WIDTH) as usize).min(MOST_COLUMNS);
+        self.rows = ((picture.height() / FONT_HEIGHT) as usize).min(MOST_ROWS);
+        self.row = self.row.min(self.rows.saturating_sub(1));
+        self.column = self.column.min(self.columns);
+        picture.fill(picture.area(), Color::BLACK);
+        self.changed = picture.area();
         for row in 0..self.rows {
             for column in 0..self.columns {
                 if self.text[row][column] != b' ' {
-                    self.draw(row, column);
+                    self.draw(picture, row, column);
                 }
             }
         }
     }
 
-    fn new_line(&mut self) {
+    fn new_line(&mut self, picture: &mut Picture) {
         self.column = 0;
         if self.row + 1 < self.rows {
             self.row += 1;
@@ -101,13 +128,13 @@ impl TextScreen {
                 } else {
                     b' '
                 };
-                self.set(row, column, below);
+                self.set(picture, row, column, below);
             }
         }
     }
 
     /// Carries out a sequence, whose last character says what it does.
-    fn finish_sequence(&mut self, last: u8) {
+    fn finish_sequence(&mut self, picture: &mut Picture, last: u8) {
         match last {
             b'H' => {
                 let wanted = |number: usize| number.saturating_sub(1);
@@ -117,13 +144,13 @@ impl TextScreen {
             b'J' if self.number_count >= 1 && self.numbers[0] == 2 => {
                 for row in 0..self.rows {
                     for column in 0..self.columns {
-                        self.set(row, column, b' ');
+                        self.set(picture, row, column, b' ');
                     }
                 }
             }
             b'K' => {
                 for column in self.column..self.columns {
-                    self.set(self.row, column, b' ');
+                    self.set(picture, self.row, column, b' ');
                 }
             }
             _ => {}
@@ -131,7 +158,7 @@ impl TextScreen {
     }
 
     /// Takes a character of a sequence. Returns false if it is normal text.
-    fn in_sequence(&mut self, character: u8) -> bool {
+    fn in_sequence(&mut self, picture: &mut Picture, character: u8) -> bool {
         match (&self.state, character) {
             (State::Text, ESCAPE) => self.state = State::AfterEscape,
             (State::Text, _) => return false,
@@ -156,7 +183,7 @@ impl TextScreen {
             (State::InSequence, b' '..=b'?') => {}
             (State::InSequence, _) => {
                 self.state = State::Text;
-                self.finish_sequence(character);
+                self.finish_sequence(picture, character);
             }
         }
         true
@@ -165,12 +192,12 @@ impl TextScreen {
     /// Shows one more character. The byte 10 starts a new line, and the byte 8 goes
     /// back by one character, if needed to the end of the line above, and erases
     /// nothing.
-    pub fn put(&mut self, character: u8) {
-        if self.columns == 0 || self.rows == 0 || self.in_sequence(character) {
+    pub fn put(&mut self, picture: &mut Picture, character: u8) {
+        if self.columns == 0 || self.rows == 0 || self.in_sequence(picture, character) {
             return;
         }
         match character {
-            b'\n' => self.new_line(),
+            b'\n' => self.new_line(picture),
             8 => {
                 if self.column > 0 {
                     self.column -= 1;
@@ -181,9 +208,9 @@ impl TextScreen {
             }
             character => {
                 if self.column == self.columns {
-                    self.new_line();
+                    self.new_line(picture);
                 }
-                self.set(self.row, self.column, character);
+                self.set(picture, self.row, self.column, character);
                 self.column += 1;
             }
         }

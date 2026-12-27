@@ -92,7 +92,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 29] = [
+const PLANS: [Plan; 30] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -433,6 +433,19 @@ const PLANS: [Plan; 29] = [
         screen: false,
     },
     Plan {
+        name: "terminal",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: true,
+        stays_on: false,
+        screen: false,
+    },
+    Plan {
         name: "blocks",
         ports: None,
         lines: &[],
@@ -571,6 +584,11 @@ impl System {
                 }
             }
             process.give_labelled(&self.events, rights, AT_CONSOLE)?;
+            // The last one, so that the places before it are the same on a system
+            // without windows.
+            if let Some(channel) = self.channel("windows") {
+                process.give(channel.handle(), rights)?;
+            }
         }
         // This program does not keep the handles for the device: a line is free
         // again only when no handle for it is left.
@@ -587,7 +605,15 @@ impl System {
             let rights = Rights::RECEIVE | Rights::NOTIFY | Rights::CALL | Rights::GIVE;
             process.give(channel.handle(), rights)?;
         }
+        // Where there are windows, the screen belongs to the window service. The
+        // console then shows its text on the serial port only, as it does without
+        // a driver for the screen. The screen is the last service that it calls, so
+        // the places of its other handles stay.
+        let has_windows = self.channel("windows").is_some();
         for &(service, label) in plan.calls {
+            if has_windows && name == "console" && service == "display" {
+                continue;
+            }
             if let Some(channel) = self.channel(service) {
                 match label {
                     0 => process.give(channel.handle(), Rights::CALL)?,

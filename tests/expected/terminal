@@ -1,0 +1,22 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen.
+#
+# A terminal in a window runs a shell. Its text is on the screen only: the inside
+# of the window starts at the seventh column. The program "mark" writes to the
+# serial port, so that the test sees when the commands are done. The test waits
+# before it types the next command, so that this one is not shown in the middle of
+# what the last one writes.
+# Keys after: ^terminal: ready
+# Keys: l s spc shift-backslash spc g r e p spc t x t spc shift-dot spc o u t ret wait:3 c a t spc o u t ret wait:3 m a r k spc d o n e ret
+^windows: ready
+^terminal: ready
+!^supervisor: terminal
+@^      Terminal
+@^      /> ls \| grep txt > out$
+@^      /> cat out$
+@^      hello\.txt$
+@^      /> mark done$
+^mark: done$

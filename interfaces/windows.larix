@@ -67,3 +67,23 @@ request 5 resize
     reply
         done: bool
         pixels: handle read write
+
+# Asks for a notification with these bits whenever something happens to the window.
+# A program that cannot wait in "next_event", because it also answers requests of
+# others, then fetches what has happened with "take_event". Only the last program
+# that has asked gets the notification.
+request 6 watch
+    watcher: handle notify
+    bits: u64
+    reply
+        done: bool
+
+# The same as "next_event", but it never waits: if nothing has happened, it returns
+# the kind 0.
+request 7 take_event
+    reply
+        done: bool
+        kind: u8
+        a: i32
+        b: i32
+        c: u32

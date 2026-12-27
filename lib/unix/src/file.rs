@@ -18,6 +18,7 @@ const ERRORS: u64 = 3;
 pub(crate) const FILE_SERVICE: u64 = 4;
 pub(crate) const PIPE_SERVICE: u64 = 5;
 pub(crate) const SUPERVISOR: u64 = 6;
+pub(crate) const WINDOW_SERVICE: u64 = 7;
 
 /// The largest piece that fits into one request.
 const LARGEST_PIECE: usize = 1000;
@@ -49,6 +50,13 @@ impl File {
             position: 0,
             shared: None,
         }
+    }
+
+    /// Something that answers the requests of files behind this handle. A terminal
+    /// makes the input and the output of its shell from a channel of its own
+    /// like this.
+    pub fn from_handle(handle: Handle) -> File {
+        File::opened(handle)
     }
 
     fn standard(place: u64, position: &'static AtomicU64) -> File {
@@ -330,6 +338,12 @@ pub fn watch_interrupt(channel: &Channel, bits: u64) -> Result<(), Error> {
         true => Ok(()),
         false => Err(Error::Refused),
     }
+}
+
+/// The channel that leads to the window service (D16), for a program that wants a
+/// window. On a system without windows, every request through it fails.
+pub fn window_service() -> Channel {
+    Channel::from(Handle::from_start(WINDOW_SERVICE))
 }
 
 /// Asks the supervisor to end all programs and to switch the machine off. If that

@@ -312,6 +312,15 @@ const SERVICE_END: &str =
         fn stopped(&self) -> bool {
             false
         }
+
+        /// How long the service waits for a message at most. Without a limit, it
+        /// waits as long as it takes.
+        fn longest_wait(&self) -> Option<core::time::Duration> {
+            None
+        }
+
+        /// Called when no message has arrived in that time.
+        fn nothing_arrived(&mut self) {}
     }
 
 ";
@@ -325,9 +334,11 @@ const SERVE: &str =
         // their handles and with their requests.
         let mut waiting = [const { None }; protocol::MOST_WAITING];
         while !service.stopped() {
-            match channel.receive(&mut message, None)? {
-                Received::Notification(bits) => service.notified(bits),
-                Received::Call(caller) => {
+            match channel.receive(&mut message, service.longest_wait()) {
+                Err(Error::TimeOver) => service.nothing_arrived(),
+                Err(error) => return Err(error),
+                Ok(Received::Notification(bits)) => service.notified(bits),
+                Ok(Received::Call(caller)) => {
                     let label = message.label();
                     service.caller(label);
                     let mut reply = Writer::new();

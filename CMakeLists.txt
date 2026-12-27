@@ -115,7 +115,7 @@ find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin REQUIRED)
 set(LARIX_RUST_PROGRAMS
     hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile
     tester blocks reader keeper copier breaker reopener pipes piper console liner launcher
-    teller shell cat ls grep cp rm mv mkdir rmdir shutdown ps kill top display pointer grower windows painter-a painter-b shaker
+    teller shell cat ls grep cp rm mv mkdir rmdir shutdown ps kill top display pointer grower windows painter-a painter-b shaker terminal mark
     scripter endless relay chain)
 set(rust_copies "")
 set(rust_files "")
@@ -175,7 +175,8 @@ set(LARIX_PROGRAMS_ON_DISK
     ${LARIX_PROGRAMS_DIR}/endless ${LARIX_PROGRAMS_DIR}/cdemo ${LARIX_PROGRAMS_DIR}/cp
     ${LARIX_PROGRAMS_DIR}/rm ${LARIX_PROGRAMS_DIR}/mkdir ${LARIX_PROGRAMS_DIR}/rmdir
     ${LARIX_PROGRAMS_DIR}/shutdown ${LARIX_PROGRAMS_DIR}/ps ${LARIX_PROGRAMS_DIR}/kill
-    ${LARIX_PROGRAMS_DIR}/top ${LARIX_PROGRAMS_DIR}/mv)
+    ${LARIX_PROGRAMS_DIR}/top ${LARIX_PROGRAMS_DIR}/mv ${LARIX_PROGRAMS_DIR}/terminal
+    ${LARIX_PROGRAMS_DIR}/mark)
 add_custom_command(
     OUTPUT ${LARIX_DATA_DISK}
     COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.py ${LARIX_DATA_DISK}

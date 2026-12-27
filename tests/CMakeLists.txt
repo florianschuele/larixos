@@ -233,6 +233,12 @@ larix_image(windows-again PROGRAMS
     supervisor keyboard display windows painter-a painter-b shaker)
 larix_boot_test(windows-again ALONE)
 
+# A terminal in a window runs a shell from the disk. The shell connects programs
+# with a pipe and sends their output into a file, as it does at the console.
+larix_image(terminal PROGRAMS
+    supervisor keyboard display windows console pci disk files pipes terminal)
+larix_boot_test(terminal ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

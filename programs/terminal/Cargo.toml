@@ -1,0 +1,26 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larix.workspace = true
+draw.workspace = true
+interfaces.workspace = true
+text.workspace = true
+unix.workspace = true
+window.workspace = true
+
+[lints]
+workspace = true
+
+# There is no test framework without an operating system underneath.
+[[bin]]
+name = "terminal"
+test = false
+bench = false

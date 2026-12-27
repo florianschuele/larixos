@@ -18,7 +18,9 @@
 #![forbid(unsafe_code)]
 
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
-use interfaces::windows::{CreateReply, NextEventReply, ResizeReply, Service, serve};
+use interfaces::windows::{
+    CreateReply, NextEventReply, ResizeReply, Service, TakeEventReply, serve,
+};
 use interfaces::{display, keyboard, mouse};
 use larix::protocol::Text;
 use larix::{Channel, Error, Handle, Memory, Rights, ScreenLayout, println};
@@ -98,6 +100,9 @@ struct Window {
     next: Option<Picture>,
     events: [Event; MOST_EVENTS],
     event_count: usize,
+    /// Who wants a notification when something happens to the window, and with
+    /// which bits.
+    watcher: Option<(Channel, u64)>,
 }
 
 impl Window {
@@ -159,6 +164,10 @@ impl Window {
     /// place of the one before it, if the program has not seen that yet. If there
     /// is no room, the oldest entry goes.
     fn tell(&mut self, event: Event) {
+        if let Some((watcher, bits)) = &self.watcher {
+            // The program that has asked can be gone.
+            let _ = watcher.notify(*bits);
+        }
         let last = self.events[..self.event_count].last_mut();
         if let Some(last) =
             last.filter(|last| last.kind == MOUSE && event.kind == MOUSE && last.c == event.c)
@@ -568,6 +577,7 @@ impl Service for Windows {
                 c: 0,
             }; MOST_EVENTS],
             event_count: 0,
+            watcher: None,
         });
         self.order[self.count] = place;
         self.count += 1;
@@ -636,6 +646,34 @@ impl Service for Windows {
             b: event.b,
             c: event.c,
         })
+    }
+
+    fn watch(&mut self, watcher: Option<Handle>, bits: u64) -> bool {
+        let Some(window) = self.current.and_then(|place| self.windows[place].as_mut()) else {
+            return false;
+        };
+        window.watcher = watcher.map(|handle| (Channel::from(handle), bits));
+        // What has happened before the program asked is waiting for it.
+        if window.event_count != 0
+            && let Some((watcher, bits)) = &window.watcher
+        {
+            let _ = watcher.notify(*bits);
+        }
+        window.watcher.is_some()
+    }
+
+    fn take_event(&mut self) -> TakeEventReply {
+        let exists = self
+            .current
+            .is_some_and(|place| self.windows[place].is_some());
+        let event = self.next_event().filter(|_| exists);
+        TakeEventReply {
+            done: exists,
+            kind: event.as_ref().map_or(0, |event| event.kind),
+            a: event.as_ref().map_or(0, |event| event.a),
+            b: event.as_ref().map_or(0, |event| event.b),
+            c: event.as_ref().map_or(0, |event| event.c),
+        }
     }
 
     fn close(&mut self) {

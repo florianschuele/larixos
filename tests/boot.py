@@ -28,9 +28,10 @@ A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
 driver is ready. A line "# Keys after: PATTERN" in front of it names another
 message to wait for. A file can have several such pairs. The keys of each one are
 pressed when its message has appeared after the keys before it were pressed. The
-names are those of the "sendkey" command of QEMU. Two more things can stand between
-them: "mouse-move:RIGHT:DOWN" moves the mouse by so many steps, and
-"mouse-button:N" holds down the buttons whose bits are set in N, 0 for none.
+names are those of the "sendkey" command of QEMU. Three more things can stand between
+them: "mouse-move:RIGHT:DOWN" moves the mouse by so many steps,
+"mouse-button:N" holds down the buttons whose bits are set in N, 0 for none, and
+"wait:SECONDS" presses nothing for a while, for what shows on the screen only.
 """
 
 import os
@@ -223,6 +224,9 @@ def run_qemu(command, expected, serial, qemu_log, picture):
                 if keys and found(keys[0][0], new):
                     for key in keys.pop(0)[1]:
                         kind, _, numbers = key.partition(":")
+                        if kind == "wait":
+                            time.sleep(float(numbers))
+                            continue
                         command = f"sendkey {key}"
                         if kind == "mouse-move":
                             command = "mouse_move " + numbers.replace(":", " ")
