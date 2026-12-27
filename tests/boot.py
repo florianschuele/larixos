@@ -52,7 +52,7 @@ MEASUREMENTS = Path(os.environ.get("MEASUREMENTS", ROOT / "build" / "measurement
 END = "Larix cannot start|The system is halted|Another crash"
 # Tests print these when something happens that must not happen.
 WRONG = "NOT STOPPED|WRONG RESULT|WOKE UP"
-MEASUREMENT = r"^(speed|blocked): .* ns"
+MEASUREMENT = r"^(speed|blocked|windows): .* ns"
 KEYBOARD_READY = "^keyboard: ready"
 TIME_BETWEEN_LOOKS = 0.2
 TIME_AFTER_MOUSE = 0.1
@@ -172,8 +172,10 @@ def read_screen(picture):
             for y in range(top, top + FONT_HEIGHT):
                 bits = 0
                 for x in range(left, left + FONT_WIDTH):
-                    # A pixel has three bytes. Text is white.
-                    bits = bits << 1 | (pixels[3 * (y * width + x)] > 127)
+                    # A pixel has three bytes. Text is white, so all three are
+                    # high. On a red background, only the first one is.
+                    place = 3 * (y * width + x)
+                    bits = bits << 1 | (min(pixels[place : place + 3]) > 127)
                 rows.append(bits)
             text += characters.get(bytes(rows), "?")
         lines.append(text.rstrip())
@@ -248,14 +250,16 @@ def run_qemu(command, expected, serial, qemu_log, picture):
 def note_measurements(lines):
     """Prints the measurements of a test, and keeps them in a file that holds the
     newest value of each one."""
-    new = [line for line in lines if re.search(MEASUREMENT, line)]
+
+    def kind(line):
+        return re.sub(r"[0-9]+", "N", line)
+
+    # Of several measurements of one kind, the last one counts.
+    new = list({kind(line): line for line in lines if re.search(MEASUREMENT, line)}.values())
     if not new:
         return
     for line in new:
         print(line)
-
-    def kind(line):
-        return re.sub(r"[0-9]+", "N", line)
 
     kinds = {kind(line) for line in new}
     old = []

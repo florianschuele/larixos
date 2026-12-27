@@ -16,7 +16,8 @@
 # Keys after: display: [0-9]+ x [0-9]+ pixels$
 # Keys: e c h o spc b a c k ret
 ^display: [0-9]+ x [0-9]+ pixels
-^supervisor: display was ended
+# The prompt of the shell can come first and stand in front of this message.
+supervisor: display was ended$
 ^supervisor: display starts again at once
 !^supervisor: console
 @^/> echo on screen$

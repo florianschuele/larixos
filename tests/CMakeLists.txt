@@ -228,7 +228,7 @@ larix_image(windows PROGRAMS supervisor keyboard display windows painter-a paint
 larix_boot_test(windows ALONE)
 
 # The windows come back after the window service and the driver for the screen
-# were ended, and their programs keep running.
+# were ended several times at different moments, and their programs keep running.
 larix_image(windows-again PROGRAMS
     supervisor keyboard display windows painter-a painter-b shaker)
 larix_boot_test(windows-again ALONE)

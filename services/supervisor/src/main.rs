@@ -16,7 +16,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use core::cell::OnceCell;
+use core::cell::{Cell, OnceCell};
 use core::time::Duration;
 
 use interfaces::supervisor::ProcessReply;
@@ -674,6 +674,10 @@ struct Child {
     /// The service did not answer, and the one that it calls was ended in its place.
     /// If it still does not answer at the next check, it is ended itself.
     blamed_below: bool,
+    /// The supervisor has ended the process, and the kernel has not reported its end
+    /// yet. That comes a moment later. Until then, nobody asks the process whether
+    /// it still answers: it would look as if it hung.
+    ending: Cell<bool>,
     /// How often it has failed since the time in `first_failure`.
     failures: u32,
     first_failure: Duration,
@@ -688,6 +692,7 @@ impl Child {
             bit,
             state: State::Running(process),
             blamed_below: false,
+            ending: Cell::new(false),
             failures: 0,
             first_failure: Duration::ZERO,
         })
@@ -700,6 +705,7 @@ impl Child {
             bit,
             state: State::Waiting,
             blamed_below: false,
+            ending: Cell::new(false),
             failures: 0,
             first_failure: Duration::ZERO,
         }
@@ -719,6 +725,7 @@ impl Child {
             return Ok(true);
         };
         let end = process.wait()?;
+        self.ending.set(false);
         let name = self.file.name();
         println!("supervisor: {name} {end}");
         if end == End::Exit(0) {
@@ -841,13 +848,17 @@ impl interfaces::supervisor::Service for Requests<'_> {
         }
         let running = self.children.iter().flatten().find_map(|child| {
             match (&child.state, child.file.name() == name.as_str()) {
-                (State::Running(process), true) => Some(process),
+                (State::Running(process), true) => Some((child, process)),
                 _ => None,
             }
         });
         // The kernel reports the end like every other one, and the program starts
         // again from there.
-        running.is_some_and(|process| process.end().is_ok())
+        running.is_some_and(|(child, process)| {
+            let ended = process.end().is_ok();
+            child.ending.set(ended);
+            ended
+        })
     }
 }
 
@@ -911,17 +922,14 @@ fn run() -> Result<(), Error> {
         // Waits for the end of a program, but not longer than the shortest pause, and
         // not longer than until the next check.
         let until_check = next_check.saturating_sub(larix::now());
-        let shortest_pause = children
-            .iter()
-            .flatten()
-            .filter_map(Child::pause_left)
+        let shortest_pause = (0..children.len())
+            .filter(|&index| !waits_for_paused(&children, index))
+            .filter_map(|index| children[index].as_ref().and_then(Child::pause_left))
             .min();
         let limit = shortest_pause.map_or(until_check, |pause| pause.min(until_check));
-        let mut answered = false;
         let bits = match system.events.receive(&mut message, Some(limit)) {
             Ok(Received::Notification(bits)) => bits,
             Ok(Received::Call(caller)) => {
-                answered = true;
                 let mut requests = Requests {
                     children: &children,
                     ports: &system.ports,
@@ -941,24 +949,38 @@ fn run() -> Result<(), Error> {
             let Some(child) = place else {
                 continue;
             };
-            let mut stays = true;
-            if bits & child.bit != 0 {
-                stays = child.ended()?;
-            }
-            if stays {
-                stays = child.resume(&system);
-            }
-            if !stays {
+            if bits & child.bit != 0 && !child.ended()? {
                 system.give_up(child.file.name());
                 *place = None;
             }
         }
+        // A program whose pause is over starts again, but not while a service that
+        // it calls has a pause: its first request would wait for that one, and the
+        // supervisor would wait for its first answer meanwhile and start nothing.
+        // When one has started, those that call it can start in the next round.
+        let mut started = true;
+        while started {
+            started = false;
+            for index in 0..children.len() {
+                if waits_for_paused(&children, index) {
+                    continue;
+                }
+                let Some(child) = &mut children[index] else {
+                    continue;
+                };
+                let paused = matches!(child.state, State::Paused(_));
+                if !child.resume(&system) {
+                    system.give_up(child.file.name());
+                    children[index] = None;
+                } else if paused && matches!(child.state, State::Running(_)) {
+                    started = true;
+                }
+            }
+        }
         start_waiting(&mut children, &mut system);
         // A program that hangs is ended here. It then counts as failed, like after a
-        // crash, when the kernel reports its end. Not directly after a request: that
-        // may have ended a program, whose end the kernel reports in the next round.
-        // Without that report, the program would look as if it did not answer.
-        if !answered && larix::now() >= next_check {
+        // crash, when the kernel reports its end.
+        if larix::now() >= next_check {
             for index in 0..children.len() {
                 check(&mut children, index, &system)?;
             }
@@ -988,8 +1010,25 @@ fn shut_down(children: &[Option<Child>], system: &System) -> Error {
     system.ports.power_off()
 }
 
+/// Whether a service that this program calls has a pause after a failure.
+fn waits_for_paused(children: &[Option<Child>], index: usize) -> bool {
+    let paused = |name: &str| {
+        children
+            .iter()
+            .flatten()
+            .any(|child| child.file.name() == name && matches!(child.state, State::Paused(_)))
+    };
+    children[index]
+        .as_ref()
+        .and_then(|child| System::plan(child.file.name()))
+        .is_some_and(|(_, plan)| plan.calls.iter().any(|(service, _)| paused(service)))
+}
+
 /// Looks whether a program that offers an interface still answers, and ends the one
 /// that is in the way if it does not.
+///
+/// A service that calls one that has a pause after a failure is not asked. It may
+/// wait for that one, and goes on when it runs again.
 ///
 /// A service that waits for an answer of the service that it calls cannot answer
 /// either. So the first time, the supervisor ends the one below. Its new process
@@ -1009,6 +1048,9 @@ fn check(children: &mut [Option<Child>], index: usize, system: &System) -> Resul
     let State::Running(process) = &child.state else {
         return Ok(());
     };
+    if child.ending.get() || waits_for_paused(children, index) {
+        return Ok(());
+    }
     let name = child.file.name();
     let (Some((_, plan)), Some(channel)) = (System::plan(name), system.channel(name)) else {
         return Ok(());
@@ -1029,6 +1071,7 @@ fn check(children: &mut [Option<Child>], index: usize, system: &System) -> Resul
         Some(Some(Child {
             state: State::Running(below),
             file,
+            ending,
             ..
         })) => {
             println!(
@@ -1036,13 +1079,17 @@ fn check(children: &mut [Option<Child>], index: usize, system: &System) -> Resul
                 file.name()
             );
             below.end()?;
+            ending.set(true);
             if let Some(child) = &mut children[index] {
                 child.blamed_below = true;
             }
         }
         // It then counts as failed, like after a crash, when the kernel reports its
         // end.
-        _ => process.end()?,
+        _ => {
+            process.end()?;
+            child.ending.set(true);
+        }
     }
     Ok(())
 }

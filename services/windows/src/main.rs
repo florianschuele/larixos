@@ -190,7 +190,13 @@ impl Windows {
             self.pointer = (layout.width as i32 / 2, layout.height as i32 / 2);
         }
         self.screen = Picture::new(&Memory::from(memory), layout).ok();
+        // The whole screen is the largest picture there is. The checks report how
+        // long it takes.
+        let start = larix::now();
         self.show(self.composed.area());
+        let time = larix::now().saturating_sub(start).as_nanos();
+        let count = self.count;
+        println!("windows: {time} ns for one picture with {count} windows");
     }
 
     fn pointer_area(&self) -> Area {
