@@ -12,6 +12,13 @@ const PAGE_SIZE: u64 = 4096;
 /// never overlap. There is enough room for 64 TiB.
 static NEXT_ADDRESS: AtomicU64 = AtomicU64::new(0x1000_0000_0000);
 
+/// An address in this area for a new mapping of this size, which nothing else uses.
+/// One page behind it stays free.
+pub(crate) fn next_address(size: usize) -> u64 {
+    let room = (size as u64).next_multiple_of(PAGE_SIZE) + PAGE_SIZE;
+    NEXT_ADDRESS.fetch_add(room, Ordering::Relaxed)
+}
+
 /// Memory that can be shared with other processes.
 #[derive(Debug)]
 pub struct Memory(Handle);
@@ -73,8 +80,7 @@ pub struct Mapping {
 impl Mapping {
     fn new(memory: &Memory, size: usize, access: u64) -> Result<Mapping, Error> {
         // One page between two mappings stays free.
-        let room = (size as u64).next_multiple_of(PAGE_SIZE) + PAGE_SIZE;
-        let address = NEXT_ADDRESS.fetch_add(room, Ordering::Relaxed);
+        let address = next_address(size);
         // SAFETY: Nothing else in the program uses addresses in this area, and this one
         // is new.
         unsafe { interface::map(memory.0.number(), address, access) }?;

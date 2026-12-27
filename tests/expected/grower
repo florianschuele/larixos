@@ -1,0 +1,6 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test.
+^grower: memory grows and is used again, [0-9]+ KiB from the kernel
+^supervisor: grower has ended with the result 0

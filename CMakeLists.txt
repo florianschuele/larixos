@@ -115,7 +115,7 @@ find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin REQUIRED)
 set(LARIX_RUST_PROGRAMS
     hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile
     tester blocks reader keeper copier breaker reopener pipes piper console liner launcher
-    teller shell cat ls grep cp rm mv mkdir rmdir shutdown ps kill top display pointer scripter endless relay chain)
+    teller shell cat ls grep cp rm mv mkdir rmdir shutdown ps kill top display pointer grower scripter endless relay chain)
 set(rust_copies "")
 set(rust_files "")
 foreach(program ${LARIX_RUST_PROGRAMS})

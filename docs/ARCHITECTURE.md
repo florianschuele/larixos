@@ -176,6 +176,7 @@ The desktop is phase 11 ([D16](decisions/D16-desktop.md)). Its first step has st
 - **Drawing** is in the library `lib/draw`: areas of one colour, and text in the fixed font of the kernel.
 - **Keys by number:** the keyboard driver reports keys that go down and up, and the library `lib/keymap` turns them into characters. Only the US layout exists.
 - **Mouse:** the driver in `drivers/keyboard` is the driver for the keyboard controller, which also has the PS/2 mouse. It offers two interfaces in one channel, `interfaces/keyboard.larix` and `interfaces/mouse.larix`, and the label of the handle that a caller uses tells which one it speaks. A program asks for what the mouse has done: how far it has moved, and which buttons are held down. A test program moves a square over the screen with it, beside the console.
+- **Memory that grows:** a program can use the types of Rust that need memory while it runs, such as lists and texts of any length. The library for programs asks the kernel for memory in large pieces and hands out small ones, and uses again what a program gives back. There is no limit for the memory of a program yet.
 - **Reading the screen in tests:** the test runner takes a picture of the screen of the virtual machine and reads the text in it with the same font. A test types commands, ends the driver for the screen, and checks that the earlier text is on the screen again.
 
 What is planned:

@@ -15,6 +15,7 @@ mod device;
 mod error;
 mod files;
 mod handle;
+mod heap;
 mod interface;
 mod memory;
 mod message;
@@ -33,6 +34,8 @@ pub use device::{DeviceMemory, Interrupts, Ports, ProcessInfo, ScreenLayout};
 pub use error::Error;
 pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};
+#[cfg(target_os = "none")]
+pub use heap::heap_size;
 pub use memory::{Mapping, Memory, Register};
 pub use message::Message;
 pub use print::{print, print_bytes};

@@ -218,6 +218,10 @@ larix_image(pointer PROGRAMS
     supervisor keyboard display console pci disk files pipes pointer shell)
 larix_boot_test(pointer ALONE)
 
+# A program whose memory grows: lists, texts and many small pieces.
+larix_image(grower PROGRAMS supervisor grower)
+larix_boot_test(grower)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)
