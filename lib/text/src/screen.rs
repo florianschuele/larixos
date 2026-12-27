@@ -27,6 +27,7 @@ enum State {
     InSequence,
 }
 
+/// Text in rows and columns on a picture, with a position that moves on.
 pub struct TextScreen {
     picture: Picture,
     columns: usize,

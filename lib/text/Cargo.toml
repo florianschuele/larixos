@@ -1,0 +1,19 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "text"
+description = "The rules of a console: a line that is typed, text in rows and columns, and what readers get"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+draw.workspace = true
+interfaces.workspace = true
+keymap.workspace = true
+larix.workspace = true
+
+[lints]
+workspace = true

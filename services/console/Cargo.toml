@@ -11,8 +11,8 @@ publish.workspace = true
 [dependencies]
 draw.workspace = true
 interfaces.workspace = true
-keymap.workspace = true
 larix.workspace = true
+text.workspace = true
 
 [lints]
 workspace = true
