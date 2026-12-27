@@ -160,6 +160,23 @@ impl DeviceMemory {
             .map(|number| Memory::from(Handle::from_start(number)))
     }
 
+    /// Takes the screen from the kernel, for a driver. Returns its memory and how the
+    /// pixels are laid out in it. The kernel draws nothing on the screen from then
+    /// on, except for the report about its own crash.
+    pub fn take_screen(&self) -> Result<(Memory, ScreenLayout), Error> {
+        let mut raw = interface::RawScreenInfo::default();
+        let handle = interface::screen_take(self.0.number(), &mut raw)?;
+        let layout = ScreenLayout {
+            width: raw.width as u32,
+            height: raw.height as u32,
+            stride: raw.stride as u32,
+            red_shift: raw.red_shift as u8,
+            green_shift: raw.green_shift as u8,
+            blue_shift: raw.blue_shift as u8,
+        };
+        Ok((Memory::from(Handle::from_start(handle)), layout))
+    }
+
     /// Memory that a device can read and write by itself. Its driver can ask where
     /// it is.
     pub fn buffer(&self, size: usize) -> Result<Memory, Error> {
@@ -193,5 +210,30 @@ impl ProcessInfo {
     pub fn name(&self) -> &str {
         let length = self.name.iter().position(|&byte| byte == 0);
         core::str::from_utf8(&self.name[..length.unwrap_or(self.name.len())]).unwrap_or("?")
+    }
+}
+
+/// How the pixels of a screen are laid out in its memory. Each pixel has 32 bits, and
+/// the lines follow each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenLayout {
+    /// Visible pixels in a line.
+    pub width: u32,
+    /// Lines.
+    pub height: u32,
+    /// Pixels from the start of one line to the start of the next.
+    pub stride: u32,
+    /// Where the 8 bits of each colour are in a pixel.
+    pub red_shift: u8,
+    /// See `red_shift`.
+    pub green_shift: u8,
+    /// See `red_shift`.
+    pub blue_shift: u8,
+}
+
+impl ScreenLayout {
+    /// How many bytes the memory of the screen has.
+    pub fn size(&self) -> usize {
+        self.stride as usize * self.height as usize * 4
     }
 }

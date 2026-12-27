@@ -146,6 +146,19 @@ int main(void)
     print("[2J");
     check(shows(0, "          "), "a sequence in two pieces");
 
+    // A program owns the screen: nothing is drawn, until the kernel takes it back
+    // for a report, on an empty screen.
+    start(80, 48);
+    print("before");
+    check(screen_lend() == &screen || screen_lend() != NULL, "lending the screen");
+    print("\nhidden");
+    screen_set_pixel(0, 40, 255, 255, 255);
+    check(shows(0, "before    ") && shows(1, "          "), "nothing drawn while lent");
+    check(screen.pixels[40 * screen.stride] != WHITE, "no pixel while lent");
+    screen_take_back();
+    print("report");
+    check(shows(0, "report    ") && shows(1, "          "), "an empty screen for the report");
+
     // A header of 20 pixels leaves one row less, and scrolling never touches it.
     start(80, 68);
     screen_reserve_top(20);

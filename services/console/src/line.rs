@@ -7,8 +7,6 @@
 //! The screen only knows how to print and how to go back by one place. So every
 //! change prints the rest of the line again and goes back to the position.
 
-use larix::print_bytes;
-
 /// The longest line that can be typed, with the byte that ends it.
 pub const LONGEST_LINE: usize = 256;
 /// How many earlier lines are kept.
@@ -17,11 +15,14 @@ const KEPT: usize = 8;
 const BACK: [u8; 32] = [8; 32];
 const SPACES: [u8; 32] = [b' '; 32];
 
-/// Prints the same byte several times.
-fn repeat(bytes: &[u8; 32], mut count: usize) {
+/// Where a line shows what changes: a function that takes the bytes to show.
+pub type Show<'a> = &'a mut dyn FnMut(&[u8]);
+
+/// Shows the same byte several times.
+fn repeat(show: Show, bytes: &[u8; 32], mut count: usize) {
     while count > 0 {
         let now = count.min(bytes.len());
-        print_bytes(&bytes[..now]);
+        show(&bytes[..now]);
         count -= now;
     }
 }
@@ -75,10 +76,10 @@ impl Line {
 
     /// Prints the text from the position on once more, covers places behind it that
     /// are not a part of the line any more, and goes back to the position.
-    fn show_rest(&self, gone: usize) {
-        print_bytes(self.rest());
-        repeat(&SPACES, gone);
-        repeat(&BACK, places(self.rest()) + gone);
+    fn show_rest(&self, show: Show, gone: usize) {
+        show(self.rest());
+        repeat(show, &SPACES, gone);
+        repeat(show, &BACK, places(self.rest()) + gone);
     }
 
     /// Where the character in front of the position starts.
@@ -101,7 +102,7 @@ impl Line {
 
     /// Puts a character in at the position. The last place of the line stays free
     /// for the byte that ends it.
-    pub fn insert(&mut self, character: char) {
+    pub fn insert(&mut self, character: char, show: Show) {
         let mut bytes = [0; 4];
         let bytes = character.encode_utf8(&mut bytes).as_bytes();
         let end = self.position + bytes.len();
@@ -112,88 +113,88 @@ impl Line {
         self.text[self.position..end].copy_from_slice(bytes);
         self.length += bytes.len();
         self.position = end;
-        print_bytes(bytes);
-        self.show_rest(0);
+        show(bytes);
+        self.show_rest(show, 0);
     }
 
-    pub fn left(&mut self) {
+    pub fn left(&mut self, show: Show) {
         if self.position > 0 {
             self.position = self.before();
-            repeat(&BACK, 1);
+            repeat(show, &BACK, 1);
         }
     }
 
-    pub fn right(&mut self) {
+    pub fn right(&mut self, show: Show) {
         if self.position < self.length {
             let end = self.after();
-            print_bytes(&self.text[self.position..end]);
+            show(&self.text[self.position..end]);
             self.position = end;
         }
     }
 
-    pub fn go_to_start(&mut self) {
-        repeat(&BACK, places(&self.text[..self.position]));
+    pub fn go_to_start(&mut self, show: Show) {
+        repeat(show, &BACK, places(&self.text[..self.position]));
         self.position = 0;
     }
 
-    pub fn go_to_end(&mut self) {
-        print_bytes(self.rest());
+    pub fn go_to_end(&mut self, show: Show) {
+        show(self.rest());
         self.position = self.length;
     }
 
     /// Removes the character in front of the position.
-    pub fn erase_before(&mut self) {
+    pub fn erase_before(&mut self, show: Show) {
         if self.position > 0 {
-            self.left();
-            self.erase_here();
+            self.left(show);
+            self.erase_here(show);
         }
     }
 
     /// Removes the character at the position.
-    pub fn erase_here(&mut self) {
+    pub fn erase_here(&mut self, show: Show) {
         if self.position < self.length {
             let end = self.after();
             self.text.copy_within(end..self.length, self.position);
             self.length -= end - self.position;
-            self.show_rest(1);
+            self.show_rest(show, 1);
         }
     }
 
     /// Shows another text in place of the line, with the position at its end.
-    fn replace(&mut self, new: &[u8]) {
+    fn replace(&mut self, new: &[u8], show: Show) {
         let before = places(self.text());
-        self.go_to_start();
+        self.go_to_start(show);
         self.text[..new.len()].copy_from_slice(new);
         self.length = new.len();
         self.position = new.len();
-        print_bytes(new);
+        show(new);
         let gone = before.saturating_sub(places(new));
-        repeat(&SPACES, gone);
-        repeat(&BACK, gone);
+        repeat(show, &SPACES, gone);
+        repeat(show, &BACK, gone);
     }
 
     /// Shows the kept line that is this many lines back, or an empty line for 0.
-    fn show_kept(&mut self, back: usize) {
+    fn show_kept(&mut self, back: usize, show: Show) {
         self.back = back;
         if back == 0 {
-            return self.replace(&[]);
+            return self.replace(&[], show);
         }
         let place = (self.newest + KEPT - (back - 1)) % KEPT;
         let line = self.kept[place];
-        self.replace(&line[..self.kept_lengths[place]]);
+        self.replace(&line[..self.kept_lengths[place]], show);
     }
 
     /// Shows the line that was typed before the one that is shown.
-    pub fn older(&mut self) {
+    pub fn older(&mut self, show: Show) {
         if self.back < self.kept_count {
-            self.show_kept(self.back + 1);
+            self.show_kept(self.back + 1, show);
         }
     }
 
     /// Shows the line that was typed after the one that is shown.
-    pub fn newer(&mut self) {
+    pub fn newer(&mut self, show: Show) {
         if self.back > 0 {
-            self.show_kept(self.back - 1);
+            self.show_kept(self.back - 1, show);
         }
     }
 

@@ -208,6 +208,11 @@ larix_boot_test(interrupt ALONE)
 # the machine off.
 larix_boot_test(shutdown IMAGE interrupt ALONE)
 
+# The driver for the screen: the console draws its text into the memory of the
+# screen, and draws it again when the driver has started again.
+larix_image(display PROGRAMS supervisor keyboard display console pci disk files pipes shell)
+larix_boot_test(display ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

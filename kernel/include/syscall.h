@@ -204,6 +204,13 @@ enum {
     // Ends the process with a number, as SYSCALL_PROCESS_END does. Arguments: a
     // handle for all ports, and the number.
     SYSCALL_PROCESS_END_NUMBER,
+
+    // Gives the screen to the caller, for a driver outside of the kernel. Arguments:
+    // a handle for all memory of devices, and the address of a struct screen_info,
+    // which the kernel fills. Returns a handle for the memory of the screen. From
+    // then on, the kernel draws on the screen only for the report about its own
+    // crash. Can be called again, for the same memory.
+    SYSCALL_SCREEN_TAKE,
 };
 
 // The priorities of processes. A process with a higher one always runs first, and
@@ -235,6 +242,18 @@ struct message {
 };
 // Programs in other languages rely on it.
 _Static_assert(sizeof(struct message) == 1160, "the layout of messages has changed");
+
+// What SYSCALL_SCREEN_TAKE tells about the screen. Its memory has 32 bits for each
+// pixel, line by line.
+struct screen_info {
+    uint64_t width;  // Visible pixels in a line.
+    uint64_t height; // Lines.
+    uint64_t stride; // Pixels from the start of one line to the start of the next.
+    uint64_t red_shift; // Where the 8 bits of each colour are in a pixel.
+    uint64_t green_shift;
+    uint64_t blue_shift;
+};
+_Static_assert(sizeof(struct screen_info) == 48, "the layout has changed");
 
 // What SYSCALL_PROCESS_INFO tells about a process.
 struct process_info {

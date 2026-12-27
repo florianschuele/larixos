@@ -1,0 +1,27 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen.
+#
+# The console draws what is typed and what programs write.
+# Keys after: ^/> $
+# Keys: e c h o spc o n spc s c r e e n ret
+#
+# The driver for the screen is the third process: the supervisor is the first one
+# and starts the others in the order of the image. When the driver is ended, it
+# starts again with an empty screen, and the console draws its text again.
+# Keys after: ^on screen$
+# Keys: k i l l spc 3 ret
+# Keys after: display: [0-9]+ x [0-9]+ pixels$
+# Keys: e c h o spc b a c k ret
+^display: [0-9]+ x [0-9]+ pixels
+^supervisor: display was ended
+^supervisor: display starts again at once
+!^supervisor: console
+@^/> echo on screen$
+@^on screen$
+@^/> kill 3$
+@^/> echo back$
+@^back$
+^back$

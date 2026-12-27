@@ -16,13 +16,14 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use core::cell::OnceCell;
 use core::time::Duration;
 
 use interfaces::supervisor::ProcessReply;
 use larix::println;
 use larix::protocol::{self, CallError, Text};
 use larix::{BootFile, Channel, End, Error, LoadError, Message, Process, Program, Received};
-use larix::{DeviceMemory, Interrupts, Ports, Rights};
+use larix::{DeviceMemory, Interrupts, Memory, Ports, Rights, ScreenLayout};
 
 larix::main!(main);
 
@@ -51,9 +52,9 @@ struct Plan {
     line: Option<u8>,
     /// The major version of the interface that it offers to others.
     serves: Option<u16>,
-    /// The name of the program whose interface it uses, and the label of its handle.
-    /// The label tells that program who calls. With 0, there is none.
-    calls: Option<(&'static str, u64)>,
+    /// The names of the programs whose interfaces it uses, and the labels of its
+    /// handles. A label tells that program who calls. With 0, there is none.
+    calls: &'static [(&'static str, u64)],
     /// The name of the program that it notifies, which it cannot call.
     notifies: Option<&'static str>,
     /// The PCI device that it drives: the numbers of its maker and of the product,
@@ -69,6 +70,9 @@ struct Plan {
     at_console: bool,
     /// Whether it starts again when it has finished, like the shell at the console.
     stays_on: bool,
+    /// Whether it is the driver for the screen. It gets the memory of the screen as
+    /// its last handle, and the layout of the screen as its arguments.
+    screen: bool,
 }
 
 /// For the bus driver for PCI, this label marks a caller that can only look at the
@@ -82,102 +86,123 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 23] = [
+const PLANS: [Plan; 24] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
         line: None,
         serves: Some(interfaces::pci::MAJOR),
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "disk",
         ports: None,
         line: Some(FIRST_MESSAGE_LINE),
         serves: Some(interfaces::disk::MAJOR),
-        calls: None,
+        calls: &[],
         notifies: None,
         device: Some(VIRTUAL_DISK),
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "files",
         ports: None,
         line: None,
         serves: Some(interfaces::files::MAJOR),
-        calls: Some(("disk", 0)),
+        calls: &[("disk", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "pipes",
         ports: None,
         line: None,
         serves: Some(interfaces::pipes::MAJOR),
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "hardware",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("pci", ONLY_LOOKING)),
+        calls: &[("pci", ONLY_LOOKING)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "keyboard",
         ports: Some((0x60, 5)),
         line: Some(1),
         serves: Some(interfaces::keyboard::MAJOR),
-        calls: None,
+        calls: &[],
         notifies: Some("console"),
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "console",
         ports: None,
         line: None,
         serves: Some(interfaces::console::MAJOR),
-        calls: Some(("keyboard", 0)),
+        calls: &[("keyboard", 0), ("display", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "display",
+        ports: None,
+        line: None,
+        serves: Some(interfaces::display::MAJOR),
+        calls: &[],
+        notifies: Some("console"),
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: false,
+        screen: true,
     },
     Plan {
         name: "keys",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("keyboard", 0)),
+        calls: &[("keyboard", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     // Programs that only tests use.
     Plan {
@@ -185,180 +210,195 @@ const PLANS: [Plan; 23] = [
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("files", 0)),
+        calls: &[("files", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "keeper",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("files", 0)),
+        calls: &[("files", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "copier",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("files", 0)),
+        calls: &[("files", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "breaker",
         ports: None,
         line: None,
         serves: None,
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: true,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "reopener",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("files", 0)),
+        calls: &[("files", 0)],
         notifies: None,
         device: None,
         ends_others: true,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "piper",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("pipes", 0)),
+        calls: &[("pipes", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "liner",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("console", 0)),
+        calls: &[("console", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "launcher",
         ports: None,
         line: None,
         serves: None,
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: true,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "shell",
         ports: None,
         line: None,
         serves: None,
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: true,
         stays_on: true,
+        screen: false,
     },
     Plan {
         name: "scripter",
         ports: None,
         line: None,
         serves: None,
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: true,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "relay",
         ports: None,
         line: None,
         serves: Some(interfaces::relay::MAJOR),
-        calls: Some(("fragile", 0)),
+        calls: &[("fragile", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "chain",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("relay", 0)),
+        calls: &[("relay", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "blocks",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("disk", 0)),
+        calls: &[("disk", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "fragile",
         ports: None,
         line: None,
         serves: Some(interfaces::fragile::MAJOR),
-        calls: None,
+        calls: &[],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
     Plan {
         name: "tester",
         ports: None,
         line: None,
         serves: None,
-        calls: Some(("fragile", 0)),
+        calls: &[("fragile", 0)],
         notifies: None,
         device: None,
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
     },
 ];
 
@@ -378,6 +418,10 @@ struct System {
     ports: Ports,
     lines: Interrupts,
     memory: DeviceMemory,
+    /// The screen, once its driver has started the first time: its memory and its
+    /// layout, or nothing if the machine has no screen. The kernel gives the screen
+    /// away when it is asked, and draws on it no more.
+    screen: OnceCell<Option<(Memory, ScreenLayout)>>,
     /// The channels of the programs that offer an interface, in the order of `PLANS`.
     /// They belong to the supervisor, so they outlive a restart of their program, and
     /// the handles of its callers stay valid.
@@ -388,6 +432,13 @@ impl System {
     /// The plan for a program and its place in the list, if it has one.
     fn plan(name: &str) -> Option<(usize, &'static Plan)> {
         PLANS.iter().enumerate().find(|(_, plan)| plan.name == name)
+    }
+
+    /// The screen, which is taken from the kernel at the first question.
+    fn screen(&self) -> Option<&(Memory, ScreenLayout)> {
+        self.screen
+            .get_or_init(|| self.memory.take_screen().ok())
+            .as_ref()
     }
 
     fn channel(&self, name: &str) -> Option<&Channel> {
@@ -465,13 +516,13 @@ impl System {
             let rights = Rights::RECEIVE | Rights::NOTIFY | Rights::CALL | Rights::GIVE;
             process.give(channel.handle(), rights)?;
         }
-        if let Some((service, label)) = plan.calls
-            && let Some(channel) = self.channel(service)
-        {
-            match label {
-                0 => process.give(channel.handle(), Rights::CALL)?,
-                label => process.give_labelled(channel, Rights::CALL, label)?,
-            };
+        for &(service, label) in plan.calls {
+            if let Some(channel) = self.channel(service) {
+                match label {
+                    0 => process.give(channel.handle(), Rights::CALL)?,
+                    label => process.give_labelled(channel, Rights::CALL, label)?,
+                };
+            }
         }
         if let Some(channel) = plan.notifies.and_then(|watcher| self.channel(watcher)) {
             process.give(channel.handle(), Rights::NOTIFY)?;
@@ -480,6 +531,13 @@ impl System {
         // the end of programs.
         if plan.ends_others {
             process.give(self.events.handle(), Rights::CALL)?;
+        }
+        if plan.screen {
+            let Some((memory, _)) = self.screen() else {
+                return Ok(false);
+            };
+            let rights = Rights::READ | Rights::WRITE | Rights::GIVE;
+            process.give(memory.handle(), rights)?;
         }
         match plan.device.map(|device| self.give_device(process, device)) {
             None | Some(Ok(true)) => Ok(true),
@@ -730,6 +788,7 @@ fn run() -> Result<(), Error> {
         ports: Ports::all(),
         lines: Interrupts::all(),
         memory: DeviceMemory::all(),
+        screen: OnceCell::new(),
         channels: [const { None }; PLANS.len()],
     };
     for (place, plan) in system.channels.iter_mut().zip(&PLANS) {
@@ -737,8 +796,27 @@ fn run() -> Result<(), Error> {
             *place = Some(Channel::create()?);
         }
     }
+    // A program whose file is missing offers nothing. Without its channel, its
+    // callers get an error, and do not wait for an answer that never comes.
+    let mut files = [const { None }; MOST_PROGRAMS];
+    let mut present = [false; PLANS.len()];
+    for (place, file) in files.iter_mut().zip(larix::boot_files()?) {
+        if let Some((plan, _)) = System::plan(file.name()) {
+            present[plan] = true;
+        }
+        *place = Some(file);
+    }
+    for (channel, present) in system.channels.iter_mut().zip(present) {
+        if !present {
+            *channel = None;
+        }
+    }
+
     let mut children = [const { None }; MOST_PROGRAMS];
-    for (number, (place, file)) in children.iter_mut().zip(larix::boot_files()?).enumerate() {
+    for (number, (place, file)) in children.iter_mut().zip(files).enumerate() {
+        let Some(file) = file else {
+            continue;
+        };
         let plan = System::plan(file.name());
         if plan.is_some_and(|(_, plan)| plan.at_console) {
             *place = Some(Child::waiting(file, 1 << number));
@@ -864,7 +942,7 @@ fn check(children: &mut [Option<Child>], index: usize, system: &System) -> Resul
     };
     println!("supervisor: {name} does not answer: {error}");
 
-    let below = plan.calls.and_then(|(service, _)| running(service));
+    let below = plan.calls.first().and_then(|(service, _)| running(service));
     match below
         .filter(|_| !child.blamed_below)
         .map(|below| &children[below])
@@ -914,14 +992,59 @@ fn start_waiting(children: &mut [Option<Child>], system: &mut System) {
     }
 }
 
+/// A number as text, for an argument of a program.
+struct Number {
+    digits: [u8; 10],
+    start: usize,
+}
+
+impl Number {
+    fn new(mut value: u32) -> Number {
+        let mut number = Number {
+            digits: [b'0'; 10],
+            start: 10,
+        };
+        loop {
+            number.start -= 1;
+            number.digits[number.start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                return number;
+            }
+        }
+    }
+
+    fn text(&self) -> &str {
+        core::str::from_utf8(&self.digits[self.start..]).unwrap_or("0")
+    }
+}
+
 /// Loads a file as a program and lets it run. The bit comes back in a notification when
 /// the program ends. Returns `None` after reporting why it cannot start.
 fn start(file: &BootFile, system: &System, bit: u64) -> Option<Process> {
     let load = || -> Result<Option<Process>, LoadError> {
-        let program = Program::load(file.name(), file.memory(), file.size())?;
+        let mut program = Program::load(file.name(), file.memory(), file.size())?;
         if !system.give(file.name(), program.process())? {
             println!("supervisor: {} has no device", file.name());
             return Ok(None);
+        }
+        let is_display = System::plan(file.name()).is_some_and(|(_, plan)| plan.screen);
+        if let (true, Some((_, layout))) = (is_display, system.screen()) {
+            // The driver gets the layout of the screen as numbers in its arguments.
+            let numbers = [
+                layout.width,
+                layout.height,
+                layout.stride,
+                layout.red_shift.into(),
+                layout.green_shift.into(),
+                layout.blue_shift.into(),
+            ]
+            .map(Number::new);
+            let mut arguments = [file.name(); 7];
+            for (argument, number) in arguments[1..].iter_mut().zip(&numbers) {
+                *argument = number.text();
+            }
+            program.set_arguments("/", &arguments)?;
         }
         program.process().set_priority(PROGRAM_PRIORITY)?;
         program.process().watch(&system.events, bit)?;

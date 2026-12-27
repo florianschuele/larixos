@@ -121,7 +121,7 @@ Today the kernel prints all text on the screen of the boot loader, the keyboard 
 10. Windows lie on top of each other.
 11. After a restart of the window service, the library creates the windows of a program again and draws them. After a restart of the driver for the screen, the window service draws everything again.
 12. A terminal is a program with a window. It offers the interface of the console to the programs that it starts.
-13. The desktop is phase 11, after the network.
+13. The desktop is phase 11, after the network. Changed on 2026-12-27: its steps are built now, after phase 8, because real hardware (phase 9) and the network (phase 10) need the reference machine first (D14). Until USB exists, only a PS/2 mouse works on a real machine.
 
 Rights follow D9. A program sees the pixels of its own windows only, and gets the keys only while one of its windows is the active one. Reading the whole screen and reacting to keys everywhere need a handle of their own, which the desktop gets and other programs do not. Text that is copied goes through the window service.
 

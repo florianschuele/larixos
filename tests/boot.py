@@ -13,6 +13,10 @@ Measurements go to the file that MEASUREMENTS names, or to build/measurements.lo
 
 A line that starts with "!" is a pattern for a message that must not appear.
 
+A line that starts with "@" is a pattern for a line of text on the screen. At the
+end of the test, the runner takes a picture of the screen and reads the text in it,
+with the font that the system uses: white characters in cells of 8 x 16 pixels.
+
 A line "# QEMU ends by itself" is for a test in which the system switches the
 machine off. The last message then does not end the test, and the test fails if
 QEMU is still running at the time limit.
@@ -34,6 +38,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME_ADDRESSES = ROOT / "tools" / "name-addresses.py"
+FONT = ROOT / "third_party" / "spleen" / "spleen-8x16.bdf"
+FONT_WIDTH, FONT_HEIGHT = 8, 16
 # The build can name another file for the measurements.
 MEASUREMENTS = Path(os.environ.get("MEASUREMENTS", ROOT / "build" / "measurements.log"))
 
@@ -52,6 +58,7 @@ class Expected:
     def __init__(self, path):
         self.patterns = []
         self.forbidden = []
+        self.on_screen = []
         self.ends_itself = False
         # Pairs of a message to wait for and the keys to press then.
         self.keys = []
@@ -66,6 +73,8 @@ class Expected:
                 after = line.removeprefix("# Keys after: ")
             elif line.startswith("!"):
                 self.forbidden.append(line[1:])
+            elif line.startswith("@"):
+                self.on_screen.append(line[1:])
             elif line and not line.startswith("#"):
                 self.patterns.append(line)
 
@@ -95,7 +104,71 @@ def visible(line):
     return "".join(shown(character) for character in line)
 
 
-def run_qemu(command, expected, serial, qemu_log):
+def read_font():
+    """Returns the character for each picture of a character in the font: 16 bytes,
+    one for each line of pixels."""
+    characters = {}
+    code = 0
+    rows = None
+    for line in FONT.read_text(encoding="ascii", errors="replace").splitlines():
+        words = line.split()
+        if not words:
+            continue
+        if words[0] == "ENCODING":
+            code = int(words[1])
+        elif words[0] == "BITMAP" and 32 <= code <= 126:
+            rows = []
+        elif words[0] == "ENDCHAR" and rows is not None:
+            characters[bytes(rows)] = chr(code)
+            rows = None
+        elif rows is not None:
+            rows.append(int(words[0], 16))
+    return characters
+
+
+def read_screen(path):
+    """Returns the lines of text in a picture of the screen, which QEMU has written
+    in the PPM format. A cell that shows no character of the font becomes "?"."""
+    data = Path(path).read_bytes()
+    # The header: "P6", the width, the height and the largest value, as text.
+    fields = data.split(maxsplit=4)
+    if len(fields) != 5 or fields[0] != b"P6":
+        return []
+    width, height = int(fields[1]), int(fields[2])
+    pixels = fields[4]
+    characters = read_font()
+    lines = []
+    for top in range(0, height - FONT_HEIGHT + 1, FONT_HEIGHT):
+        text = ""
+        for left in range(0, width - FONT_WIDTH + 1, FONT_WIDTH):
+            rows = []
+            for y in range(top, top + FONT_HEIGHT):
+                bits = 0
+                for x in range(left, left + FONT_WIDTH):
+                    # A pixel has three bytes. Text is white.
+                    bits = bits << 1 | (pixels[3 * (y * width + x)] > 127)
+                rows.append(bits)
+            text += characters.get(bytes(rows), "?")
+        lines.append(text.rstrip())
+    return lines
+
+
+def take_picture(qemu, path):
+    """Lets QEMU write a picture of the screen, and waits until it is complete."""
+    # What was printed last may still be on its way to the screen.
+    time.sleep(0.5)
+    qemu.stdin.write(f"screendump {path}\n".encode())
+    qemu.stdin.flush()
+    size = -1
+    for _ in range(50):
+        time.sleep(0.1)
+        now = path.stat().st_size if path.exists() else -1
+        if now > 0 and now == size:
+            return
+        size = now
+
+
+def run_qemu(command, expected, serial, qemu_log, picture):
     """Lets QEMU run until the last message appears, the kernel stops, QEMU ends
     or the time is over. Returns whether QEMU has ended by itself."""
     limit = time.monotonic() + float(os.environ.get("BOOT_TIMEOUT", "180"))
@@ -125,7 +198,10 @@ def run_qemu(command, expected, serial, qemu_log):
                     pressed_at = len(lines)
                     last_line = lines[-1] if lines else None
                 time.sleep(TIME_BETWEEN_LOOKS)
-            return qemu.poll() is not None
+            ended = qemu.poll() is not None
+            if expected.on_screen and not ended:
+                take_picture(qemu, picture)
+            return ended
         finally:
             qemu.kill()
             qemu.wait()
@@ -164,7 +240,9 @@ def main():
         serial = Path(directory) / "serial.log"
         qemu_log = Path(directory) / "qemu.log"
         serial.write_bytes(b"")
-        ended_itself = run_qemu(sys.argv[3:], expected, serial, qemu_log)
+        picture = Path(directory) / "screen.ppm"
+        ended_itself = run_qemu(sys.argv[3:], expected, serial, qemu_log, picture)
+        screen = read_screen(picture) if picture.exists() else []
         named = subprocess.run(
             [sys.executable, NAME_ADDRESSES, kernel],
             input=serial.read_bytes(),
@@ -186,6 +264,10 @@ def main():
         if found(pattern, lines):
             print(f"{name}: message that must not appear: {pattern}", file=sys.stderr)
             failed = True
+    for pattern in expected.on_screen:
+        if not found(pattern, screen):
+            print(f"{name}: missing on the screen: {pattern}", file=sys.stderr)
+            failed = True
     for line in lines:
         if re.search(WRONG, line):
             print(visible(line), file=sys.stderr)
@@ -195,6 +277,11 @@ def main():
         print(f"{name}: FAILED", file=sys.stderr)
         for line in qemu_lines + lines:
             print(visible(line), file=sys.stderr)
+        if expected.on_screen:
+            print("The screen shows:", file=sys.stderr)
+            for line in screen:
+                if line:
+                    print("  " + line, file=sys.stderr)
         return 1
     print(f"{name}: passed")
     # Measurements are part of the result.

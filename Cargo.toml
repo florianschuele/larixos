@@ -5,9 +5,11 @@
 resolver = "3"
 members = [
     "drivers/disk",
+    "drivers/display",
     "drivers/keyboard",
     "drivers/pci",
     "lib/c",
+    "lib/draw",
     "lib/ext2",
     "lib/interfaces",
     "lib/larix",
@@ -56,9 +58,11 @@ members = [
 # The tool runs on the computer that builds LarixOS, so it is not built for LarixOS.
 default-members = [
     "drivers/disk",
+    "drivers/display",
     "drivers/keyboard",
     "drivers/pci",
     "lib/c",
+    "lib/draw",
     "lib/ext2",
     "lib/interfaces",
     "lib/larix",
@@ -111,6 +115,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+draw = { path = "lib/draw" }
 ext2 = { path = "lib/ext2" }
 interfaces = { path = "lib/interfaces" }
 larix = { path = "lib/larix" }

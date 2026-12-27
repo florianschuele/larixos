@@ -48,6 +48,7 @@ pub enum SystemCall {
     PowerOff,
     ProcessInfo,
     ProcessEndNumber,
+    ScreenTake,
 }
 
 pub const HANDLE_SELF: u64 = 0;
@@ -341,6 +342,26 @@ pub fn process_end_number(ports: u64, number: u64) -> Result<(), Error> {
     unsafe { system_call(SystemCall::ProcessEndNumber, [ports, number, 0, 0]) }.map(drop)
 }
 
+/// What the kernel tells about the screen, as `struct screen_info` in syscall.h.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct RawScreenInfo {
+    pub width: u64,
+    pub height: u64,
+    pub stride: u64,
+    pub red_shift: u64,
+    pub green_shift: u64,
+    pub blue_shift: u64,
+}
+
+/// Returns a handle for the memory of the screen.
+pub fn screen_take(all: u64, info: &mut RawScreenInfo) -> Result<u64, Error> {
+    let address = core::ptr::from_mut(info) as u64;
+    // SAFETY: The address leads to a value of the size that the kernel writes, and
+    // every content of it is valid.
+    unsafe { system_call(SystemCall::ScreenTake, [all, address, 0, 0]) }
+}
+
 pub fn interrupt_part(interrupts: u64, line: u64) -> Result<u64, Error> {
     // SAFETY: No addresses.
     unsafe { system_call(SystemCall::InterruptPart, [interrupts, line, 0, 0]) }
@@ -418,7 +439,7 @@ mod tests {
             .filter(|word| word.starts_with("SYSCALL_") && !word.contains(' '))
             .map(rust_name)
             .collect();
-        assert_eq!(names.len(), SystemCall::ProcessEndNumber as usize + 1);
+        assert_eq!(names.len(), SystemCall::ScreenTake as usize + 1);
         for (number, name) in names.iter().enumerate() {
             // SAFETY: The line above has checked that this number exists.
             let call: SystemCall = unsafe { core::mem::transmute(number as u64) };

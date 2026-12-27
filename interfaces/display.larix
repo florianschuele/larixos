@@ -1,0 +1,28 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What a driver for a screen offers. The screen is memory with 32 bits for each
+# pixel, line by line. Whoever shows something writes into this memory directly, so
+# no picture has to be copied through messages.
+#
+# When the driver starts again, the screen is empty. The driver then notifies the
+# program that the supervisor has named for it, which has to draw everything again.
+
+interface display 0.1
+
+# Tells how the pixels are laid out: how many are visible in a line, how many lines
+# there are, how many pixels lie between the starts of two lines, and where the 8
+# bits of each colour are in a pixel.
+request 1 layout repeatable
+    reply
+        width: u32
+        height: u32
+        stride: u32
+        red_shift: u8
+        green_shift: u8
+        blue_shift: u8
+
+# Returns the memory of the screen.
+request 2 screen
+    reply
+        memory: handle read write

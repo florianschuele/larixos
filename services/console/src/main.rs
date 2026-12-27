@@ -12,20 +12,27 @@
 //!
 //! The keyboard driver notifies the console when keys have arrived, and the console
 //! then fetches them. So it never waits for the keyboard, and programs can write
-//! while nobody types. For the screen, it still uses the output of the kernel.
+//! while nobody types.
+//!
+//! The console draws its text into the memory of the screen, which it gets from the
+//! driver for the screen (D16). Without such a driver, the kernel shows the text.
 
 #![no_std]
 #![no_main]
 #![forbid(unsafe_code)]
 
 mod line;
+mod screen;
 
 use ::keyboard::keys;
+use draw::Picture;
 use interfaces::console::{ReadReply, Service, TakeReply, serve};
+use interfaces::display;
 use interfaces::keyboard;
-use larix::{Channel, Error, Handle, print_bytes, println};
+use larix::{Channel, Error, Handle, Memory, ScreenLayout, print_bytes, println};
 
 use crate::line::{LONGEST_LINE, Line};
+use crate::screen::TextScreen;
 
 larix::main!(main);
 
@@ -39,8 +46,60 @@ const BACKSPACE: char = '\x08';
 const INTERRUPT: char = '\x03';
 const END_OF_INPUT: char = '\x04';
 
+/// The bits of the notifications: the keyboard driver has keys, and the driver for
+/// the screen has started and the screen is empty.
+const NEW_KEYS: u64 = 1;
+const SCREEN_IS_NEW: u64 = 2;
+
+/// Where the console shows text. The serial port always gets it, through the
+/// kernel. The screen gets it if there is a driver for the screen: the kernel has
+/// given the screen away then and draws nothing on it any more.
+struct Output {
+    display: display::Client,
+    screen: Option<TextScreen>,
+}
+
+impl Output {
+    /// Asks the driver for the screen and returns it, ready for drawing. Returns
+    /// `None` if there is no such driver.
+    fn picture(&self) -> Option<Picture> {
+        let layout = self.display.layout().ok()?;
+        let memory = Memory::from(self.display.screen().ok()??);
+        let layout = ScreenLayout {
+            width: layout.width,
+            height: layout.height,
+            stride: layout.stride,
+            red_shift: layout.red_shift,
+            green_shift: layout.green_shift,
+            blue_shift: layout.blue_shift,
+        };
+        Picture::new(&memory, layout).ok()
+    }
+
+    /// Starts to use the screen, or draws the text again on a screen that is new.
+    fn connect(&mut self) {
+        let Some(picture) = self.picture() else {
+            return;
+        };
+        match &mut self.screen {
+            Some(screen) => screen.draw_again(picture),
+            None => self.screen = Some(TextScreen::new(picture)),
+        }
+    }
+
+    fn show(&mut self, bytes: &[u8]) {
+        print_bytes(bytes);
+        if let Some(screen) = &mut self.screen {
+            for byte in bytes {
+                screen.put(*byte);
+            }
+        }
+    }
+}
+
 struct Console {
     keyboard: keyboard::Client,
+    output: Output,
     /// The line that is being typed. It can still change.
     line: Line,
     /// The complete lines that nobody has read yet are in a ring: they start at
@@ -119,22 +178,24 @@ impl Console {
                 // A line for which there is no room stays as it is. Enter works again
                 // when a program has read.
                 if self.hand_over_line(true) {
-                    self.line.go_to_end();
-                    self.line.finish(true);
-                    print_bytes(b"\n");
+                    self.end_line(true);
+                    self.output.show(b"\n");
                 }
+                return;
             }
-            END_OF_INPUT if self.line.text().is_empty() => self.ended = true,
+            END_OF_INPUT if self.line.text().is_empty() => {
+                self.ended = true;
+                return;
+            }
             END_OF_INPUT => {
                 if self.hand_over_line(false) {
-                    self.line.go_to_end();
-                    self.line.finish(false);
+                    self.end_line(false);
                 }
+                return;
             }
             INTERRUPT => {
-                self.line.go_to_end();
-                print_bytes(b"^C\n");
-                self.line.finish(false);
+                self.end_line(false);
+                self.output.show(b"^C\n");
                 self.count = 0;
                 self.ended = false;
                 self.raw = false;
@@ -143,18 +204,32 @@ impl Console {
                     // The program that has asked can be gone.
                     let _ = watcher.notify(*bits);
                 }
+                return;
             }
-            BACKSPACE => self.line.erase_before(),
-            keys::DELETE => self.line.erase_here(),
-            keys::LEFT => self.line.left(),
-            keys::RIGHT => self.line.right(),
-            keys::HOME => self.line.go_to_start(),
-            keys::END => self.line.go_to_end(),
-            keys::UP => self.line.older(),
-            keys::DOWN => self.line.newer(),
-            character if character >= ' ' => self.line.insert(character),
             _ => {}
         }
+        let Console { line, output, .. } = self;
+        let show: line::Show = &mut |bytes| output.show(bytes);
+        match character {
+            BACKSPACE => line.erase_before(show),
+            keys::DELETE => line.erase_here(show),
+            keys::LEFT => line.left(show),
+            keys::RIGHT => line.right(show),
+            keys::HOME => line.go_to_start(show),
+            keys::END => line.go_to_end(show),
+            keys::UP => line.older(show),
+            keys::DOWN => line.newer(show),
+            character if character >= ' ' => line.insert(character, show),
+            _ => {}
+        }
+    }
+
+    /// Leaves the line that is being typed as the screen shows it, with the position
+    /// behind it, and starts a new one. With `keep`, the line can come back later.
+    fn end_line(&mut self, keep: bool) {
+        let Console { line, output, .. } = self;
+        line.go_to_end(&mut |bytes| output.show(bytes));
+        line.finish(keep);
     }
 }
 
@@ -201,7 +276,7 @@ impl Service for Console {
         let Some(data) = data.get(..count as usize) else {
             return false;
         };
-        print_bytes(data);
+        self.output.show(data);
         true
     }
 
@@ -232,9 +307,13 @@ impl Service for Console {
         self.watcher.is_some()
     }
 
-    /// The only notifications come from the keyboard driver, when keys have arrived.
-    fn notified(&mut self, _bits: u64) {
-        self.take_keys();
+    fn notified(&mut self, bits: u64) {
+        if bits & SCREEN_IS_NEW != 0 {
+            self.output.connect();
+        }
+        if bits & NEW_KEYS != 0 {
+            self.take_keys();
+        }
     }
 
     /// The readers that waited when Ctrl+C was typed have their answer now. Later
@@ -255,6 +334,10 @@ fn run() -> Result<(), Error> {
     let channel = Channel::from(Handle::from_start(1));
     let mut console = Console {
         keyboard: keyboard::Client::new(Channel::from(Handle::from_start(2))),
+        output: Output {
+            display: display::Client::new(Channel::from(Handle::from_start(3))),
+            screen: None,
+        },
         line: Line::new(),
         room: [0; ROOM],
         first: 0,
@@ -264,6 +347,7 @@ fn run() -> Result<(), Error> {
         interrupted: false,
         watcher: None,
     };
+    console.output.connect();
     println!("console: ready");
     // Keys that were typed before this start are waiting in the driver.
     console.take_keys();

@@ -29,7 +29,7 @@ mod time;
 
 pub use arguments::{Arguments, arguments, start_directory};
 pub use channel::{Caller, Channel, Received, Waiting};
-pub use device::{DeviceMemory, Interrupts, Ports, ProcessInfo};
+pub use device::{DeviceMemory, Interrupts, Ports, ProcessInfo, ScreenLayout};
 pub use error::Error;
 pub use files::{BootFile, BootFiles, boot_files};
 pub use handle::{Handle, Rights};

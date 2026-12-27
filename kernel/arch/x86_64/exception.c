@@ -12,6 +12,7 @@
 #include "arch.h"
 #include "interrupt.h"
 #include "kprintf.h"
+#include "screen.h"
 #include "stack.h"
 #include "thread.h"
 
@@ -125,6 +126,7 @@ void exception_report(const struct registers *r)
     // that they do not write into the report.
     if (!program) {
         arch_cpus_halt();
+        screen_take_back();
     }
     const char *name = names[r->number];
     kprintf("\n%s CRASH: %s\n", program ? "PROGRAM" : "KERNEL",

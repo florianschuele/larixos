@@ -22,6 +22,7 @@ static size_t rows;
 static size_t top; // First line of pixels of the text area.
 static size_t column;
 static size_t row;
+static bool lent; // A program owns the screen, see screen_lend().
 
 // A sequence that moves the position or erases text, see screen.h. While one
 // arrives, its numbers are collected here.
@@ -119,6 +120,23 @@ void screen_init(const struct screen *new_screen)
     }
 }
 
+const struct screen *screen_lend(void)
+{
+    if (screen.pixels == NULL) {
+        return NULL;
+    }
+    lent = true;
+    return &screen;
+}
+
+void screen_take_back(void)
+{
+    if (lent) {
+        lent = false;
+        screen_init(&screen);
+    }
+}
+
 void screen_reserve_top(size_t height)
 {
     if (columns == 0 || height + FONT_HEIGHT > screen.height) {
@@ -130,6 +148,9 @@ void screen_reserve_top(size_t height)
 
 void screen_set_pixel(size_t x, size_t y, unsigned red, unsigned green, unsigned blue)
 {
+    if (lent) {
+        return;
+    }
     if (columns != 0 && x < screen.width && y < screen.height) {
         screen.pixels[y * screen.stride + x] = color(red, green, blue);
     }
@@ -137,6 +158,9 @@ void screen_set_pixel(size_t x, size_t y, unsigned red, unsigned green, unsigned
 
 void screen_draw_char(size_t x, size_t y, char c)
 {
+    if (lent) {
+        return;
+    }
     if (columns != 0 && x + FONT_WIDTH <= screen.width &&
         y + FONT_HEIGHT <= screen.height) {
         draw(x, y, c);
@@ -200,7 +224,7 @@ static bool in_sequence(char c)
 
 void screen_put(char c)
 {
-    if (columns == 0 || in_sequence(c)) {
+    if (lent || columns == 0 || in_sequence(c)) {
         return;
     }
     if (c == '\n') {

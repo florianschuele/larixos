@@ -24,6 +24,15 @@ void screen_init(const struct screen *screen);
 // Every other sequence of this form is left out.
 void screen_put(char c);
 
+// Gives the screen to a program. From then on, the functions here draw nothing: a
+// driver outside of the kernel owns the screen. Returns the screen, or NULL if
+// there is none.
+const struct screen *screen_lend(void);
+
+// Takes the screen back, empty, for the report about a crash. Nothing else brings
+// the kernel to draw again.
+void screen_take_back(void);
+
 // Keeps text out of the top of the screen. Call it before the first text.
 void screen_reserve_top(size_t height);
 

@@ -1,0 +1,16 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "draw"
+description = "Drawing into the memory of a screen or a window: areas of one colour, and text in a fixed font"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larix.workspace = true
+
+[lints]
+workspace = true

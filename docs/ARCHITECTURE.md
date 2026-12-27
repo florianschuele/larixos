@@ -119,7 +119,7 @@ The console is the keyboard and the screen as one place to read from and to writ
 - **Ctrl+C** stops what is going on. The console throws away what is typed and not read, the readers that wait get 0 bytes, and the console notifies the shell, which has asked for that. The shell ends the programs of the line that is running, because only it knows which ones it has started ([D13](decisions/D13-c-library-and-base-programs.md)). A program cannot catch this or clean up first. One that reads the console sees the end of its input and can end by itself before that.
 - **Single keys:** a program that draws the whole screen by itself asks the console for single keys. Every key then goes to the readers at once, nothing is shown, and nothing can be corrected. Such a program can also take the keys that are there without waiting for one. Ctrl+C switches back to whole lines, and so does the shell before each prompt.
 - **Keys:** the console must not wait for the keyboard, because programs write while nobody types. So the keyboard driver notifies the console when keys have arrived, and the console then fetches them with a request that does not wait. The supervisor gives the driver the handle for these notifications at each start, so nothing has to be set up again after a restart of either of them.
-- **Screen:** the console still shows text through the output of the kernel. Printing leaves the kernel when a driver for the screen exists. The kernel knows three sequences of characters that terminals know too: one moves the position to a place, one erases the screen, and one erases the rest of a line. That is enough for a program to draw the screen again and again. This driver is planned as the first step of the desktop ([D16](decisions/D16-desktop.md)).
+- **Screen:** the console draws its text into the memory of the screen, which it gets from the driver for the screen (see the section about the desktop). It keeps what the screen shows as rows and columns of characters, so it can draw everything again when that driver has started again. It knows three sequences of characters that terminals know too: one moves the position to a place, one erases the screen, and one erases the rest of a line. Every text also goes to the serial port, through the kernel. In a system without a driver for the screen, the kernel shows the text as before.
 - **Limits:** a line has at most 255 bytes, and the console keeps 1024 bytes of complete lines until they are read. Enter does nothing while there is no room. All programs read from the same console, and whoever asks first gets the next bytes. Only one program is told about Ctrl+C, the last one that has asked for it.
 
 A test types two lines and corrects one of them. A program reads them through the interface for files and writes to the console in the same way.
@@ -169,7 +169,14 @@ A test lets the shell carry out the commands in `tests/script`, which the build 
 
 ## Desktop
 
-The desktop is planned for phase 11 and nothing of it exists yet ([D16](decisions/D16-desktop.md)).
+The desktop is phase 11 ([D16](decisions/D16-desktop.md)). Its first step has started. What exists:
+
+- **The screen leaves the kernel:** the supervisor asks the kernel for the screen once. The kernel gives it the memory of the screen and its layout, and draws on the screen no more. It takes the screen back, empty, only for the report about its own crash. Messages of drivers and of the supervisor therefore appear on the serial port only.
+- **The driver** in `drivers/display` gets the memory from the supervisor, and the layout as arguments. It does not draw: through the interface in `interfaces/display.larix`, it tells the layout and hands the memory on. It starts with an empty screen and notifies the program that draws, which is the console for now.
+- **Drawing** is in the library `lib/draw`: areas of one colour, and text in the fixed font of the kernel.
+- **Reading the screen in tests:** the test runner takes a picture of the screen of the virtual machine and reads the text in it with the same font. A test types commands, ends the driver for the screen, and checks that the earlier text is on the screen again.
+
+What is planned:
 
 - **Screen:** a driver of its own, in `drivers/display`, has the screen as the boot loader has set it up. It hands the memory of the screen to the window service. The kernel keeps the screen only for the report about a crash.
 - **Windows:** each window is shared memory that its program fills. The window service in `services/windows` copies the windows onto the screen, draws their title bars and borders, and moves, resizes and closes them. Windows lie on top of each other.

@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "arch.h"
+#include "boot.h"
 #include "channel.h"
 #include "device.h"
 #include "kprintf.h"
@@ -15,6 +16,7 @@
 #include "object.h"
 #include "pages.h"
 #include "process.h"
+#include "screen.h"
 #include "syscall.h"
 #include "thread.h"
 
@@ -373,6 +375,38 @@ static int64_t device_memory(uint64_t number, uint64_t physical, uint64_t size)
                                         RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE);
 }
 
+static int64_t screen_take(uint64_t number, uint64_t address)
+{
+    const struct handle *handle;
+    int64_t error = find(number, OBJECT_DEVICE_MEMORY, 0, &handle);
+    if (error != 0) {
+        return error;
+    }
+    const struct screen *screen = screen_lend();
+    if (screen == NULL) {
+        return ERROR_WRONG_STATE;
+    }
+    struct screen_info info = {
+        .width = screen->width,
+        .height = screen->height,
+        .stride = screen->stride,
+        .red_shift = screen->red_shift,
+        .green_shift = screen->green_shift,
+        .blue_shift = screen->blue_shift,
+    };
+    uint64_t size = screen->stride * screen->height * sizeof(uint32_t);
+    struct memory *memory =
+        memory_from_device(memory_address((const void *)screen->pixels), (size + PAGE_SIZE - 1) / PAGE_SIZE);
+    if (memory == NULL) {
+        return ERROR_NO_MEMORY;
+    }
+    if (!process_write(process_current(), address, &info, sizeof(info))) {
+        object_release(&memory->object);
+        return ERROR_BAD_ADDRESS;
+    }
+    return add_new(&memory->object, RIGHT_READ | RIGHT_WRITE | RIGHT_GIVE);
+}
+
 static int64_t device_buffer(uint64_t number, uint64_t size)
 {
     const struct handle *handle;
@@ -468,6 +502,8 @@ int64_t syscall_run(uint64_t number, const uint64_t arguments[4])
         return process_info(a[0], a[1], a[2]);
     case SYSCALL_PROCESS_END_NUMBER:
         return end_number(a[0], a[1]);
+    case SYSCALL_SCREEN_TAKE:
+        return screen_take(a[0], a[1]);
     default:
         return ERROR_UNKNOWN_CALL;
     }
