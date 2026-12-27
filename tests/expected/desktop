@@ -5,21 +5,31 @@
 # picture of the screen, which has 1280 x 800 pixels.
 #
 # The desktop has a bar at the lower edge of the screen, 32 pixels high. The pointer
-# starts in the middle of the screen. A click on the first button of the bar starts
-# a terminal. The pointer then leaves the bar, so that it covers no text.
+# starts in the middle of the screen. A click on the third button of the bar opens
+# the list of processes, at 48, 48. The desktop is the eleventh process. A click
+# chooses it, and a click on "End" ends it.
 # Keys after: ^desktop: ready
-# Keys: mouse-move:-600:384 mouse-button:1 mouse-button:0 mouse-move:0:-200
+# Keys: mouse-move:-444:384 mouse-button:1 mouse-button:0 wait:4 mouse-move:-96:-520 mouse-button:1 mouse-button:0 wait:1 mouse-move:-40:-192 mouse-button:1 mouse-button:0
+#
+# The supervisor starts the desktop again, and the bar is back. A click on its
+# first button starts a terminal. The pointer then leaves the bar, so that it
+# covers no text.
+# Keys after: ^supervisor: desktop starts again at once
+# Keys: wait:3 mouse-move:-20:712 mouse-button:1 mouse-button:0 mouse-move:0:-200
 #
 # The terminal is the active window, and its shell runs a command.
 # Keys after: ^terminal: ready
 # Keys: m a r k spc u p ret
 ^clock: ready
 ^desktop: ready
+^supervisor: desktop was ended
+^supervisor: desktop starts again at once
 ^terminal: ready
-!^supervisor: desktop
-# The window of the terminal, and the bar: the button that starts a terminal, the
-# button for its window, the date and the time, and the button that switches the
-# machine off. The clock chip of the virtual machine starts at 03:04:05.
-@^      Terminal
-@^ Terminal +Terminal +2030-01-02 03:0[4-9] +Off$
+!^supervisor: desktop has
+# The windows, and the bar: the buttons that start programs, the buttons for the
+# two windows, the date and the time, and the button that switches the machine
+# off. The clock chip of the virtual machine starts at 03:04:05.
+@^      Processes
+@/> mark up$
+@^ Terminal +Files +Processes +Processes +Terminal +2030-01-02 03:0[4-9] +Off$
 ^mark: up$

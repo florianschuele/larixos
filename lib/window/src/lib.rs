@@ -15,11 +15,15 @@
 extern crate alloc;
 
 use alloc::string::String;
+use core::time::Duration;
 
 use draw::{Area, Picture, plain_layout};
 use interfaces::windows::Client;
 use larix::protocol::{CallError, Text};
-use larix::{Channel, Memory, Rights};
+use larix::{Channel, Memory, Message, Rights};
+
+/// The bit of the notifications into the channel of this library.
+const OWN_BITS: u64 = 1;
 
 /// The longest text that can be copied from one window to another.
 const LARGEST_TEXT: usize = 1000;
@@ -114,6 +118,8 @@ pub struct Window {
     /// program has ended, because a notification into its channel then fails, and
     /// removes the window.
     watcher: (Channel, u64),
+    /// Whether that channel is the one of this library, in which it can wait.
+    own_watcher: bool,
 }
 
 /// Asks the service for a window. Returns the handle for it and its picture.
@@ -160,7 +166,8 @@ impl Window {
             title,
             width,
             height,
-            watcher: (Channel::create()?, 0),
+            watcher: (Channel::create()?, OWN_BITS),
+            own_watcher: true,
         };
         window.tell_watcher()?;
         Ok(window)
@@ -254,9 +261,32 @@ impl Window {
     pub fn watch(&mut self, channel: &Channel, bits: u64) -> Result<(), Error> {
         let rights = Rights::NOTIFY | Rights::GIVE;
         self.watcher = (Channel::from(channel.handle().copy(rights)?), bits);
+        self.own_watcher = false;
         // A service that has started again is told when the window is created
         // again.
         self.tell_watcher()
+    }
+
+    /// Waits for the next thing that happens to the window, but not longer than
+    /// this. Returns `None` if nothing has happened in that time. For a program that
+    /// shows something that changes by itself, such as a time.
+    ///
+    /// Not for a program that has asked for the notifications itself, with
+    /// [`watch`](Window::watch): it gets `None` at once.
+    pub fn next_event_within(&mut self, limit: Duration) -> Result<Option<Event>, Error> {
+        let until = larix::now() + limit;
+        loop {
+            if let Some(event) = self.take_event()? {
+                return Ok(Some(event));
+            }
+            let left = until.saturating_sub(larix::now());
+            if left.is_zero() || !self.own_watcher {
+                return Ok(None);
+            }
+            // A notification, or the end of the time: both lead to another look.
+            let mut message = Message::new();
+            let _ = self.watcher.0.receive(&mut message, Some(left));
+        }
     }
 
     /// Returns the next thing that has happened to the window, or `None` if there

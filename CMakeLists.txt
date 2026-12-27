@@ -116,6 +116,7 @@ set(LARIX_RUST_PROGRAMS
     hello keys hardware echo supervisor keyboard pci disk files calculator asker fragile
     tester blocks reader keeper copier breaker reopener pipes piper console liner launcher
     teller shell cat ls grep cp rm mv mkdir rmdir shutdown ps kill top display pointer grower windows painter-a painter-b shaker terminal mark form clock today desktop
+    browser editor processes
     scripter endless relay chain)
 set(rust_copies "")
 set(rust_files "")
@@ -176,7 +177,8 @@ set(LARIX_PROGRAMS_ON_DISK
     ${LARIX_PROGRAMS_DIR}/rm ${LARIX_PROGRAMS_DIR}/mkdir ${LARIX_PROGRAMS_DIR}/rmdir
     ${LARIX_PROGRAMS_DIR}/shutdown ${LARIX_PROGRAMS_DIR}/ps ${LARIX_PROGRAMS_DIR}/kill
     ${LARIX_PROGRAMS_DIR}/top ${LARIX_PROGRAMS_DIR}/mv ${LARIX_PROGRAMS_DIR}/terminal
-    ${LARIX_PROGRAMS_DIR}/mark)
+    ${LARIX_PROGRAMS_DIR}/mark ${LARIX_PROGRAMS_DIR}/browser ${LARIX_PROGRAMS_DIR}/editor
+    ${LARIX_PROGRAMS_DIR}/processes)
 add_custom_command(
     OUTPUT ${LARIX_DATA_DISK}
     COMMAND ${CMAKE_SOURCE_DIR}/tools/make-data-disk.py ${LARIX_DATA_DISK}
@@ -193,10 +195,11 @@ set(LARIX_QEMU
     -drive if=none,id=data,format=raw,file=${LARIX_DATA_DISK}
     -device virtio-blk-pci,drive=data,disable-legacy=on)
 
-# The image that people start. The shell is in it twice: the boot loader loads it
-# for the supervisor, and programs find it on the disk.
+# The image that people start. After the start, the desktop appears (D16). The
+# programs that it starts are on the second disk.
 larix_image(larixos PROGRAMS
-    supervisor keyboard display console pci disk files pipes hardware hello shell)
+    supervisor keyboard display windows console clock pci disk files pipes hardware hello
+    desktop)
 
 enable_testing()
 add_subdirectory(tests)

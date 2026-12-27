@@ -112,7 +112,12 @@ set(programs
 
 # --- Images and the tests that boot them -------------------------------------------
 
-larix_boot_test(boot IMAGE larixos ALONE)
+# The system without windows: the shell at the console of the system, which shows
+# its text on the screen. The shell is in the image and on the disk: the boot
+# loader loads it for the supervisor, and programs find it on the disk.
+larix_image(boot PROGRAMS
+    supervisor keyboard display console pci disk files pipes hardware hello shell)
+larix_boot_test(boot ALONE)
 
 foreach(name ${crashes} registers memory threads preemption waiting user)
     larix_image(test-kernels/${name} KERNEL ${name})
@@ -251,9 +256,15 @@ larix_boot_test(copy ALONE)
 
 # The desktop: a bar at the lower edge of the screen that starts a terminal, shows
 # its window and shows the time.
-larix_image(desktop PROGRAMS
-    supervisor keyboard display windows console clock pci disk files pipes desktop)
-larix_boot_test(desktop TIME 2030-01-02T03:04:05 ALONE)
+# The image is the one that people start.
+larix_boot_test(desktop IMAGE larixos TIME 2030-01-02T03:04:05 ALONE)
+
+# With the mouse alone: open a text file from the window with the files, open a
+# terminal, copy text from it into the file, and save the file.
+larix_boot_test(session IMAGE larixos ALONE)
+
+# A click on the last button of the bar switches the machine off.
+larix_boot_test(off IMAGE larixos ALONE)
 
 # The driver for the clock chip tells the date and the time that the virtual
 # machine was started with.
@@ -302,13 +313,13 @@ foreach(test supervisor restart waiting-service disk files broken-files pipes co
     endif()
     larix_boot_test(${test}-2-cores IMAGE ${image} EXPECTED ${test} CORES 2 ALONE)
 endforeach()
-larix_boot_test(boot-2-cores IMAGE larixos EXPECTED boot CORES 2 ALONE)
+larix_boot_test(boot-2-cores IMAGE boot EXPECTED boot CORES 2 ALONE)
 larix_kept_test(kept-2-cores kept 2 kept-before kept-after)
 larix_kept_test(broken-drivers-2-cores broken-drivers 2 broken-drivers)
 
 foreach(count 4 8)
     if(count LESS_EQUAL most_cores)
-        larix_boot_test(boot-${count}-cores IMAGE larixos EXPECTED boot CORES ${count} ALONE)
+        larix_boot_test(boot-${count}-cores IMAGE boot EXPECTED boot CORES ${count} ALONE)
         foreach(test start shell interrupt programs)
             larix_boot_test(${test}-${count}-cores IMAGE ${test} EXPECTED ${test}
                 CORES ${count} ALONE)

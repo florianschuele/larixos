@@ -1,0 +1,16 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The machine switches itself off, which ends the test.
+# QEMU ends by itself
+#
+# The pointer starts in the middle of the screen. The last button of the bar of
+# the desktop, in the lower right corner, switches the machine off.
+# Keys after: ^desktop: ready
+# Keys: mouse-move:620:384 mouse-button:1 mouse-button:0
+^desktop: ready
+^desktop: switching the machine off
+^supervisor: shutting down
+!^supervisor: .* has failed
+!cannot be switched off
+^The system is switched off

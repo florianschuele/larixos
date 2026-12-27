@@ -1,0 +1,39 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen, which has 1280 x 800 pixels.
+#
+# Everything here is done with the mouse alone. The pointer starts in the middle
+# of the screen. The bar of the desktop is at the lower edge of the screen.
+#
+# A click on "Files" in the bar opens the window with the files, at 48, 48. The
+# fourth entry of its list is the file hello.txt. A click on it opens the file in
+# the editor.
+# Keys after: ^desktop: ready
+# Keys: mouse-move:-524:384 mouse-button:1 mouse-button:0 wait:3 mouse-move:-16:-648 mouse-button:1 mouse-button:0
+#
+# A click on "Terminal" in the bar opens a terminal, at 112, 112. The mouse
+# selects the two characters of its prompt, which copies them.
+# Keys after: ^editor: opened /hello.txt with 19 bytes$
+# Keys: mouse-move:-60:648 mouse-button:1 mouse-button:0
+#
+# The editor is at 80, 80, and the terminal leaves its buttons free. A click on
+# "Paste" puts the copied text at the start of the file, and a click on "Save"
+# writes the file.
+# Keys after: ^terminal: ready
+# Keys: wait:2 mouse-move:74:-648 mouse-button:1 mouse-move:12:0 mouse-button:0 wait:1 mouse-move:34:-32 mouse-button:1 mouse-button:0 wait:1 mouse-move:-60:0 mouse-button:1 mouse-button:0
+#
+# The left edge of the window with the files is still visible. A click on the
+# file there opens it a second time, with what was saved.
+# Keys after: ^editor: saved /hello.txt with 21 bytes$
+# Keys: mouse-move:-40:32 mouse-button:1 mouse-button:0
+^desktop: ready
+^editor: opened /hello.txt with 19 bytes$
+^terminal: ready
+^editor: saved /hello.txt with 21 bytes$
+!^supervisor: desktop
+# The second editor is at 144, 144, and shows the file with the new start. The
+# cursor is on its first character, which the test cannot read.
+@^ {18}.>Hello from a file\.$
+^editor: opened /hello.txt with 21 bytes$

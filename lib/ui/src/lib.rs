@@ -1,7 +1,8 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-//! The parts of a window (D16): labels, buttons, fields for text and lists.
+//! The parts of a window (D16): labels, buttons, fields for one line of text,
+//! places for a longer text, and lists.
 //!
 //! A program says once which parts its window has and where they are. After that,
 //! it hands every event of the window to [`Ui::event`], which changes the parts and
@@ -9,9 +10,10 @@
 //! chosen an entry of a list. [`Ui::draw`] then draws the parts that look different
 //! now, and only those.
 //!
-//! One field has the keys at a time: the first one, until a click chooses another
-//! one. In a field, Ctrl+C copies its text and Ctrl+V adds the text that was copied
-//! last, in whichever window.
+//! One field or one place for text has the keys at a time: the first one, until a
+//! click chooses another one. Ctrl+C copies the text of a field, or the line of a
+//! longer text in which the cursor is. Ctrl+V adds the text that was copied last,
+//! in whichever window.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -19,6 +21,7 @@
 extern crate alloc;
 
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture};
@@ -62,6 +65,15 @@ enum Kind {
     Label,
     Button,
     Field,
+    /// A text of several lines that can be changed. The cursor is in front of the
+    /// character with the number `column` of the line `row`, and the line `first`
+    /// is the first one that is visible.
+    Text {
+        lines: Vec<String>,
+        row: usize,
+        column: usize,
+        first: usize,
+    },
     List {
         entries: Vec<String>,
         chosen: Option<usize>,
@@ -95,6 +107,13 @@ impl Default for Ui {
     fn default() -> Ui {
         Ui::new()
     }
+}
+
+/// Where the character with this number starts in a line, or where the line ends.
+fn offset(line: &str, column: usize) -> usize {
+    line.char_indices()
+        .nth(column)
+        .map_or(line.len(), |(at, _)| at)
 }
 
 /// The start of the last characters of a text that fit into a width.
@@ -148,6 +167,51 @@ impl Ui {
         id
     }
 
+    /// Adds an empty place for a text of several lines. The first field or place
+    /// for text gets the keys.
+    pub fn text_area(&mut self, area: Area) -> Id {
+        let kind = Kind::Text {
+            lines: vec![String::new()],
+            row: 0,
+            column: 0,
+            first: 0,
+        };
+        let id = self.add(area, "", kind);
+        self.focus.get_or_insert(id.0);
+        id
+    }
+
+    /// The whole text of a place for text. Every line ends with the character 10.
+    pub fn content(&self, id: Id) -> String {
+        let mut text = String::new();
+        if let Some(Kind::Text { lines, .. }) = self.parts.get(id.0).map(|part| &part.kind) {
+            for line in lines {
+                text.push_str(line);
+                text.push(ENTER);
+            }
+        }
+        text
+    }
+
+    /// Gives a place for text another text. The cursor goes to its start.
+    pub fn set_content(&mut self, id: Id, text: &str) {
+        if let Some(part) = self.parts.get_mut(id.0)
+            && let Kind::Text {
+                lines,
+                row,
+                column,
+                first,
+            } = &mut part.kind
+        {
+            *lines = text.lines().map(String::from).collect();
+            if lines.is_empty() {
+                lines.push(String::new());
+            }
+            (*row, *column, *first) = (0, 0, 0);
+            part.changed = true;
+        }
+    }
+
     /// Adds an empty list, which shows one entry in each line.
     pub fn list(&mut self, area: Area) -> Id {
         let kind = Kind::List {
@@ -191,6 +255,27 @@ impl Ui {
         }
     }
 
+    /// Gives a list other entries. The entry that was chosen stays chosen if there
+    /// is still one with its number.
+    pub fn set_entries(&mut self, id: Id, new: Vec<String>) {
+        if let Some(part) = self.parts.get_mut(id.0)
+            && let Kind::List { entries, chosen } = &mut part.kind
+            && *entries != new
+        {
+            *chosen = chosen.filter(|chosen| *chosen < new.len());
+            *entries = new;
+            part.changed = true;
+        }
+    }
+
+    /// The number of the entry of a list that is chosen, counted from 0.
+    pub fn chosen(&self, id: Id) -> Option<usize> {
+        match &self.parts.get(id.0)?.kind {
+            Kind::List { chosen, .. } => *chosen,
+            _ => None,
+        }
+    }
+
     /// The entry of a list with this number, counted from 0.
     pub fn entry(&self, id: Id, number: usize) -> Option<&str> {
         match &self.parts.get(id.0)?.kind {
@@ -199,7 +284,74 @@ impl Ui {
         }
     }
 
-    /// Takes a character that was typed, for the field that has the keys.
+    /// Takes a character that was typed into a text of several lines.
+    fn typed_into_text(part: &mut Part, character: char, window: &Window) -> Result<(), Error> {
+        let Kind::Text {
+            lines,
+            row,
+            column,
+            first,
+        } = &mut part.kind
+        else {
+            return Ok(());
+        };
+        let length = |line: &String| line.chars().count();
+        match character {
+            COPY => {
+                window.copy(&lines[*row])?;
+                return Ok(());
+            }
+            PASTE => {
+                for character in window.paste()?.chars() {
+                    Self::insert(lines, row, column, character);
+                }
+            }
+            BACKSPACE if *column > 0 => {
+                *column -= 1;
+                let at = offset(&lines[*row], *column);
+                lines[*row].remove(at);
+            }
+            // At the start of a line, the line joins the one above it.
+            BACKSPACE if *row > 0 => {
+                let line = lines.remove(*row);
+                *row -= 1;
+                *column = length(&lines[*row]);
+                lines[*row].push_str(&line);
+            }
+            keymap::LEFT => *column = column.saturating_sub(1),
+            keymap::RIGHT => *column = (*column + 1).min(length(&lines[*row])),
+            keymap::UP => *row = row.saturating_sub(1),
+            keymap::DOWN => *row = (*row + 1).min(lines.len() - 1),
+            keymap::HOME => *column = 0,
+            keymap::END => *column = length(&lines[*row]),
+            character if character == ENTER || (character >= ' ' && character < FIRST_SPECIAL) => {
+                Self::insert(lines, row, column, character);
+            }
+            _ => return Ok(()),
+        }
+        *column = (*column).min(length(&lines[*row]));
+        // The line with the cursor is always visible.
+        let visible = (part.area.height / FONT_HEIGHT).max(1) as usize;
+        *first = (*first).clamp((*row + 1).saturating_sub(visible), *row);
+        part.changed = true;
+        Ok(())
+    }
+
+    /// Puts a character where the cursor is. The character 10 starts a new line.
+    fn insert(lines: &mut Vec<String>, row: &mut usize, column: &mut usize, character: char) {
+        let at = offset(&lines[*row], *column);
+        if character == ENTER {
+            let rest = lines[*row].split_off(at);
+            *row += 1;
+            *column = 0;
+            lines.insert(*row, rest);
+        } else if character >= ' ' {
+            lines[*row].insert(at, character);
+            *column += 1;
+        }
+    }
+
+    /// Takes a character that was typed, for the part that has the keys.
     fn typed(&mut self, character: char, window: &Window) -> Result<Option<Action>, Error> {
         let Some((focus, part)) = self
             .focus
@@ -207,6 +359,10 @@ impl Ui {
         else {
             return Ok(None);
         };
+        if matches!(part.kind, Kind::Text { .. }) {
+            Self::typed_into_text(part, character, window)?;
+            return Ok(None);
+        }
         match character {
             ENTER => return Ok(Some(Action::Entered(Id(focus)))),
             BACKSPACE => {
@@ -242,6 +398,25 @@ impl Ui {
             Kind::Button => Some(Action::Pressed(Id(hit))),
             Kind::Field => {
                 // The field that had the keys loses its cursor.
+                let before = self.focus.replace(hit);
+                for changed in [before, Some(hit)].into_iter().flatten() {
+                    if let Some(part) = self.parts.get_mut(changed) {
+                        part.changed = true;
+                    }
+                }
+                None
+            }
+            Kind::Text {
+                lines,
+                row,
+                column,
+                first,
+            } => {
+                // The cursor goes to the character that was clicked.
+                let line = *first + ((y - part.area.top) as u32 / FONT_HEIGHT) as usize;
+                *row = line.min(lines.len() - 1);
+                let wanted = ((x - part.area.left) as u32 / FONT_WIDTH) as usize;
+                *column = wanted.min(lines[*row].chars().count());
                 let before = self.focus.replace(hit);
                 for changed in [before, Some(hit)].into_iter().flatten() {
                     if let Some(part) = self.parts.get_mut(changed) {
@@ -341,6 +516,28 @@ impl Ui {
                 }
                 // Of a text that is too long, the end is visible.
                 picture.text(left, top, tail(&text, width), Color::WHITE, FIELD);
+            }
+            Kind::Text {
+                lines,
+                row,
+                column,
+                first,
+            } => {
+                picture.fill(part.area, FIELD);
+                let visible = (part.area.height / FONT_HEIGHT) as usize;
+                for (place, line) in lines.iter().enumerate().skip(*first).take(visible) {
+                    let line_top = top + ((place - first) as u32 * FONT_HEIGHT) as i32;
+                    picture.text(left, line_top, line, Color::WHITE, FIELD);
+                    if has_keys && place == *row {
+                        // The cursor: the character behind it with the colours
+                        // exchanged, or a white block at the end of the line.
+                        let mut bytes = [0; 4];
+                        let under = line.chars().nth(*column).unwrap_or(' ');
+                        let x = left + (*column as u32 * FONT_WIDTH) as i32;
+                        let under = under.encode_utf8(&mut bytes);
+                        picture.text(x, line_top, under, FIELD, Color::WHITE);
+                    }
+                }
             }
             Kind::List { entries, chosen } => {
                 picture.fill(part.area, LIST);

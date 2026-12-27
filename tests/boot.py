@@ -238,8 +238,13 @@ def run_qemu(command, expected, serial, qemu_log, picture):
                             command = "mouse_move " + numbers.replace(":", " ")
                         elif kind == "mouse-button":
                             command = "mouse_button " + numbers
-                        qemu.stdin.write(f"{command}\n".encode())
-                        qemu.stdin.flush()
+                        try:
+                            qemu.stdin.write(f"{command}\n".encode())
+                            qemu.stdin.flush()
+                        except BrokenPipeError:
+                            # A key or a click before this one has switched the
+                            # machine off.
+                            break
                         if kind.startswith("mouse-"):
                             # The mouse of QEMU keeps only a few reports. Those
                             # that find no room are lost, so the system gets time

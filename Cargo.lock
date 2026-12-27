@@ -27,6 +27,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "browser"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "larix",
+ "ui",
+ "unix",
+ "window",
+]
+
+[[package]]
 name = "c"
 version = "0.1.0"
 dependencies = [
@@ -132,6 +143,17 @@ name = "echo"
 version = "0.1.0"
 dependencies = [
  "larix",
+]
+
+[[package]]
+name = "editor"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "larix",
+ "ui",
+ "unix",
+ "window",
 ]
 
 [[package]]
@@ -346,6 +368,17 @@ dependencies = [
  "draw",
  "interfaces",
  "larix",
+]
+
+[[package]]
+name = "processes"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "larix",
+ "ui",
+ "unix",
+ "window",
 ]
 
 [[package]]

@@ -47,7 +47,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 11a | Driver for the screen, mouse, keys that go down and up | done |
 | 11b | Window service: each program draws its windows, the service composes them | done |
 | 11c | Terminal in a window, buttons, lists and fields for text | done |
-| 11d | Desktop: bar that starts programs, files, editor | planned |
+| 11d | Desktop: bar that starts programs, files, editor | done, except fonts with outlines |
 
 Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, as listed in [D18](docs/decisions/D18-real-time.md).
 
@@ -66,7 +66,7 @@ Rust comes from [rustup](https://rustup.rs). It installs the right version by it
 | Command | Result |
 |---|---|
 | `./larix build` | Builds the disk image `build/larixos.img` and everything that the checks need |
-| `./larix run` | Starts the image in QEMU with two CPU cores, with the serial port in the terminal. A shell waits for commands |
+| `./larix run` | Starts the image in QEMU with two CPU cores. The desktop appears in the window of QEMU, and the messages of the system in the terminal |
 | `./larix demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
 | `./larix crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `./larix debug` | Starts QEMU and stops in GDB at the first line of the kernel |

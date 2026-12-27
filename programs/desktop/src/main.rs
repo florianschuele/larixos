@@ -37,7 +37,11 @@ const CLOCK: u64 = 9;
 
 const BAR_HEIGHT: u32 = 32;
 /// The programs that the bar starts: what the button says, and the file.
-const PROGRAMS: [(&str, &str); 1] = [("Terminal", "/bin/terminal")];
+const PROGRAMS: [(&str, &str); 3] = [
+    ("Terminal", "/bin/terminal"),
+    ("Files", "/bin/browser"),
+    ("Processes", "/bin/processes"),
+];
 /// A longer title of a window is cut off in the bar.
 const LONGEST_TITLE: usize = 16;
 /// The room between two groups of buttons, and between two buttons, in pixels.
