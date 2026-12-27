@@ -92,6 +92,28 @@ impl Picture {
         }
     }
 
+    /// Copies the pixels of an area into a buffer, line by line, as the numbers that
+    /// stand for them in the memory. Places outside of the picture give 0.
+    pub fn copy_out(&self, left: u32, top: u32, width: u32, pixels: &mut [u32]) {
+        for (index, pixel) in pixels.iter_mut().enumerate() {
+            let (x, y) = (left + index as u32 % width, top + index as u32 / width);
+            let inside = x < self.layout.width && y < self.layout.height;
+            let place = y as usize * self.layout.stride as usize + x as usize;
+            *pixel = if inside { self.pixels.read(place) } else { 0 };
+        }
+    }
+
+    /// Puts pixels back that [`copy_out`](Picture::copy_out) has copied.
+    pub fn copy_in(&mut self, left: u32, top: u32, width: u32, pixels: &[u32]) {
+        for (index, pixel) in pixels.iter().enumerate() {
+            let (x, y) = (left + index as u32 % width, top + index as u32 / width);
+            if x < self.layout.width && y < self.layout.height {
+                let place = y as usize * self.layout.stride as usize + x as usize;
+                self.pixels.write(place, *pixel);
+            }
+        }
+    }
+
     /// Draws a character with its upper left corner at a place, on a background. A
     /// character that the font does not have becomes a question mark.
     pub fn character(&mut self, left: u32, top: u32, character: u8, color: Color, behind: Color) {

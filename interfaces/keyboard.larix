@@ -3,22 +3,17 @@
 #
 # What a keyboard driver offers to other programs.
 
-interface keyboard 1.0
+interface keyboard 2.0
 
-# Waits until a key goes down or comes up, and returns its number and which of the
-# two it was. The numbers are those of the USB standard for keyboards, whatever kind
-# of keyboard this is: they name places on the keyboard and not characters. The
-# library "keymap" turns them into characters, with a table for the layout. A key
-# that is held down goes down again and again. Keys that are pressed while nobody
-# asks are kept, up to a limit.
-request 1 next_key repeatable waits
-    reply
-        key: u16
-        down: bool
-
-# Returns the next key, if there is one, without waiting. For a program that cannot
-# wait, such as the console: the supervisor can give the driver a handle through
-# which it notifies that program whenever a key arrives.
+# Returns the next key that has gone down or come up, if there is one, without
+# waiting: its number and which of the two it was. The numbers are those of the USB
+# standard for keyboards, whatever kind of keyboard this is: they name places on the
+# keyboard and not characters. The library "keymap" turns them into characters, with
+# a table for the layout. A key that is held down goes down again and again. Keys
+# that are pressed while nobody asks are kept, up to a limit.
+#
+# The supervisor can give the driver a handle through which it notifies a program
+# whenever a key arrives, so that this program does not have to ask again and again.
 request 2 take_key repeatable
     reply
         found: bool

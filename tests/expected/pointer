@@ -1,0 +1,21 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" and "=" are read
+# from a picture of the screen.
+#
+# The mouse moves a square over the screen. The square starts in the middle of the
+# screen, which has 1280 x 800 pixels, and says where it is when a button goes down.
+# Keys after: pointer: at 640, 400$
+# Keys: mouse-move:100:50 mouse-button:1 mouse-button:0
+#
+# The shell works at the same time.
+# Keys after: pointer: pressed at 740, 450$
+# Keys: e c h o spc b o t h spc w o r k ret
+^keyboard: ready, with a mouse
+pointer: at 640, 400$
+pointer: pressed at 740, 450$
+=743,453 ffa000
+=643,403 000000
+@^both work$
+^both work$

@@ -1,0 +1,18 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# What a driver for a mouse offers to other programs.
+
+interface mouse 0.1
+
+# Returns the next thing that the mouse has done, if there is one, without waiting:
+# how far it has moved to the right and down, in its own steps, and which buttons
+# are held down afterwards. Bit 0 stands for the left button, bit 1 for the right
+# one and bit 2 for the middle one. Movements that follow each other while the
+# buttons stay as they are come as one.
+request 1 take repeatable
+    reply
+        found: bool
+        right: i32
+        down: i32
+        buttons: u8

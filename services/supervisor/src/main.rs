@@ -48,8 +48,8 @@ struct Plan {
     name: &'static str,
     /// The first port of its device, and how many there are.
     ports: Option<(u16, u16)>,
-    /// The interrupt line of its device.
-    line: Option<u8>,
+    /// The interrupt lines of its devices.
+    lines: &'static [u8],
     /// The major version of the interface that it offers to others.
     serves: Option<u16>,
     /// The names of the programs whose interfaces it uses, and the labels of its
@@ -75,6 +75,10 @@ struct Plan {
     screen: bool,
 }
 
+/// For the driver of the keyboard controller, this label marks a caller that asks
+/// for the mouse.
+const FOR_MOUSE: u64 = 1;
+
 /// For the bus driver for PCI, this label marks a caller that can only look at the
 /// list of devices.
 const ONLY_LOOKING: u64 = u64::MAX;
@@ -86,11 +90,11 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 24] = [
+const PLANS: [Plan; 25] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
-        line: None,
+        lines: &[],
         serves: Some(interfaces::pci::MAJOR),
         calls: &[],
         notifies: None,
@@ -103,7 +107,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "disk",
         ports: None,
-        line: Some(FIRST_MESSAGE_LINE),
+        lines: &[FIRST_MESSAGE_LINE],
         serves: Some(interfaces::disk::MAJOR),
         calls: &[],
         notifies: None,
@@ -116,7 +120,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "files",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::files::MAJOR),
         calls: &[("disk", 0)],
         notifies: None,
@@ -129,7 +133,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "pipes",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::pipes::MAJOR),
         calls: &[],
         notifies: None,
@@ -142,7 +146,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "hardware",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("pci", ONLY_LOOKING)],
         notifies: None,
@@ -155,7 +159,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "keyboard",
         ports: Some((0x60, 5)),
-        line: Some(1),
+        lines: &[1, 12],
         serves: Some(interfaces::keyboard::MAJOR),
         calls: &[],
         notifies: Some("console"),
@@ -168,7 +172,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "console",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::console::MAJOR),
         calls: &[("keyboard", 0), ("display", 0)],
         notifies: None,
@@ -181,7 +185,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "display",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::display::MAJOR),
         calls: &[],
         notifies: Some("console"),
@@ -194,7 +198,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "keys",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("keyboard", 0)],
         notifies: None,
@@ -208,7 +212,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "reader",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("files", 0)],
         notifies: None,
@@ -221,7 +225,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "keeper",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("files", 0)],
         notifies: None,
@@ -234,7 +238,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "copier",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("files", 0)],
         notifies: None,
@@ -247,7 +251,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "breaker",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[],
         notifies: None,
@@ -260,7 +264,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "reopener",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("files", 0)],
         notifies: None,
@@ -273,7 +277,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "piper",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("pipes", 0)],
         notifies: None,
@@ -286,7 +290,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "liner",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("console", 0)],
         notifies: None,
@@ -299,7 +303,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "launcher",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[],
         notifies: None,
@@ -312,7 +316,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "shell",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[],
         notifies: None,
@@ -325,7 +329,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "scripter",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[],
         notifies: None,
@@ -338,7 +342,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "relay",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::relay::MAJOR),
         calls: &[("fragile", 0)],
         notifies: None,
@@ -351,7 +355,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "chain",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("relay", 0)],
         notifies: None,
@@ -362,9 +366,22 @@ const PLANS: [Plan; 24] = [
         screen: false,
     },
     Plan {
+        name: "pointer",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[("display", 0), ("keyboard", FOR_MOUSE)],
+        notifies: None,
+        device: None,
+        ends_others: false,
+        at_console: false,
+        stays_on: true,
+        screen: false,
+    },
+    Plan {
         name: "blocks",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("disk", 0)],
         notifies: None,
@@ -377,7 +394,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "fragile",
         ports: None,
-        line: None,
+        lines: &[],
         serves: Some(interfaces::fragile::MAJOR),
         calls: &[],
         notifies: None,
@@ -390,7 +407,7 @@ const PLANS: [Plan; 24] = [
     Plan {
         name: "tester",
         ports: None,
-        line: None,
+        lines: &[],
         serves: None,
         calls: &[("fragile", 0)],
         notifies: None,
@@ -485,7 +502,7 @@ impl System {
     }
 
     /// Gives a new process what its plan lists. A program expects its handles in this
-    /// order: what a program at the console gets, ports, interrupt line, own channel, channel of the program it calls,
+    /// order: what a program at the console gets, ports, interrupt lines, own channel, channel of the program it calls,
     /// channel of the program it notifies, channel of the supervisor, and then what the
     /// driver of a PCI device gets. Returns false if its device is missing.
     fn give(&self, name: &str, process: &Process) -> Result<bool, Error> {
@@ -507,7 +524,7 @@ impl System {
             let ports = self.ports.part(first, count)?;
             process.give(ports.handle(), Rights::READ | Rights::WRITE)?;
         }
-        if let Some(line) = plan.line {
+        for &line in plan.lines {
             let line = self.lines.line(line)?;
             process.give(line.handle(), Rights::CONTROL)?;
         }
@@ -630,11 +647,11 @@ impl Child {
         }
     }
 
-    /// Whether it neither offers an interface nor is a program at the console. Such
-    /// a program does one piece of work and ends.
+    /// Whether it neither offers an interface, nor is a program at the console, nor
+    /// stays on. Such a program does one piece of work and ends.
     fn works_once(&self) -> bool {
         System::plan(self.file.name())
-            .is_none_or(|(_, plan)| plan.serves.is_none() && !plan.at_console)
+            .is_none_or(|(_, plan)| plan.serves.is_none() && !plan.at_console && !plan.stays_on)
     }
 
     /// Takes note that the process has ended. Returns whether the program will run

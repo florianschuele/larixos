@@ -13,6 +13,9 @@ Measurements go to the file that MEASUREMENTS names, or to build/measurements.lo
 
 A line that starts with "!" is a pattern for a message that must not appear.
 
+A line "=X,Y RRGGBB" names the colour that a pixel of the screen must have at the
+end.
+
 A line that starts with "@" is a pattern for a line of text on the screen. At the
 end of the test, the runner takes a picture of the screen and reads the text in it,
 with the font that the system uses: white characters in cells of 8 x 16 pixels.
@@ -25,7 +28,9 @@ A line such as "# Keys: shift-a b ret" lists keys to press once the keyboard
 driver is ready. A line "# Keys after: PATTERN" in front of it names another
 message to wait for. A file can have several such pairs. The keys of each one are
 pressed when its message has appeared after the keys before it were pressed. The
-names are those of the "sendkey" command of QEMU.
+names are those of the "sendkey" command of QEMU. Two more things can stand between
+them: "mouse-move:RIGHT:DOWN" moves the mouse by so many steps, and
+"mouse-button:N" holds down the buttons whose bits are set in N, 0 for none.
 """
 
 import os
@@ -59,6 +64,7 @@ class Expected:
         self.patterns = []
         self.forbidden = []
         self.on_screen = []
+        self.pixels = []
         self.ends_itself = False
         # Pairs of a message to wait for and the keys to press then.
         self.keys = []
@@ -75,6 +81,10 @@ class Expected:
                 self.forbidden.append(line[1:])
             elif line.startswith("@"):
                 self.on_screen.append(line[1:])
+            elif line.startswith("="):
+                place, colour = line[1:].split()
+                x, y = place.split(",")
+                self.pixels.append((int(x), int(y), colour.lower()))
             elif line and not line.startswith("#"):
                 self.patterns.append(line)
 
@@ -126,16 +136,32 @@ def read_font():
     return characters
 
 
-def read_screen(path):
-    """Returns the lines of text in a picture of the screen, which QEMU has written
-    in the PPM format. A cell that shows no character of the font becomes "?"."""
+def read_picture(path):
+    """Returns the width, the height and the bytes of a picture that QEMU has written
+    in the PPM format, three bytes for each pixel. Without a picture, all are 0 or
+    empty."""
+    if not Path(path).exists():
+        return 0, 0, b""
     data = Path(path).read_bytes()
     # The header: "P6", the width, the height and the largest value, as text.
     fields = data.split(maxsplit=4)
     if len(fields) != 5 or fields[0] != b"P6":
-        return []
-    width, height = int(fields[1]), int(fields[2])
-    pixels = fields[4]
+        return 0, 0, b""
+    return int(fields[1]), int(fields[2]), fields[4]
+
+
+def colour_at(picture, x, y):
+    """The colour of a pixel as six hexadecimal digits, or nothing outside."""
+    width, height, pixels = picture
+    if x >= width or y >= height:
+        return ""
+    return pixels[3 * (y * width + x) :][:3].hex()
+
+
+def read_screen(picture):
+    """Returns the lines of text in a picture of the screen. A cell that shows no
+    character of the font becomes "?"."""
+    width, height, pixels = picture
     characters = read_font()
     lines = []
     for top in range(0, height - FONT_HEIGHT + 1, FONT_HEIGHT):
@@ -193,13 +219,19 @@ def run_qemu(command, expected, serial, qemu_log, picture):
                     new = lines[pressed_at - 1 :]
                 if keys and found(keys[0][0], new):
                     for key in keys.pop(0)[1]:
-                        qemu.stdin.write(f"sendkey {key}\n".encode())
+                        kind, _, numbers = key.partition(":")
+                        command = f"sendkey {key}"
+                        if kind == "mouse-move":
+                            command = "mouse_move " + numbers.replace(":", " ")
+                        elif kind == "mouse-button":
+                            command = "mouse_button " + numbers
+                        qemu.stdin.write(f"{command}\n".encode())
                     qemu.stdin.flush()
                     pressed_at = len(lines)
                     last_line = lines[-1] if lines else None
                 time.sleep(TIME_BETWEEN_LOOKS)
             ended = qemu.poll() is not None
-            if expected.on_screen and not ended:
+            if (expected.on_screen or expected.pixels) and not ended:
                 take_picture(qemu, picture)
             return ended
         finally:
@@ -242,7 +274,8 @@ def main():
         serial.write_bytes(b"")
         picture = Path(directory) / "screen.ppm"
         ended_itself = run_qemu(sys.argv[3:], expected, serial, qemu_log, picture)
-        screen = read_screen(picture) if picture.exists() else []
+        picture = read_picture(picture)
+        screen = read_screen(picture)
         named = subprocess.run(
             [sys.executable, NAME_ADDRESSES, kernel],
             input=serial.read_bytes(),
@@ -267,6 +300,11 @@ def main():
     for pattern in expected.on_screen:
         if not found(pattern, screen):
             print(f"{name}: missing on the screen: {pattern}", file=sys.stderr)
+            failed = True
+    for x, y, colour in expected.pixels:
+        if colour_at(picture, x, y) != colour:
+            found_colour = colour_at(picture, x, y) or "nothing"
+            print(f"{name}: the pixel at {x},{y} is {found_colour}, not {colour}", file=sys.stderr)
             failed = True
     for line in lines:
         if re.search(WRONG, line):

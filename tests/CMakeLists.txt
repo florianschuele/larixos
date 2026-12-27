@@ -213,6 +213,11 @@ larix_boot_test(shutdown IMAGE interrupt ALONE)
 larix_image(display PROGRAMS supervisor keyboard display console pci disk files pipes shell)
 larix_boot_test(display ALONE)
 
+# The mouse moves a pointer on the screen while the shell works.
+larix_image(pointer PROGRAMS
+    supervisor keyboard display console pci disk files pipes pointer shell)
+larix_boot_test(pointer ALONE)
+
 # A service and a program that talk through code generated from a description.
 larix_image(interface PROGRAMS starter calculator asker)
 larix_boot_test(interface)

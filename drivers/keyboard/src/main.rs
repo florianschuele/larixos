@@ -1,18 +1,22 @@
 // Copyright 2026 Florian Schuele
 // SPDX-License-Identifier: Apache-2.0
 
-//! A driver for PS/2 keyboards. The supervisor gives it the ports of the keyboard
-//! controller and its interrupt line, and nothing else.
+//! The driver for the keyboard controller of a PC, with its PS/2 keyboard and its
+//! PS/2 mouse (D16). The supervisor gives it the ports of the controller and the
+//! interrupt lines of the two devices, and nothing else.
 //!
-//! Other programs ask it for the keys, through the interface `keyboard`.
+//! Other programs ask it for keys through the interface `keyboard`, and for what the
+//! mouse does through the interface `mouse`. Both arrive in the same channel. The
+//! label of the handle that a caller uses tells which of the two it speaks.
 
 #![no_std]
 #![no_main]
 #![forbid(unsafe_code)]
 
-use interfaces::keyboard::{NextKeyReply, Service, TakeKeyReply, serve};
-use keyboard::scancode::Decoder;
-use larix::{Channel, Error, Handle, Interrupts, Ports, println};
+use ::keyboard::scancode::Decoder;
+use interfaces::keyboard::{self, TakeKeyReply};
+use interfaces::mouse::{self, TakeReply};
+use larix::{Channel, Error, Handle, Interrupts, Message, Ports, Received, println};
 
 larix::main!(main);
 
@@ -30,6 +34,13 @@ const NO_CONTROLLER: u8 = 0xff; // An empty port returns only ones.
 const READ_SETTINGS: u8 = 0x20;
 const WRITE_SETTINGS: u8 = 0x60;
 const MOUSE_OFF: u8 = 0xa7;
+const MOUSE_ON: u8 = 0xa8;
+const TO_MOUSE: u8 = 0xd4; // The next byte for the data port goes to the mouse.
+
+// Commands for the mouse, and its answer to each of them.
+const MOUSE_DEFAULTS: u8 = 0xf6;
+const MOUSE_REPORT: u8 = 0xf4;
+const MOUSE_DONE: u8 = 0xfa;
 const KEYBOARD_OFF: u8 = 0xad;
 const KEYBOARD_ON: u8 = 0xae;
 
@@ -40,8 +51,12 @@ const KEYBOARD_DISABLED: u8 = 1 << 4;
 const MOUSE_DISABLED: u8 = 1 << 5;
 const TRANSLATE: u8 = 1 << 6; // Always deliver the codes that the decoder knows.
 
-/// The bit of the notification for an interrupt.
-const INTERRUPT: u64 = 1;
+/// The bits of the notifications for the interrupts of the two devices.
+const KEYBOARD_INTERRUPTS: u64 = 1;
+const MOUSE_INTERRUPTS: u64 = 2;
+
+/// A handle with this label is for the interface of the mouse.
+const FOR_MOUSE: u64 = 1;
 
 /// The bit of the notification that tells another program about new keys.
 const NEW_KEYS: u64 = 1;
@@ -50,6 +65,7 @@ const NEW_KEYS: u64 = 1;
 struct Keyboard {
     ports: Ports,
     line: Interrupts,
+    mouse_line: Interrupts,
 }
 
 impl Keyboard {
@@ -99,30 +115,55 @@ impl Keyboard {
             return Ok(false);
         }
         let mut settings = self.ports.read(DATA_PORT)?;
-        settings |= KEYBOARD_INTERRUPT | MOUSE_DISABLED | TRANSLATE;
-        settings &= !(MOUSE_INTERRUPT | KEYBOARD_DISABLED);
+        settings |= KEYBOARD_INTERRUPT | MOUSE_INTERRUPT | TRANSLATE;
+        settings &= !(KEYBOARD_DISABLED | MOUSE_DISABLED);
         Ok(self.send(COMMAND_PORT, WRITE_SETTINGS)?
             && self.send(DATA_PORT, settings)?
-            && self.send(COMMAND_PORT, KEYBOARD_ON)?)
+            && self.send(COMMAND_PORT, KEYBOARD_ON)?
+            && self.send(COMMAND_PORT, MOUSE_ON)?)
     }
 
-    /// Returns the next code of the keyboard, if the controller has one.
-    fn next_code(&self) -> Result<Option<u8>, Error> {
-        loop {
-            let status = self.ports.read(STATUS_PORT)?;
-            if status & DATA_READY == 0 {
-                return Ok(None);
-            }
-            let code = self.ports.read(DATA_PORT)?;
-            if status & FROM_MOUSE == 0 {
-                return Ok(Some(code));
-            }
+    /// Sends a command to the mouse. Returns whether the mouse has answered.
+    fn tell_mouse(&self, command: u8) -> Result<bool, Error> {
+        if !self.send(COMMAND_PORT, TO_MOUSE)? || !self.send(DATA_PORT, command)? {
+            return Ok(false);
         }
+        Ok(self.wait_for(DATA_READY, DATA_READY)? && self.ports.read(DATA_PORT)? == MOUSE_DONE)
+    }
+
+    /// Lets the mouse report what it does. Returns false if there is no mouse.
+    fn set_up_mouse(&self) -> Result<bool, Error> {
+        Ok(self.tell_mouse(MOUSE_DEFAULTS)? && self.tell_mouse(MOUSE_REPORT)?)
+    }
+
+    /// Returns the next byte that the controller has, if there is one, and whether
+    /// it comes from the mouse.
+    fn next_byte(&self) -> Result<Option<(u8, bool)>, Error> {
+        let status = self.ports.read(STATUS_PORT)?;
+        if status & DATA_READY == 0 {
+            return Ok(None);
+        }
+        Ok(Some((
+            self.ports.read(DATA_PORT)?,
+            status & FROM_MOUSE != 0,
+        )))
     }
 }
 
 /// Keys that nobody has asked for yet. If it is full, further ones are lost.
 const MOST_KEPT: usize = 64;
+
+/// What the mouse has done and nobody has asked for yet. If it is full, the newest
+/// movement is added to the last entry.
+const MOST_KEPT_OF_MOUSE: usize = 32;
+
+/// A movement of the mouse, and the buttons that are held down after it.
+#[derive(Clone, Copy, Default)]
+struct Movement {
+    right: i32,
+    down: i32,
+    buttons: u8,
+}
 
 struct Driver {
     keyboard: Keyboard,
@@ -130,22 +171,74 @@ struct Driver {
     /// The number of each key, and whether it went down.
     typed: [(u16, bool); MOST_KEPT],
     typed_count: usize,
+    /// The bytes of what the mouse is reporting at the moment. It reports in three
+    /// bytes: the buttons and the signs, the way to the right, and the way up.
+    report: [u8; 3],
+    report_length: usize,
+    moved: [Movement; MOST_KEPT_OF_MOUSE],
+    moved_count: usize,
     /// Leads to a program that wants to know when keys arrive. The supervisor decides
     /// whether there is one. Without it, the notifications fail and nothing happens.
     watcher: Channel,
-    /// Why the driver has to stop, if it has to.
-    failed: Option<Error>,
 }
 
 impl Driver {
-    /// Takes everything that the controller has, after an interrupt.
-    fn read_codes(&mut self) -> Result<(), Error> {
-        // First allow the line again, then ask the controller. A code that arrives in
+    /// Takes a byte of the mouse. With the third one, a report is complete.
+    fn mouse_byte(&mut self, byte: u8) {
+        const BUTTONS: u8 = 0b111;
+        const ALWAYS_SET: u8 = 1 << 3;
+        const RIGHT_IS_NEGATIVE: u8 = 1 << 4;
+        const UP_IS_NEGATIVE: u8 = 1 << 5;
+        // The first byte of a report has this bit. Without it, the bytes are out of
+        // step, and this one is left out.
+        if self.report_length == 0 && byte & ALWAYS_SET == 0 {
+            return;
+        }
+        self.report[self.report_length] = byte;
+        self.report_length += 1;
+        if self.report_length < self.report.len() {
+            return;
+        }
+        self.report_length = 0;
+        let [first, right, up] = self.report;
+        // Each way has nine bits. The highest one, the sign, is in the first byte.
+        let way = |byte: u8, negative: bool| i32::from(byte) - if negative { 256 } else { 0 };
+        let movement = Movement {
+            right: way(right, first & RIGHT_IS_NEGATIVE != 0),
+            down: -way(up, first & UP_IS_NEGATIVE != 0),
+            buttons: first & BUTTONS,
+        };
+        // Movements with the same buttons as before become one, and so does every
+        // movement for which there is no room.
+        let full = self.moved_count == self.moved.len();
+        match self.moved[..self.moved_count].last_mut() {
+            Some(last) if last.buttons == movement.buttons || full => {
+                last.right += movement.right;
+                last.down += movement.down;
+                last.buttons = movement.buttons;
+            }
+            _ => {
+                self.moved[self.moved_count] = movement;
+                self.moved_count += 1;
+            }
+        }
+    }
+
+    /// Takes everything that the controller has, after interrupts with these bits.
+    fn interrupted(&mut self, bits: u64) -> Result<(), Error> {
+        // First allow the lines again, then ask the controller. A byte that arrives in
         // between interrupts again. In the other order, it would be lost.
-        self.keyboard.line.allow()?;
+        if bits & KEYBOARD_INTERRUPTS != 0 {
+            self.keyboard.line.allow()?;
+        }
+        if bits & MOUSE_INTERRUPTS != 0 {
+            self.keyboard.mouse_line.allow()?;
+        }
         let before = self.typed_count;
-        while let Some(code) = self.keyboard.next_code()? {
-            if let Some(key) = self.decoder.decode(code)
+        while let Some((byte, from_mouse)) = self.keyboard.next_byte()? {
+            if from_mouse {
+                self.mouse_byte(byte);
+            } else if let Some(key) = self.decoder.decode(byte)
                 && self.typed_count < MOST_KEPT
             {
                 self.typed[self.typed_count] = key;
@@ -159,37 +252,48 @@ impl Driver {
     }
 }
 
-/// The requests of other programs. The code that receives them and calls these
-/// functions is generated from the description of the interface.
-impl Service for Driver {
-    fn next_key(&mut self) -> Option<NextKeyReply> {
+/// The requests for the keyboard. The code that reads them and calls these functions
+/// is generated from the description of the interface.
+impl keyboard::Service for Driver {
+    fn take_key(&mut self) -> TakeKeyReply {
         if self.typed_count == 0 {
-            return None;
+            return TakeKeyReply {
+                found: false,
+                key: 0,
+                down: false,
+            };
         }
         let (key, down) = self.typed[0];
         self.typed.copy_within(1..self.typed_count, 0);
         self.typed_count -= 1;
-        Some(NextKeyReply { key, down })
-    }
-
-    fn take_key(&mut self) -> TakeKeyReply {
-        let key = self.next_key();
         TakeKeyReply {
-            found: key.is_some(),
-            key: key.as_ref().map_or(0, |key| key.key),
-            down: key.is_some_and(|key| key.down),
+            found: true,
+            key,
+            down,
         }
     }
+}
 
-    /// The only notifications are the interrupts of the keyboard.
-    fn notified(&mut self, _bits: u64) {
-        if let Err(error) = self.read_codes() {
-            self.failed = Some(error);
+/// The requests for the mouse.
+impl mouse::Service for Driver {
+    fn take(&mut self) -> TakeReply {
+        if self.moved_count == 0 {
+            return TakeReply {
+                found: false,
+                right: 0,
+                down: 0,
+                buttons: 0,
+            };
         }
-    }
-
-    fn stopped(&self) -> bool {
-        self.failed.is_some()
+        let first = self.moved[0];
+        self.moved.copy_within(1..self.moved_count, 0);
+        self.moved_count -= 1;
+        TakeReply {
+            found: true,
+            right: first.right,
+            down: first.down,
+            buttons: first.buttons,
+        }
     }
 }
 
@@ -208,27 +312,46 @@ fn run() -> Result<(), Error> {
     let keyboard = Keyboard {
         ports: Ports::from(Handle::from_start(1)),
         line: Interrupts::from(Handle::from_start(2)),
+        mouse_line: Interrupts::from(Handle::from_start(3)),
     };
     // Requests of other programs and the interrupts arrive in the same channel. It
     // belongs to the supervisor, so it is still there after a restart of this driver.
-    let channel = Channel::from(Handle::from_start(3));
+    let channel = Channel::from(Handle::from_start(4));
     if !keyboard.set_up()? {
         return Ok(());
     }
-    keyboard.line.bind(&channel, INTERRUPT)?;
+    let has_mouse = keyboard.set_up_mouse()?;
+    keyboard.line.bind(&channel, KEYBOARD_INTERRUPTS)?;
+    keyboard.mouse_line.bind(&channel, MOUSE_INTERRUPTS)?;
     // The controller interrupts only when new data arrives. A key pressed before the
-    // line above would block it forever.
+    // lines above would block it forever.
     keyboard.discard_data()?;
-    println!("keyboard: ready");
+    match has_mouse {
+        true => println!("keyboard: ready, with a mouse"),
+        false => println!("keyboard: ready"),
+    }
 
     let mut driver = Driver {
         keyboard,
         decoder: Decoder::new(),
         typed: [(0, false); MOST_KEPT],
         typed_count: 0,
-        watcher: Channel::from(Handle::from_start(4)),
-        failed: None,
+        report: [0; 3],
+        report_length: 0,
+        moved: [Movement::default(); MOST_KEPT_OF_MOUSE],
+        moved_count: 0,
+        watcher: Channel::from(Handle::from_start(5)),
     };
-    serve(&channel, &mut driver)?;
-    Err(driver.failed.unwrap_or(Error::Unknown))
+    // Two interfaces in one channel need a loop of their own. The generated code
+    // answers each request, and the label says for which interface it is.
+    let mut message = Message::new();
+    loop {
+        match channel.receive(&mut message, None)? {
+            Received::Notification(bits) => driver.interrupted(bits)?,
+            Received::Call(caller) if message.label() == FOR_MOUSE => {
+                mouse::answer_call(&mut driver, &mut message, caller)?;
+            }
+            Received::Call(caller) => keyboard::answer_call(&mut driver, &mut message, caller)?,
+        }
+    }
 }
