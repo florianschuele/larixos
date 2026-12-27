@@ -152,6 +152,55 @@ pub unsafe extern "C" fn pipe(ends: *mut c_int) -> c_int {
     0
 }
 
+/// Calls a function of the library underneath with a path from C.
+///
+/// # Safety
+///
+/// The path ends with a zero byte.
+unsafe fn with_path(path: *const c_char, action: fn(&str) -> Result<(), Error>) -> c_int {
+    // SAFETY: The caller promises a text that ends with a zero byte.
+    let Some(path) = (unsafe { text(path) }) else {
+        return fail(EINVAL);
+    };
+    match action(path) {
+        Ok(()) => 0,
+        Err(error) => fail(number(error)),
+    }
+}
+
+/// Removes a file.
+///
+/// # Safety
+///
+/// The path ends with a zero byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn unlink(path: *const c_char) -> c_int {
+    // SAFETY: The caller of this function promises the same.
+    unsafe { with_path(path, unix::remove) }
+}
+
+/// Creates an empty directory. The rights are ignored.
+///
+/// # Safety
+///
+/// The path ends with a zero byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mkdir(path: *const c_char, _mode: c_uint) -> c_int {
+    // SAFETY: The caller of this function promises the same.
+    unsafe { with_path(path, unix::create_directory) }
+}
+
+/// Removes a directory that is empty.
+///
+/// # Safety
+///
+/// The path ends with a zero byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rmdir(path: *const c_char) -> c_int {
+    // SAFETY: The caller of this function promises the same.
+    unsafe { with_path(path, unix::remove_directory) }
+}
+
 /// Makes another directory the current one.
 ///
 /// # Safety

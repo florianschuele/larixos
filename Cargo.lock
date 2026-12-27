@@ -75,6 +75,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cp"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "disk"
 version = "0.1.0"
 dependencies = [
@@ -208,6 +216,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mkdir"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
 name = "pci"
 version = "0.1.0"
 dependencies = [
@@ -253,6 +269,22 @@ version = "0.1.0"
 dependencies = [
  "interfaces",
  "larix",
+]
+
+[[package]]
+name = "rm"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
+]
+
+[[package]]
+name = "rmdir"
+version = "0.1.0"
+dependencies = [
+ "larix",
+ "unix",
 ]
 
 [[package]]

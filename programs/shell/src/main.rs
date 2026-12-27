@@ -10,11 +10,15 @@
 //! - "A | B" runs two programs at the same time. What A writes to its output, B
 //!   reads from its input. Up to four programs can be connected like this.
 //! - "> PATH" sends the output of the last program into a file, which is created or
-//!   replaced.
+//!   replaced. ">> PATH" writes behind the end of the file.
+//! - "< PATH" lets the first program read a file as its input.
+//! - Quotes keep spaces in one argument: "two words". A backslash takes the next
+//!   character as it is.
 //! - A line that starts with "#" is a comment.
 //!
-//! Four commands are a part of the shell itself: "echo" writes its arguments, "cd"
-//! changes the current directory, "pwd" writes it, and "exit" ends the shell. The
+//! Five commands are a part of the shell itself: "echo" writes its arguments, "cd"
+//! changes the current directory, "pwd" writes it, "help" lists what the shell can
+//! do, and "exit" ends the shell. The
 //! prompt shows the current directory.
 //!
 //! Ctrl+C ends the programs of the line that is running. The console tells the shell
@@ -38,6 +42,18 @@ const PROMPT: &[u8] = b"> ";
 const PROGRAMS: &str = "/bin/";
 const MOST_WORDS: usize = 16;
 const MOST_COMMANDS: usize = 4;
+/// Words and signs together.
+const MOST_TOKENS: usize = 24;
+
+const HELP: &str = "\
+A line is a program and its arguments. Programs are in /bin: ls /bin lists them.
+  A | B      B reads what A writes
+  > FILE     the output goes into a file, >> FILE behind its end
+  < FILE     the input comes from a file
+  \"a b\"      quotes keep spaces in one argument
+  Ctrl+C     stops the programs of the line, Ctrl+D ends the input
+Inside the shell: cd, pwd, echo, help, exit
+";
 
 /// The bit of the notification for Ctrl+C. The lower bits stand for the programs of
 /// a line, which the kernel reports when they end.
@@ -61,40 +77,126 @@ struct Pipe {
     writing: Option<File>,
 }
 
-/// A line, taken apart: the words of each command, and the file for the output of
-/// the last one.
+/// A piece of a line: a word, or a sign such as "|".
+#[derive(Clone, Copy, Default)]
+struct Token {
+    /// Where its text is, after the quotes are gone.
+    start: usize,
+    end: usize,
+    /// A piece with a quote or a backslash in it is always a word, also if it looks
+    /// like a sign.
+    quoted: bool,
+}
+
+/// Cuts a line into its pieces. Spaces separate them, except inside quotes. Single
+/// quotes keep everything as it is. In double quotes and outside of quotes, a
+/// backslash takes the next character as it is. The text of the pieces goes into the
+/// buffer, without the quotes and backslashes.
+///
+/// Returns the number of pieces, or what is wrong with the line.
+fn split(
+    line: &str,
+    text: &mut [u8; LONGEST_LINE],
+    tokens: &mut [Token; MOST_TOKENS],
+) -> Result<usize, &'static str> {
+    let mut count = 0;
+    let mut length = 0;
+    let mut current: Option<Token> = None;
+    let mut quote = None;
+    let mut bytes = line.bytes();
+    while let Some(byte) = bytes.next() {
+        let literal = match (quote, byte) {
+            (Some(open), byte) if byte == open => {
+                quote = None;
+                continue;
+            }
+            (Some(b'\''), byte) => byte,
+            (_, b'\\') => bytes.next().unwrap_or(b'\\'),
+            (Some(_), byte) => byte,
+            (None, b'\'' | b'"') => {
+                quote = Some(byte);
+                current.get_or_insert(Token {
+                    start: length,
+                    end: length,
+                    quoted: true,
+                });
+                continue;
+            }
+            (None, byte) if byte.is_ascii_whitespace() => {
+                if let Some(token) = current.take() {
+                    *tokens.get_mut(count).ok_or("the line has too many words")? = token;
+                    count += 1;
+                }
+                continue;
+            }
+            // A comment goes on to the end of the line.
+            (None, b'#') if current.is_none() && count == 0 => break,
+            (None, byte) => byte,
+        };
+        let token = current.get_or_insert(Token {
+            start: length,
+            end: length,
+            quoted: false,
+        });
+        token.quoted |= quote.is_some() || byte == b'\\';
+        text[length] = literal;
+        length += 1;
+        token.end = length;
+    }
+    if quote.is_some() {
+        return Err("a quote is not closed");
+    }
+    if let Some(token) = current {
+        *tokens.get_mut(count).ok_or("the line has too many words")? = token;
+        count += 1;
+    }
+    Ok(count)
+}
+
+/// A line, taken apart: the words of each command, the file for the input of the
+/// first one, and the file for the output of the last one.
 struct Line<'a> {
     words: [&'a str; MOST_WORDS],
     /// Where the words of each command start and end.
     commands: [(usize, usize); MOST_COMMANDS],
     count: usize,
+    source: Option<&'a str>,
     target: Option<&'a str>,
+    /// Whether the output goes behind the end of the file, and not in its place.
+    append: bool,
 }
 
 impl<'a> Line<'a> {
     /// Returns `None` for a line without a command, and for a wrong one after saying
     /// what is wrong.
-    fn parse(line: &'a str) -> Option<Line<'a>> {
+    fn parse(text: &'a [u8], tokens: &[Token]) -> Option<Line<'a>> {
         let mut parsed = Line {
             words: [""; MOST_WORDS],
             commands: [(0, 0); MOST_COMMANDS],
             count: 0,
+            source: None,
             target: None,
+            append: false,
         };
         let mut word_count = 0;
         let mut start = 0;
-        let mut parts = line.split_ascii_whitespace();
-        if line.trim_start().starts_with('#') {
-            return None;
-        }
-        while let Some(word) = parts.next() {
-            if word == ">" {
-                let Some(path) = parts.next() else {
-                    eprintln!("shell: a path is missing after >");
+        let mut tokens = tokens.iter();
+        while let Some(token) = tokens.next() {
+            let word = core::str::from_utf8(&text[token.start..token.end]).unwrap_or("");
+            let sign = if token.quoted { "" } else { word };
+            if matches!(sign, ">" | ">>" | "<") {
+                let Some(path) = tokens.next() else {
+                    eprintln!("shell: a path is missing after {sign}");
                     return None;
                 };
-                parsed.target = Some(path);
-            } else if word == "|" {
+                let path = core::str::from_utf8(&text[path.start..path.end]).unwrap_or("");
+                if sign == "<" {
+                    parsed.source = Some(path);
+                } else {
+                    parsed.target = Some(path);
+                    parsed.append = sign == ">>";
+                }
+            } else if sign == "|" {
                 if start == word_count || parsed.count + 1 == MOST_COMMANDS {
                     eprintln!("shell: a command is missing before |, or there are too many");
                     return None;
@@ -111,7 +213,7 @@ impl<'a> Line<'a> {
             }
         }
         if start == word_count {
-            if parsed.count != 0 || parsed.target.is_some() {
+            if parsed.count != 0 || parsed.target.is_some() || parsed.source.is_some() {
                 eprintln!("shell: a command is missing");
             }
             return None;
@@ -193,7 +295,12 @@ fn close_ends(pipes: &mut [Pipe], command: usize) {
 
 /// Runs the commands of a line, connected by pipes, and waits until all have ended.
 /// The notifications about their ends and about Ctrl+C arrive in the channel.
-fn run(line: &Line, last_output: &mut File, events: &Channel) -> Result<(), Error> {
+fn run(
+    line: &Line,
+    first_input: &File,
+    last_output: &mut File,
+    events: &Channel,
+) -> Result<(), Error> {
     let mut pipes: [Pipe; MOST_COMMANDS - 1] = core::array::from_fn(|_| Pipe {
         reading: None,
         writing: None,
@@ -208,25 +315,27 @@ fn run(line: &Line, last_output: &mut File, events: &Channel) -> Result<(), Erro
     }
 
     let mut processes: [Option<Process>; MOST_COMMANDS] = [const { None }; MOST_COMMANDS];
-    let first_input = unix::input();
     for number in 0..line.count {
         let words = line.command(number);
         let is_last = number + 1 == line.count;
-        if matches!(words[0], "echo" | "pwd") {
+        if matches!(words[0], "echo" | "pwd" | "help") {
             let mut directory = [0; LONGEST_PATH];
-            let text = match words[0] {
-                "echo" => &words[1..],
-                _ => &[unix::current_directory(&mut directory)][..],
+            let output = match pipes.get_mut(number).and_then(|pipe| pipe.writing.as_mut()) {
+                Some(output) => output,
+                None => &mut *last_output,
             };
-            match pipes.get_mut(number).and_then(|pipe| pipe.writing.as_mut()) {
-                Some(output) => echo(text, output),
-                None => echo(text, last_output),
+            match words[0] {
+                "echo" => echo(&words[1..], output),
+                "pwd" => echo(&[unix::current_directory(&mut directory)], output),
+                _ => {
+                    let _ = output.write(HELP.as_bytes());
+                }
             }
             close_ends(pipes, number);
             continue;
         }
         let input = match number {
-            0 => Some(&first_input),
+            0 => Some(first_input),
             _ => pipes[number - 1].reading.as_ref(),
         };
         let output = match is_last {
@@ -280,7 +389,16 @@ fn run(line: &Line, last_output: &mut File, events: &Channel) -> Result<(), Erro
 
 /// Carries out one line. Returns false if the line ends the shell.
 fn carry_out(line: &str, events: &Channel) -> bool {
-    let Some(line) = Line::parse(line) else {
+    let mut text = [0; LONGEST_LINE];
+    let mut tokens = [Token::default(); MOST_TOKENS];
+    let count = match split(line, &mut text, &mut tokens) {
+        Ok(count) => count,
+        Err(wrong) => {
+            eprintln!("shell: {wrong}");
+            return true;
+        }
+    };
+    let Some(line) = Line::parse(&text, &tokens[..count]) else {
         return true;
     };
     if line.count == 1 && line.command(0)[0] == "exit" {
@@ -294,19 +412,33 @@ fn carry_out(line: &str, events: &Channel) -> bool {
         }
         return true;
     }
-    let mut output = match line.target.map(output_file) {
-        None => unix::output(),
+
+    let input = match line.source.map(|path| unix::open(path, false)) {
+        None => unix::input(),
         Some(Ok(file)) => file,
         Some(Err(error)) => {
-            eprintln!("shell: {}: {error}", line.target.unwrap_or(""));
+            eprintln!("shell: {}: {error}", line.source.unwrap_or(""));
             return true;
         }
     };
-    if let Err(error) = run(&line, &mut output, events) {
-        eprintln!("shell: {error}");
+    let opened = line.target.map(|path| match line.append {
+        true => unix::append(path),
+        false => output_file(path),
+    });
+    match opened {
+        None | Some(Ok(_)) => {
+            let mut output = opened.and_then(Result::ok).unwrap_or_else(unix::output);
+            if let Err(error) = run(&line, &input, &mut output, events) {
+                eprintln!("shell: {error}");
+            }
+            if line.target.is_some() {
+                let _ = output.close();
+            }
+        }
+        Some(Err(error)) => eprintln!("shell: {}: {error}", line.target.unwrap_or("")),
     }
-    if line.target.is_some() {
-        let _ = output.close();
+    if line.source.is_some() {
+        let _ = input.close();
     }
     true
 }

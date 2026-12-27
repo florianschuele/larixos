@@ -211,6 +211,45 @@ pub fn list(path: &str) -> Result<Directory, Error> {
     })
 }
 
+/// Opens a file to write behind its end, and creates it if it is missing.
+pub fn append(path: &str) -> Result<File, Error> {
+    match open_any(path, true) {
+        Ok((file, true, _)) => {
+            file.close()?;
+            Err(Error::IsDirectory)
+        }
+        Ok((mut file, false, size)) => {
+            file.position = size;
+            Ok(file)
+        }
+        Err(Error::NotFound) => create(path),
+        Err(error) => Err(error),
+    }
+}
+
+/// Creates an empty directory.
+pub fn create_directory(path: &str) -> Result<(), Error> {
+    let mut whole = [0; LONGEST_PATH];
+    let path = Text::new(resolve(path, &mut whole)?).ok_or(Error::LongPath)?;
+    if with_service(|service| service.create_directory(path))? {
+        Ok(())
+    } else {
+        Err(Error::Refused)
+    }
+}
+
+/// Removes a directory. This fails if it contains something, and as long as a
+/// program has it open.
+pub fn remove_directory(path: &str) -> Result<(), Error> {
+    let mut whole = [0; LONGEST_PATH];
+    let path = Text::new(resolve(path, &mut whole)?).ok_or(Error::LongPath)?;
+    if with_service(|service| service.remove_directory(path))? {
+        Ok(())
+    } else {
+        Err(Error::Refused)
+    }
+}
+
 /// Removes a file. This fails as long as a program has it open.
 pub fn remove(path: &str) -> Result<(), Error> {
     let mut whole = [0; LONGEST_PATH];

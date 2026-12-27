@@ -27,6 +27,15 @@
 ^shell: grep has ended with the result 1$
 ^shell: missing-program: there is no such program$
 ^shell: a command is missing before \|, or there are too many$
+^two  spaces and \| more it's$
+^second$
+^first line$
+^second line$
+^rmdir: /notes/new: the service has refused the request$
+^shell: rmdir has ended with the result 1$
+^ls: /notes/new: there is nothing with this name$
+^shell: a quote is not closed$
+quotes keep spaces in one argument$
 ^cdemo: argument 0 is cdemo$
 ^cdemo: argument 1 is one$
 ^cdemo: argument 2 is two$

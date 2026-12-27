@@ -24,6 +24,10 @@ int close(int file);
 /* Creates a pipe. ends[0] is for reading, ends[1] for writing. */
 int pipe(int ends[2]);
 
+/* Removes a file, and a directory that is empty. */
+int unlink(const char *path);
+int rmdir(const char *path);
+
 int chdir(const char *path);
 char *getcwd(char *buffer, size_t size);
 

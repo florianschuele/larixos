@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -72,6 +73,13 @@ int main(int count, char *arguments[])
     expect(strcmp(directory, "/notes") == 0, "the name of the directory");
     expect(getcwd(directory, 6) == NULL && errno == ERANGE, "a buffer that is too small");
     expect(contains("from-c", "written in C\n"), "a path in the current directory");
+
+    expect(mkdir("from-c-directory", 0755) == 0, "creating a directory");
+    replace("from-c-directory/inside", "x");
+    expect(rmdir("from-c-directory") == -1, "removing a directory that is not empty");
+    expect(unlink("from-c-directory/inside") == 0, "removing a file");
+    expect(rmdir("from-c-directory") == 0, "removing an empty directory");
+    expect(unlink("from-c-directory/inside") == -1, "removing a file twice");
 
     int ends[2];
     char buffer[16];

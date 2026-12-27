@@ -29,6 +29,24 @@ cat /notes/medium | grep there-is-no-such-text
 ls /bin | missing-program
 | grep nothing
 
+# Quotes, input from a file, writing behind the end of a file, and the tools for
+# files and directories.
+echo "two  spaces" 'and | more' it\'s > "/notes/with space"
+cat "/notes/with space"
+mkdir /notes/new
+cp /hello.txt /notes/new
+cp /notes/new/hello.txt /notes/new/second
+ls /notes/new | grep sec
+echo first line > /notes/new/lines
+echo second line >> /notes/new/lines
+grep line < /notes/new/lines
+rmdir /notes/new
+rm /notes/new/hello.txt /notes/new/second /notes/new/lines
+rmdir /notes/new
+ls /notes/new
+echo "a quote that is open
+help | grep quotes
+
 # A program in C, which uses the C library.
 cdemo one two
 
