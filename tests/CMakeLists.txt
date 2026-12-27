@@ -249,6 +249,12 @@ larix_image(copy PROGRAMS
     supervisor keyboard display windows console pci disk files pipes terminal form)
 larix_boot_test(copy ALONE)
 
+# The desktop: a bar at the lower edge of the screen that starts a terminal, shows
+# its window and shows the time.
+larix_image(desktop PROGRAMS
+    supervisor keyboard display windows console clock pci disk files pipes desktop)
+larix_boot_test(desktop TIME 2030-01-02T03:04:05 ALONE)
+
 # The driver for the clock chip tells the date and the time that the virtual
 # machine was started with.
 larix_image(clock PROGRAMS supervisor clock today)

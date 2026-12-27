@@ -1,0 +1,25 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test. The lines with "@" are read from a
+# picture of the screen, which has 1280 x 800 pixels.
+#
+# The desktop has a bar at the lower edge of the screen, 32 pixels high. The pointer
+# starts in the middle of the screen. A click on the first button of the bar starts
+# a terminal. The pointer then leaves the bar, so that it covers no text.
+# Keys after: ^desktop: ready
+# Keys: mouse-move:-600:384 mouse-button:1 mouse-button:0 mouse-move:0:-200
+#
+# The terminal is the active window, and its shell runs a command.
+# Keys after: ^terminal: ready
+# Keys: m a r k spc u p ret
+^clock: ready
+^desktop: ready
+^terminal: ready
+!^supervisor: desktop
+# The window of the terminal, and the bar: the button that starts a terminal, the
+# button for its window, the date and the time, and the button that switches the
+# machine off. The clock chip of the virtual machine starts at 03:04:05.
+@^      Terminal
+@^ Terminal +Terminal +2030-01-02 03:0[4-9] +Off$
+^mark: up$

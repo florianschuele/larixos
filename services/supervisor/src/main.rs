@@ -85,6 +85,11 @@ const FOR_MOUSE: u64 = 1;
 /// list of devices.
 const ONLY_LOOKING: u64 = u64::MAX;
 
+/// The label of the handle for the window service that only the desktop gets. With
+/// it, the window service lets a program have a bar, list all windows and choose
+/// the active one.
+const DESKTOP: u64 = u64::MAX;
+
 /// The disk of a virtual machine, as the virtio standard names it.
 const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 
@@ -92,7 +97,7 @@ const VIRTUAL_DISK: (u16, u16, usize) = (0x1af4, 0x1042, 256 * 1024);
 /// sending a message.
 const FIRST_MESSAGE_LINE: u8 = 16;
 
-const PLANS: [Plan; 33] = [
+const PLANS: [Plan; 34] = [
     Plan {
         name: "pci",
         ports: Some((0xcf8, 8)),
@@ -484,6 +489,19 @@ const PLANS: [Plan; 33] = [
         ends_others: false,
         at_console: false,
         stays_on: false,
+        screen: false,
+    },
+    Plan {
+        name: "desktop",
+        ports: None,
+        lines: &[],
+        serves: None,
+        calls: &[("windows", DESKTOP), ("clock", 0)],
+        notifies: &[],
+        device: None,
+        ends_others: false,
+        at_console: true,
+        stays_on: true,
         screen: false,
     },
     Plan {

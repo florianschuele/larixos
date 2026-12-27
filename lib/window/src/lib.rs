@@ -83,6 +83,20 @@ pub enum Event {
     /// The window is new and empty, or has another size: the program has to draw
     /// all of it again, as large as its picture is now.
     DrawAgain,
+    /// Only for the bar of the desktop: there are other windows than before, or
+    /// another one is the active one.
+    Windows,
+}
+
+/// A window as the desktop sees it in the list of all windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// Stands for the window, see [`Window::raise`].
+    pub number: u64,
+    /// What its title bar says.
+    pub title: String,
+    /// Whether it is the active one.
+    pub active: bool,
 }
 
 /// A window on the screen.
@@ -124,7 +138,19 @@ impl Window {
     /// Opens a window with a title, whose inside has this size in pixels. The
     /// channel leads to the window service.
     pub fn open(service: Channel, title: &str, width: u32, height: u32) -> Result<Window, Error> {
+        Window::open_with(Client::new(service), title, width, height)
+    }
+
+    /// For the desktop, whose handle for the window service makes bars: opens a
+    /// bar of this height, which is as wide as the screen and lies at its lower
+    /// edge.
+    pub fn open_bar(service: Channel, height: u32) -> Result<Window, Error> {
         let service = Client::new(service);
+        let width = service.screen_size()?.width;
+        Window::open_with(service, "", width, height)
+    }
+
+    fn open_with(service: Client, title: &str, width: u32, height: u32) -> Result<Window, Error> {
         let title = Text::new(title).ok_or(Error::Refused)?;
         let (window, picture) = create(&service, title, width, height)?;
         let window = Window {
@@ -201,6 +227,7 @@ impl Window {
                 };
                 self.resize(width, height)?.then_some(Event::DrawAgain)
             }
+            6 => Some(Event::Windows),
             // A newer service can know more than this library.
             _ => None,
         })
@@ -266,6 +293,27 @@ impl Window {
         self.width = width;
         self.height = height;
         Ok(true)
+    }
+
+    /// For the desktop, whose window is a bar: returns the first of the other
+    /// windows whose number is larger than this one, or `None` after the last one.
+    /// With 0, that is the first window of all.
+    pub fn window_after(&self, number: u64) -> Result<Option<Listed>, Error> {
+        let reply = self.service.window_after(number)?;
+        if !reply.done {
+            return Err(Error::Refused);
+        }
+        Ok(reply.found.then(|| Listed {
+            number: reply.number,
+            title: String::from(reply.title.as_str()),
+            active: reply.active,
+        }))
+    }
+
+    /// For the desktop: makes the window with this number the active one. Returns
+    /// whether there is such a window.
+    pub fn raise(&self, number: u64) -> Result<bool, Error> {
+        Ok(self.service.raise(number)?)
     }
 
     /// Keeps a text for every program to paste, while this window is the active

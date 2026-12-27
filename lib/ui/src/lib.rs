@@ -27,6 +27,7 @@ use window::{Error, Event, Window};
 
 const BACKGROUND: Color = Color::new(50, 50, 60);
 const BUTTON: Color = Color::new(60, 90, 150);
+const MARKED: Color = Color::new(100, 140, 210);
 const FIELD: Color = Color::new(20, 20, 20);
 const LIST: Color = Color::BLACK;
 const CHOSEN: Color = Color::new(60, 90, 150);
@@ -72,6 +73,8 @@ struct Part {
     /// What a label and a button show, and what a field contains.
     text: String,
     kind: Kind,
+    /// A button that stands out from the others, see [`Ui::mark`].
+    marked: bool,
     /// It looks different from what was drawn last.
     changed: bool,
 }
@@ -122,6 +125,7 @@ impl Ui {
             area,
             text: String::from(text),
             kind,
+            marked: false,
             changed: true,
         });
         Id(self.parts.len() - 1)
@@ -162,6 +166,17 @@ impl Ui {
     pub fn set_text(&mut self, id: Id, text: &str) {
         if let Some(part) = self.parts.get_mut(id.0) {
             part.text = String::from(text);
+            part.changed = true;
+        }
+    }
+
+    /// Lets a button stand out from the others, or not any more: the one that
+    /// stands for what is chosen at the moment.
+    pub fn mark(&mut self, id: Id, marked: bool) {
+        if let Some(part) = self.parts.get_mut(id.0)
+            && part.marked != marked
+        {
+            part.marked = marked;
             part.changed = true;
         }
     }
@@ -264,7 +279,7 @@ impl Ui {
                 self.empty = true;
                 Ok(None)
             }
-            Event::Close | Event::Active(_) => Ok(None),
+            Event::Close | Event::Active(_) | Event::Windows => Ok(None),
         }
     }
 
@@ -304,7 +319,8 @@ impl Ui {
                 picture.text(left, top, &part.text, Color::WHITE, BACKGROUND);
             }
             Kind::Button => {
-                picture.fill(part.area, BUTTON);
+                let color = if part.marked { MARKED } else { BUTTON };
+                picture.fill(part.area, color);
                 // The text stands in the middle of the height, one character from
                 // the left edge.
                 let down = part.area.height.saturating_sub(FONT_HEIGHT) / 2;
@@ -314,7 +330,7 @@ impl Ui {
                     top + down as i32,
                     &part.text,
                     Color::WHITE,
-                    BUTTON,
+                    color,
                 );
             }
             Kind::Field => {

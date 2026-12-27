@@ -146,7 +146,7 @@ impl Terminal {
                 // The window is new or has another size. The text stays.
                 Event::DrawAgain => screen.draw_again(window.picture()),
                 Event::Close => self.stopped = true,
-                Event::Active(_) => {}
+                Event::Active(_) | Event::Windows => {}
             }
         }
         self.show();

@@ -93,6 +93,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop"
+version = "0.1.0"
+dependencies = [
+ "draw",
+ "interfaces",
+ "larix",
+ "ui",
+ "unix",
+ "window",
+]
+
+[[package]]
 name = "disk"
 version = "0.1.0"
 dependencies = [

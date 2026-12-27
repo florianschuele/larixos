@@ -45,6 +45,8 @@ request 2 changed
 #   4  the window has become the active one (1 in "a") or is no more (0)
 #   5  the person wants the inside of the window to have the width "a" and the
 #      height "b". A program that agrees asks for that with "resize".
+#   6  only for the bar of the desktop: there are other windows than before, or
+#      another one is the active one
 # "done" is false if the handle stands for no window.
 request 3 next_event repeatable waits
     reply
@@ -104,3 +106,32 @@ request 9 paste
         done: bool
         count: u32
         data: bytes 1000
+
+# Returns the size of the screen in pixels.
+request 10 screen_size repeatable
+    reply
+        width: u32
+        height: u32
+
+# The desktop has a handle of the service that no other program has. With it,
+# "create" makes a bar: a window without a title bar at the lower edge of the
+# screen, which lies on top of all windows, stays where it is, and gets every click
+# on it, but no keys. The two requests below need this handle too.
+#
+# Returns the first window, in the order in which they were created, whose number
+# is larger than this one: its number, its title, and whether it is the active one.
+# With 0, that is the first window of all. Bars are left out.
+request 11 window_after
+    number: u64
+    reply
+        done: bool
+        found: bool
+        number: u64
+        title: text 64
+        active: bool
+
+# Makes the window with this number the active one, on top of the others.
+request 12 raise
+    number: u64
+    reply
+        done: bool

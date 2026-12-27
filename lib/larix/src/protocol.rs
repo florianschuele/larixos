@@ -73,6 +73,16 @@ pub struct Text<const N: usize> {
     length: usize,
 }
 
+/// The empty text.
+impl<const N: usize> Default for Text<N> {
+    fn default() -> Text<N> {
+        Text {
+            bytes: [0; N],
+            length: 0,
+        }
+    }
+}
+
 impl<const N: usize> Text<N> {
     /// Returns `None` if the text is too long.
     pub fn new(text: &str) -> Option<Text<N>> {

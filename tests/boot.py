@@ -162,11 +162,17 @@ def colour_at(picture, x, y):
 
 def read_screen(picture):
     """Returns the lines of text in a picture of the screen. A cell that shows no
-    character of the font becomes "?"."""
+    character of the font becomes "?".
+
+    Most text stands in rows that start at a multiple of the height of a character.
+    Text in the middle of a button or a bar starts half a row lower. So the lines
+    are read a second time from there, and come after the others."""
     width, height, pixels = picture
     characters = read_font()
     lines = []
-    for top in range(0, height - FONT_HEIGHT + 1, FONT_HEIGHT):
+    tops = list(range(0, height - FONT_HEIGHT + 1, FONT_HEIGHT))
+    tops += list(range(FONT_HEIGHT // 2, height - FONT_HEIGHT + 1, FONT_HEIGHT))
+    for top in tops:
         text = ""
         for left in range(0, width - FONT_WIDTH + 1, FONT_WIDTH):
             rows = []

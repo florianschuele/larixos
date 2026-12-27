@@ -21,7 +21,8 @@ use core::time::Duration;
 
 use draw::{Area, Color, FONT_HEIGHT, FONT_WIDTH, Picture, plain_layout};
 use interfaces::windows::{
-    CreateReply, NextEventReply, PasteReply, ResizeReply, Service, TakeEventReply, serve,
+    CreateReply, NextEventReply, PasteReply, ResizeReply, ScreenSizeReply, Service, TakeEventReply,
+    WindowAfterReply, serve,
 };
 use interfaces::{display, keyboard, mouse};
 use larix::protocol::Text;
@@ -71,6 +72,10 @@ const MOUSE: u8 = 2;
 const CLOSE: u8 = 3;
 const ACTIVE: u8 = 4;
 const SIZE: u8 = 5;
+const WINDOWS: u8 = 6;
+
+/// The label of the handle that the supervisor gives to the desktop only.
+const DESKTOP: u64 = u64::MAX;
 
 const LEFT_BUTTON: u8 = 1;
 /// The longest text that can be copied from one window to another.
@@ -117,6 +122,9 @@ struct Window {
     /// The notification did not arrive, because the program of the window has
     /// ended. The window is removed soon.
     gone: bool,
+    /// It is a bar of the desktop: it has no title bar and no border, lies on top
+    /// of all windows, and is not in their order.
+    bar: bool,
 }
 
 impl Event {
@@ -135,39 +143,48 @@ impl Event {
 impl Window {
     /// The window with its border.
     fn area(&self) -> Area {
-        let border = BORDER as i32;
-        Area::new(
-            self.left - border,
-            self.top - border,
-            self.content.width() + 2 * BORDER,
-            self.content.height() + TITLE_HEIGHT + 2 * BORDER,
-        )
+        self.area_with(self.content.width(), self.content.height())
+    }
+
+    /// How high its title bar is, and how thick its border: a bar has neither.
+    fn title_height(&self) -> u32 {
+        if self.bar { 0 } else { TITLE_HEIGHT }
+    }
+
+    fn border(&self) -> u32 {
+        if self.bar { 0 } else { BORDER }
     }
 
     fn title_bar(&self) -> Area {
-        Area::new(self.left, self.top, self.content.width(), TITLE_HEIGHT)
+        Area::new(
+            self.left,
+            self.top,
+            self.content.width(),
+            self.title_height(),
+        )
     }
 
     fn close_box(&self) -> Area {
         let width = CLOSE_WIDTH.min(self.content.width());
         let left = self.left + (self.content.width() - width) as i32;
-        Area::new(left, self.top, width, TITLE_HEIGHT)
+        Area::new(left, self.top, width, self.title_height())
     }
 
     fn inside(&self) -> Area {
         Area::new(
             self.left,
-            self.top + TITLE_HEIGHT as i32,
+            self.top + self.title_height() as i32,
             self.content.width(),
             self.content.height(),
         )
     }
 
-    /// The square in the lower right corner of the inside.
+    /// The square in the lower right corner of the inside. A bar has none.
     fn grip(&self) -> Area {
         let inside = self.inside();
-        let width = GRIP.min(inside.width);
-        let height = GRIP.min(inside.height);
+        let size = if self.bar { 0 } else { GRIP };
+        let width = size.min(inside.width);
+        let height = size.min(inside.height);
         Area::new(
             inside.left + (inside.width - width) as i32,
             inside.top + (inside.height - height) as i32,
@@ -178,12 +195,12 @@ impl Window {
 
     /// What the window with its border would cover if its inside had this size.
     fn area_with(&self, width: u32, height: u32) -> Area {
-        let border = BORDER as i32;
+        let border = self.border();
         Area::new(
-            self.left - border,
-            self.top - border,
-            width + 2 * BORDER,
-            height + TITLE_HEIGHT + 2 * BORDER,
+            self.left - border as i32,
+            self.top - border as i32,
+            width + 2 * border,
+            height + self.title_height() + 2 * border,
         )
     }
 
@@ -244,6 +261,8 @@ struct Windows {
     current: Option<usize>,
     /// Whether the current request came through the handle of the service itself.
     by_service_handle: bool,
+    /// Whether it came through the handle that only the desktop has.
+    by_desktop: bool,
 }
 
 impl Windows {
@@ -332,6 +351,16 @@ impl Windows {
             );
             self.composed.fill(corner, BORDER_COLOR);
         }
+        // The bars lie on top of all windows.
+        for window in self.windows.iter().flatten().filter(|window| window.bar) {
+            let inside = window.inside();
+            self.composed.draw(
+                inside.left,
+                inside.top,
+                &window.content,
+                window.content.area(),
+            );
+        }
         // The frame of the size that the mouse is choosing.
         if let Some((place, _, _, width, height)) = self.sizing
             && let Some(window) = &self.windows[place]
@@ -372,6 +401,44 @@ impl Windows {
         self.current.is_some() && self.current == self.active()
     }
 
+    /// The bar that has a place of the screen in it.
+    fn bar_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.windows.iter().position(|window| {
+            window
+                .as_ref()
+                .is_some_and(|window| window.bar && window.area().contains(x, y))
+        })
+    }
+
+    /// Tells the bars that there are other windows than before, or that another
+    /// one is the active one.
+    fn windows_changed(&mut self) {
+        for window in self
+            .windows
+            .iter_mut()
+            .flatten()
+            .filter(|window| window.bar)
+        {
+            window.tell(Event::new(WINDOWS, 0));
+        }
+    }
+
+    /// The number that the desktop knows a window by: the label of its handle.
+    fn number(place: usize, window: &Window) -> u64 {
+        (window.turn << TURN_SHIFT | place as u64) + 1
+    }
+
+    /// The place of the window that a label or a number stands for.
+    fn place_of(&self, number: u64) -> Option<usize> {
+        let value = number.checked_sub(1)?;
+        let place = (value & PLACE_BITS) as usize;
+        self.windows
+            .get(place)
+            .and_then(Option::as_ref)
+            .is_some_and(|window| window.turn == value >> TURN_SHIFT)
+            .then_some(place)
+    }
+
     fn active(&self) -> Option<usize> {
         self.count.checked_sub(1).map(|top| self.order[top])
     }
@@ -395,6 +462,7 @@ impl Windows {
                 self.show(area);
             }
         }
+        self.windows_changed();
     }
 
     fn remove(&mut self, place: usize) {
@@ -415,12 +483,16 @@ impl Windows {
             self.show(window.area_with(width, height));
         }
         self.show(window.area());
+        if window.bar {
+            return;
+        }
         // The window below is the active one now.
         if let Some(window) = self.active().and_then(|place| self.windows[place].as_mut()) {
             window.tell(Event::new(ACTIVE, 1));
             let area = window.area();
             self.show(area);
         }
+        self.windows_changed();
     }
 
     /// Takes what the mouse has done since the last time.
@@ -433,6 +505,25 @@ impl Windows {
         let pressed = buttons & !self.buttons & LEFT_BUTTON != 0;
         let released = self.buttons & !buttons & LEFT_BUTTON != 0;
         let only_moved = buttons == self.buttons;
+        // A bar gets everything that the mouse does on it, and nothing else
+        // changes: no window becomes the active one.
+        if self.moving.is_none()
+            && self.sizing.is_none()
+            && let Some(window) = self
+                .bar_at(x, y)
+                .and_then(|place| self.windows[place].as_mut())
+        {
+            self.buttons = buttons;
+            window.tell(Event {
+                kind: MOUSE,
+                a: x - window.left,
+                b: y - window.top,
+                c: buttons.into(),
+                only_moved,
+            });
+            self.show(before.around(&self.pointer_area()));
+            return;
+        }
         self.buttons = buttons;
 
         if pressed && let Some(place) = self.window_at(x, y) {
@@ -580,11 +671,12 @@ impl Service for Windows {
         let sizes = 1..=LARGEST;
         let (Some(place), true, true) = (
             free,
-            self.by_service_handle,
+            self.by_service_handle || self.by_desktop,
             sizes.contains(&width) && sizes.contains(&height),
         ) else {
             return reply;
         };
+        let bar = self.by_desktop;
         let layout = plain_layout(width, height);
         let Ok(memory) = Memory::create(layout.size()) else {
             return reply;
@@ -605,12 +697,19 @@ impl Service for Windows {
         if reply.window.is_none() || reply.pixels.is_none() {
             return reply;
         }
-        let offset = (self.created % PLACES) as i32 * NEXT_PLACE;
-        self.created += 1;
+        // A bar lies at the lower edge of the screen. Every other window gets the
+        // next of a few places.
+        let (left, top) = if bar {
+            (0, self.composed.height() as i32 - height as i32)
+        } else {
+            let offset = (self.created % PLACES) as i32 * NEXT_PLACE;
+            self.created += 1;
+            (FIRST_PLACE + offset, FIRST_PLACE + offset)
+        };
         self.windows[place] = Some(Window {
             turn: self.turns,
-            left: FIRST_PLACE + offset,
-            top: FIRST_PLACE + offset,
+            left,
+            top,
             title,
             content,
             next: None,
@@ -618,7 +717,14 @@ impl Service for Windows {
             event_count: 0,
             watcher: None,
             gone: false,
+            bar,
         });
+        if bar {
+            let area = Area::new(left, top, width, height);
+            self.show(area);
+            reply.done = true;
+            return reply;
+        }
         self.order[self.count] = place;
         self.count += 1;
         // The new window is the active one. The one below it is told so.
@@ -630,6 +736,7 @@ impl Service for Windows {
                 self.show(area);
             }
         }
+        self.windows_changed();
         reply.done = true;
         reply
     }
@@ -745,7 +852,7 @@ impl Service for Windows {
         let Some(window) = self.current.and_then(|place| self.windows[place].as_mut()) else {
             return reply;
         };
-        if !sizes.contains(&width) || !sizes.contains(&height) {
+        if !sizes.contains(&width) || !sizes.contains(&height) || window.bar {
             return reply;
         }
         let layout = plain_layout(width, height);
@@ -766,17 +873,53 @@ impl Service for Windows {
         reply
     }
 
+    fn screen_size(&mut self) -> ScreenSizeReply {
+        ScreenSizeReply {
+            width: self.composed.width(),
+            height: self.composed.height(),
+        }
+    }
+
+    fn window_after(&mut self, number: u64) -> WindowAfterReply {
+        let mut reply = WindowAfterReply {
+            done: self.by_desktop,
+            found: false,
+            number: 0,
+            title: Text::default(),
+            active: false,
+        };
+        if !self.by_desktop {
+            return reply;
+        }
+        let windows = self.windows.iter().enumerate();
+        let next = windows
+            .filter_map(|(place, window)| Some((place, window.as_ref()?)))
+            .filter(|(_, window)| !window.bar)
+            .map(|(place, window)| (Self::number(place, window), place, window))
+            .filter(|(found, _, _)| *found > number)
+            .min_by_key(|(found, _, _)| *found);
+        if let Some((found, place, window)) = next {
+            reply.found = true;
+            reply.number = found;
+            reply.title = window.title;
+            reply.active = self.active() == Some(place);
+        }
+        reply
+    }
+
+    fn raise(&mut self, number: u64) -> bool {
+        let place = self.place_of(number).filter(|_| self.by_desktop);
+        let Some(place) = place else {
+            return false;
+        };
+        Windows::raise(self, place);
+        true
+    }
+
     fn caller(&mut self, label: u64) {
         self.by_service_handle = label == 0;
-        let value = label.wrapping_sub(1);
-        let place = (value & PLACE_BITS) as usize;
-        let exists = label != 0
-            && self
-                .windows
-                .get(place)
-                .and_then(Option::as_ref)
-                .is_some_and(|window| window.turn == value >> TURN_SHIFT);
-        self.current = exists.then_some(place);
+        self.by_desktop = label == DESKTOP;
+        self.current = self.place_of(label).filter(|_| !self.by_desktop);
     }
 
     fn notified(&mut self, bits: u64) {
@@ -835,6 +978,7 @@ fn run() -> Result<(), Error> {
         looked: Duration::ZERO,
         current: None,
         by_service_handle: false,
+        by_desktop: false,
     };
     windows.connect();
     println!("windows: ready");
