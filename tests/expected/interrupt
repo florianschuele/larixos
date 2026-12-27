@@ -35,13 +35,31 @@
 # Keys after: ^again$
 processes, [0-9]+ s since the start, q ends$
 ^ +ID PRIO +CPU% +MEMORY +TIME  NAME$
-^/> echo lines$
+^> +[0-9]+ +[0-9]+ +[0-9]+\.[0-9] 
+^arrows choose a process, k ends it$
 ^lines$
+^arrow$
+^history$
+^middle$
+^histor2$
 # Keys: t o p ret
 # Keys after: q ends$
-# Keys: q
+# Keys: down down up q
 # Keys after: ^/> $
 # Keys: e c h o spc l i n e s ret
+#
+# The arrow keys move in the line that is being typed, and bring back the lines
+# before it: "ech arrow" gets its missing letter, the line comes back and gets
+# another end, a letter too many at the start goes, and the line before the last
+# one comes back.
+# Keys after: ^lines$
+# Keys: e c h spc a r r o w left left left left left left o end ret
+# Keys after: ^arrow$
+# Keys: up backspace backspace backspace backspace backspace h i s t o r y ret
+# Keys after: ^history$
+# Keys: x e c h o spc m i d d l e home delete ret
+# Keys after: ^middle$
+# Keys: up up backspace 2 ret
 ^hi$
 ^endless: running$
 ^/> nothing\^C$
@@ -53,5 +71,10 @@ processes, [0-9]+ s since the start, q ends$
 ^again$
 processes, [0-9]+ s since the start, q ends$
 ^ +ID PRIO +CPU% +MEMORY +TIME  NAME$
-^/> echo lines$
+^> +[0-9]+ +[0-9]+ +[0-9]+\.[0-9] 
+^arrows choose a process, k ends it$
 ^lines$
+^arrow$
+^history$
+^middle$
+^histor2$

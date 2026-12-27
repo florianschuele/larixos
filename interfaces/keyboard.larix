@@ -3,10 +3,15 @@
 #
 # What a keyboard driver offers to other programs.
 
-interface keyboard 0.2
+interface keyboard 0.3
 
 # Waits until a key was typed and returns its character. Enter is 10 and backspace
 # is 8. Keys that are typed while nobody asks are kept, up to a limit.
+#
+# A letter with the control key is the number of the letter in the alphabet: 3 for
+# Ctrl+C. The keys without a character of their own are characters from the range
+# that Unicode leaves to private use: 0xe001 up, 0xe002 down, 0xe003 left, 0xe004
+# right, 0xe005 home, 0xe006 end and 0xe007 delete.
 request 1 next_key repeatable waits
     reply
         character: u32

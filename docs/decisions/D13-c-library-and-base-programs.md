@@ -41,6 +41,8 @@ Five additions for phase 7 (2026-12-26):
 
 9. The printf family starts in one C file of our own, `lib/c/variadic.c`, which only takes the arguments apart. Rust does the formatting. This is the one exception to the rule that our own C is in the kernel only (D3). The other choice was an unfinished feature of the Rust compiler, which would have meant another compiler for all drivers and services (2026-12-26).
 
+10. The console edits the line that is being typed and keeps the lines before it, for every program that reads lines. The other choice was that the shell takes single keys and draws its line by itself, as shells on Unix do (2026-12-27).
+
 ## Why
 
 - Learning is the first goal of the project, and phase 7 needs little: a shell, pipes, sending output into a file, and a few tools.

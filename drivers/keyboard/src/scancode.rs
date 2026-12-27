@@ -4,6 +4,8 @@
 //! Turns the codes of a keyboard into characters. A keyboard sends one code when a
 //! key goes down and another one when it comes up.
 
+use crate::keys;
+
 const RELEASED: u8 = 0x80; // This bit is set when a key comes up.
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
@@ -51,20 +53,32 @@ impl Decoder {
 
     /// Takes the next code. Returns the typed character if there is one. Enter is
     /// `\n` and backspace is `\x08`. A letter with the control key is the character
-    /// with the number of the letter in the alphabet: 3 for C and 4 for D.
+    /// with the number of the letter in the alphabet: 3 for C and 4 for D. The keys
+    /// without a character of their own are in the module `keys`.
     pub fn decode(&mut self, code: u8) -> Option<char> {
         // Additional keys, such as the arrows, send this code first and then the one
-        // of an older key. Only the right control key is supported.
+        // of an older key.
         if code == EXTENDED {
             self.extended = true;
             return None;
         }
         if self.extended {
             self.extended = false;
-            if code & !RELEASED == CONTROL {
-                self.right_control = code & RELEASED == 0;
-            }
-            return None;
+            let down = code & RELEASED == 0;
+            return match code & !RELEASED {
+                CONTROL => {
+                    self.right_control = down;
+                    None
+                }
+                0x48 if down => Some(keys::UP),
+                0x50 if down => Some(keys::DOWN),
+                0x4b if down => Some(keys::LEFT),
+                0x4d if down => Some(keys::RIGHT),
+                0x47 if down => Some(keys::HOME),
+                0x4f if down => Some(keys::END),
+                0x53 if down => Some(keys::DELETE),
+                _ => None,
+            };
         }
 
         let down = code & RELEASED == 0;
@@ -151,10 +165,33 @@ mod tests {
     }
 
     #[test]
+    fn arrows_and_their_neighbours() {
+        let all = b"\xe0\x48\xe0\xc8\xe0\x50\xe0\x4b\xe0\x4d\xe0\x47\xe0\x4f\xe0\x53\x1e";
+        let expected: String = [
+            keys::UP,
+            keys::DOWN,
+            keys::LEFT,
+            keys::RIGHT,
+            keys::HOME,
+            keys::END,
+            keys::DELETE,
+            'a',
+        ]
+        .iter()
+        .collect();
+        assert_eq!(typed(all), expected);
+        // The same codes without the one in front are the keys of the number block.
+        assert_eq!(typed(b"\x48\x50\x1e"), "a");
+        // With the extra shift codes that some keyboards add.
+        assert_eq!(
+            typed(b"\xe0\x2a\xe0\x48\xe0\xc8\xe0\xaa\x1e"),
+            format!("{}a", keys::UP)
+        );
+    }
+
+    #[test]
     fn keys_without_a_character() {
-        // An arrow key, also with the extra shift codes that some keyboards add.
-        assert_eq!(typed(b"\xe0\x48\xe0\xc8\x1e"), "a");
-        assert_eq!(typed(b"\xe0\x2a\xe0\x48\xe0\xc8\xe0\xaa\x1e"), "a");
+        assert_eq!(typed(b"\xe0\x1c\xe0\x9c\xe0\x52\x1e"), "a");
         assert_eq!(typed(b"\xe1\x1d\x45\xe1\x9d\xc5\x1e"), "a", "pause key");
         assert_eq!(typed(b"\x01\x3b\x38\x54\x7f\x00\xff\x1e"), "a");
     }

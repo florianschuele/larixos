@@ -4,8 +4,9 @@
 //! The console: the keyboard and the screen as one place to read from and to write
 //! to, with the requests that files and pipes have.
 //!
-//! It shows what is typed and lets the person at the keyboard correct the line with
-//! backspace. A program that reads gets a line only when Enter has ended it. Ctrl+D
+//! It shows what is typed and lets the person at the keyboard correct the line: with
+//! backspace and delete, and with the arrow keys, which also bring back the lines
+//! that were typed before. A program that reads gets a line only when Enter has ended it. Ctrl+D
 //! ends the input, and Ctrl+C stops what is going on: the readers get nothing more,
 //! and the shell that has asked for it is notified.
 //!
@@ -17,14 +18,17 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+mod line;
+
+use ::keyboard::keys;
 use interfaces::console::{ReadReply, Service, TakeReply, serve};
 use interfaces::keyboard;
 use larix::{Channel, Error, Handle, print_bytes, println};
 
+use crate::line::{LONGEST_LINE, Line};
+
 larix::main!(main);
 
-/// The longest line that can be typed, with the byte that ends it.
-const LONGEST_LINE: usize = 256;
 /// How many bytes of complete lines the console keeps until a program reads them.
 const ROOM: usize = 1024;
 const LARGEST_PIECE: usize = 1000;
@@ -34,15 +38,11 @@ const BACKSPACE: char = '\x08';
 /// What the keyboard driver sends for Ctrl+C and Ctrl+D.
 const INTERRUPT: char = '\x03';
 const END_OF_INPUT: char = '\x04';
-/// Moves one place back, covers the character there with a space, and moves back
-/// again.
-const ERASE: &[u8] = b"\x08 \x08";
 
 struct Console {
     keyboard: keyboard::Client,
     /// The line that is being typed. It can still change.
-    line: [u8; LONGEST_LINE],
-    line_length: usize,
+    line: Line,
     /// The complete lines that nobody has read yet are in a ring: they start at
     /// `first` and go on at the start of the room when they reach its end.
     room: [u8; ROOM],
@@ -72,45 +72,69 @@ impl Console {
         }
     }
 
-    /// Moves the first bytes of the line that is being typed to the complete ones.
-    /// Returns false if there is no room for them.
-    fn hand_over(&mut self, length: usize) -> bool {
-        if ROOM - self.count < length {
+    /// Adds bytes to those that programs can read. Returns false, and adds nothing,
+    /// if there is no room for all of them.
+    fn hand_over(&mut self, bytes: &[u8]) -> bool {
+        if ROOM - self.count < bytes.len() {
             return false;
         }
-        for (i, byte) in self.line[..length].iter().enumerate() {
+        for (i, byte) in bytes.iter().enumerate() {
             self.room[(self.first + self.count + i) % ROOM] = *byte;
         }
-        self.count += length;
-        self.line_length = 0;
+        self.count += bytes.len();
         true
+    }
+
+    /// Hands the line that is being typed over to the readers, with or without the
+    /// byte that ends a line. Returns false if there is no room for it.
+    fn hand_over_line(&mut self, complete: bool) -> bool {
+        let mut bytes = [0; LONGEST_LINE];
+        let text = self.line.text();
+        let length = text.len() + usize::from(complete);
+        bytes[..text.len()].copy_from_slice(text);
+        bytes[text.len()] = b'\n';
+        self.hand_over(&bytes[..length])
     }
 
     /// Takes one typed character into the line, and shows what it changes.
     fn typed(&mut self, character: char) {
         if self.raw && character != INTERRUPT {
+            // Programs get the keys without a character as terminals send them.
             let mut bytes = [0; 4];
-            let bytes = character.encode_utf8(&mut bytes).as_bytes();
-            self.line[..bytes.len()].copy_from_slice(bytes);
-            self.hand_over(bytes.len());
+            let bytes: &[u8] = match character {
+                keys::UP => b"\x1b[A",
+                keys::DOWN => b"\x1b[B",
+                keys::RIGHT => b"\x1b[C",
+                keys::LEFT => b"\x1b[D",
+                keys::HOME => b"\x1b[H",
+                keys::END => b"\x1b[F",
+                keys::DELETE => b"\x1b[3~",
+                character => character.encode_utf8(&mut bytes).as_bytes(),
+            };
+            self.hand_over(bytes);
             return;
         }
         match character {
             ENTER => {
                 // A line for which there is no room stays as it is. Enter works again
                 // when a program has read.
-                self.line[self.line_length] = b'\n';
-                if self.hand_over(self.line_length + 1) {
+                if self.hand_over_line(true) {
+                    self.line.go_to_end();
+                    self.line.finish(true);
                     print_bytes(b"\n");
                 }
             }
-            END_OF_INPUT if self.line_length == 0 => self.ended = true,
+            END_OF_INPUT if self.line.text().is_empty() => self.ended = true,
             END_OF_INPUT => {
-                self.hand_over(self.line_length);
+                if self.hand_over_line(false) {
+                    self.line.go_to_end();
+                    self.line.finish(false);
+                }
             }
             INTERRUPT => {
+                self.line.go_to_end();
                 print_bytes(b"^C\n");
-                self.line_length = 0;
+                self.line.finish(false);
                 self.count = 0;
                 self.ended = false;
                 self.raw = false;
@@ -120,30 +144,15 @@ impl Console {
                     let _ = watcher.notify(*bits);
                 }
             }
-            BACKSPACE => {
-                if self.line_length == 0 {
-                    return;
-                }
-                // A character can have several bytes. All but its first one have
-                // these two highest bits.
-                self.line_length -= 1;
-                while self.line_length > 0 && self.line[self.line_length] & 0xc0 == 0x80 {
-                    self.line_length -= 1;
-                }
-                print_bytes(ERASE);
-            }
-            character if character >= ' ' => {
-                let mut bytes = [0; 4];
-                let bytes = character.encode_utf8(&mut bytes).as_bytes();
-                // The last place is for the byte that ends the line.
-                let end = self.line_length + bytes.len();
-                if end >= LONGEST_LINE {
-                    return;
-                }
-                self.line[self.line_length..end].copy_from_slice(bytes);
-                self.line_length = end;
-                print_bytes(bytes);
-            }
+            BACKSPACE => self.line.erase_before(),
+            keys::DELETE => self.line.erase_here(),
+            keys::LEFT => self.line.left(),
+            keys::RIGHT => self.line.right(),
+            keys::HOME => self.line.go_to_start(),
+            keys::END => self.line.go_to_end(),
+            keys::UP => self.line.older(),
+            keys::DOWN => self.line.newer(),
+            character if character >= ' ' => self.line.insert(character),
             _ => {}
         }
     }
@@ -198,7 +207,7 @@ impl Service for Console {
 
     fn set_raw(&mut self, raw: bool) -> bool {
         self.raw = raw;
-        self.line_length = 0;
+        self.line.finish(false);
         true
     }
 
@@ -246,8 +255,7 @@ fn run() -> Result<(), Error> {
     let channel = Channel::from(Handle::from_start(1));
     let mut console = Console {
         keyboard: keyboard::Client::new(Channel::from(Handle::from_start(2))),
-        line: [0; LONGEST_LINE],
-        line_length: 0,
+        line: Line::new(),
         room: [0; ROOM],
         first: 0,
         count: 0,

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Shows the running processes again and again, the one that uses the CPU most at
-//! the top. The key q ends it. With a number as its argument, it shows the list that
-//! many times and ends by itself.
+//! the top. The arrow keys choose a process, the key k ends it, and the key q ends
+//! this program. With a number as its argument, it only shows the list that many
+//! times and ends by itself.
 
 #![no_std]
 #![no_main]
@@ -58,21 +59,30 @@ fn read(rows: &mut [Option<Row>; MOST_PROCESSES], before: &[Option<Row>; MOST_PR
     count
 }
 
-/// Shows the list, the process that has used the CPU most first.
-fn show(rows: &[Option<Row>; MOST_PROCESSES], count: usize, interval: Duration) {
-    let mut order = *rows;
-    order[..count].sort_unstable_by_key(|row| {
+/// Puts the processes in the order in which they are shown: the one that has used
+/// the CPU most comes first.
+fn sort(rows: &mut [Option<Row>; MOST_PROCESSES], count: usize) {
+    rows[..count].sort_unstable_by_key(|row| {
         row.map(|row| (core::cmp::Reverse(row.used), row.process.number))
     });
+}
+
+/// Shows the list. The chosen process has a mark in front of it.
+fn show(
+    rows: &[Option<Row>; MOST_PROCESSES],
+    count: usize,
+    interval: Duration,
+    chosen: Option<u64>,
+) {
     println!(
         "{CLEAR}top: {count} processes, {} s since the start, q ends",
         larix::now().as_secs()
     );
     println!(
-        "{:>4} {:>4} {:>5} {:>9} {:>10}  NAME",
+        "  {:>4} {:>4} {:>5} {:>9} {:>10}  NAME",
         "ID", "PRIO", "CPU%", "MEMORY", "TIME"
     );
-    for row in order.iter().flatten().take(MOST_SHOWN) {
+    for row in rows.iter().flatten().take(MOST_SHOWN) {
         let process = &row.process;
         // In tenths of a percent of the time since the list before.
         let share = match interval.as_micros() {
@@ -80,8 +90,13 @@ fn show(rows: &[Option<Row>; MOST_PROCESSES], count: usize, interval: Duration) 
             interval => row.used.as_micros() * 1000 / interval,
         };
         let time = process.time.as_millis();
+        let mark = if chosen == Some(process.number) {
+            '>'
+        } else {
+            ' '
+        };
         println!(
-            "{:>4} {:>4} {:>3}.{} {:>7} K {:>6}.{:03} s  {}",
+            "{mark} {:>4} {:>4} {:>3}.{} {:>7} K {:>6}.{:03} s  {}",
             process.number,
             process.priority,
             share / 10,
@@ -92,20 +107,83 @@ fn show(rows: &[Option<Row>; MOST_PROCESSES], count: usize, interval: Duration) 
             process.name.as_str()
         );
     }
+    if chosen.is_some() {
+        println!("arrows choose a process, k ends it");
+    }
 }
 
-/// Waits for the next list. Returns false if the key q was pressed meanwhile.
-fn wait() -> bool {
-    let until = larix::now() + TIME_BETWEEN;
-    while larix::now() < until {
-        let mut keys = [0; 16];
-        let count = unix::take_keys(&mut keys).unwrap_or(0);
-        if keys[..count].contains(&b'q') {
-            return false;
+/// What the person at the keyboard wants.
+enum Key {
+    Quit,
+    Up,
+    Down,
+    End,
+}
+
+/// The keys that were typed and not looked at yet. Several can arrive at once.
+struct Keys {
+    bytes: [u8; 32],
+    start: usize,
+    end: usize,
+}
+
+impl Keys {
+    /// Takes the next key that means something out of the waiting bytes.
+    fn next(&mut self) -> Option<Key> {
+        while self.start < self.end {
+            let waiting = &self.bytes[self.start..self.end];
+            // The arrows arrive as three bytes, the others as one.
+            let (key, length) = if waiting.starts_with(b"\x1b[A") {
+                (Some(Key::Up), 3)
+            } else if waiting.starts_with(b"\x1b[B") {
+                (Some(Key::Down), 3)
+            } else {
+                let key = match waiting[0] {
+                    b'q' => Some(Key::Quit),
+                    b'k' => Some(Key::End),
+                    _ => None,
+                };
+                (key, 1)
+            };
+            self.start += length;
+            if key.is_some() {
+                return key;
+            }
         }
-        larix::sleep(TIME_BETWEEN_KEYS);
+        None
     }
-    true
+
+    /// Waits for a key, but not longer than until this time. Returns `None` when the
+    /// time is over.
+    fn wait(&mut self, until: Duration) -> Option<Key> {
+        loop {
+            if let Some(key) = self.next() {
+                return Some(key);
+            }
+            if larix::now() >= until {
+                return None;
+            }
+            self.start = 0;
+            self.end = unix::take_keys(&mut self.bytes).unwrap_or(0);
+            if self.end == 0 {
+                larix::sleep(TIME_BETWEEN_KEYS);
+            }
+        }
+    }
+}
+
+/// The number of the process that is shown this many lines from the chosen one.
+fn neighbour(rows: &[Option<Row>; MOST_PROCESSES], count: usize, chosen: u64, down: bool) -> u64 {
+    let shown = count.min(MOST_SHOWN);
+    let at = rows[..shown]
+        .iter()
+        .position(|row| row.is_some_and(|row| row.process.number == chosen));
+    let next = match (at, down) {
+        (Some(at), true) => (at + 1).min(shown.saturating_sub(1)),
+        (Some(at), false) => at.saturating_sub(1),
+        (None, _) => 0,
+    };
+    rows[next].map_or(chosen, |row| row.process.number)
 }
 
 fn main() {
@@ -117,23 +195,53 @@ fn main() {
     let mut rows = [None; MOST_PROCESSES];
     let mut last = larix::now();
     let mut shown = 0;
-    loop {
+    // Without the keyboard, there is nothing to choose.
+    let mut chosen = None;
+    let mut keys = Keys {
+        bytes: [0; 32],
+        start: 0,
+        end: 0,
+    };
+    'lists: loop {
         let count = read(&mut rows, &before);
         let now = larix::now();
-        show(
-            &rows,
-            count,
-            if shown == 0 {
-                Duration::ZERO
-            } else {
-                now - last
-            },
-        );
+        let interval = if shown == 0 {
+            Duration::ZERO
+        } else {
+            now - last
+        };
         before = rows;
         last = now;
+        sort(&mut rows, count);
+        if rounds.is_none() {
+            let still_there = |number| {
+                rows.iter()
+                    .flatten()
+                    .any(|row| row.process.number == number)
+            };
+            chosen = chosen
+                .filter(|number| still_there(*number))
+                .or(rows[0].map(|row| row.process.number));
+        }
+        show(&rows, count, interval, chosen);
         shown += 1;
-        if rounds.is_some_and(|rounds| shown >= rounds) || !wait() {
+        if rounds.is_some_and(|rounds| shown >= rounds) {
             break;
+        }
+        // Until the next list, the keys only change what is chosen.
+        let until = now + TIME_BETWEEN;
+        while let Some(key) = keys.wait(until) {
+            match (key, chosen) {
+                (Key::Quit, _) => break 'lists,
+                (Key::Up, Some(number)) => chosen = Some(neighbour(&rows, count, number, false)),
+                (Key::Down, Some(number)) => chosen = Some(neighbour(&rows, count, number, true)),
+                (Key::End, Some(number)) => {
+                    let _ = unix::end_process(number);
+                    continue 'lists;
+                }
+                _ => {}
+            }
+            show(&rows, count, interval, chosen);
         }
     }
     let _ = unix::console_raw(false);
