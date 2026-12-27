@@ -51,7 +51,7 @@ The first driver process, its restart after a failure, and the messaging underne
 
 Soft real time is not a phase of its own. Its steps are part of phases 5b to 9, as listed in [D18](docs/decisions/D18-real-time.md).
 
-The desktop of phase 11 is a proposal. Its options and steps are in [D16](docs/decisions/D16-desktop.md).
+The steps of the desktop in phase 11 and the reasons for its structure are in [D16](docs/decisions/D16-desktop.md).
 
 ## Building
 

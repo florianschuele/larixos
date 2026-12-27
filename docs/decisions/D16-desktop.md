@@ -1,7 +1,7 @@
 # D16: Desktop
 
 **Date:** 2026-12-27
-**Status:** proposed
+**Status:** accepted
 
 ## Question
 
@@ -108,8 +108,6 @@ Today the kernel prints all text on the screen of the boot loader, the keyboard 
 | **b. After phase 10**, as phase 11 | The base is complete and reviewed. USB input, the exact timer and several cores are there | The desktop comes late |
 
 ## Decision
-
-Proposed: 1c, 2a, 3a, 4b, 5a, 6b, 7a, 8a first and 8b later, 9a, 10b, 11b, 12b, 13b.
 
 1. Each window is shared memory that its program fills. The window service in `services/windows` copies the windows onto the screen and draws nothing for programs.
 2. Programs talk to the window service through an own interface, `interfaces/windows.larix`.

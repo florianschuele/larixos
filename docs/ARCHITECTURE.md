@@ -167,6 +167,18 @@ The system that the target `run` starts has the shell at the console. The superv
 
 A test lets the shell carry out the commands in `tests/script`, which the build puts on the disk, and checks what comes out.
 
+## Desktop
+
+The desktop is planned for phase 11 and nothing of it exists yet ([D16](decisions/D16-desktop.md)).
+
+- **Screen:** a driver of its own, in `drivers/display`, has the screen as the boot loader has set it up. It hands the memory of the screen to the window service. The kernel keeps the screen only for the report about a crash.
+- **Windows:** each window is shared memory that its program fills. The window service in `services/windows` copies the windows onto the screen, draws their title bars and borders, and moves, resizes and closes them. Windows lie on top of each other.
+- **Input:** the driver for the keyboard controller also drives a PS/2 mouse, and reports keys that go down and up. A library turns keys into characters. The window service sends input to the active window only.
+- **Rights:** a program sees the pixels of its own windows only. Reading the whole screen needs a handle of its own ([D9](decisions/D09-security-model.md)).
+- **Libraries:** `lib/draw` for pixels and text, `lib/window` for windows and input, and `lib/ui` for buttons, lists and fields for text. All are our own and written in Rust.
+- **Restart:** after a restart of the window service, the library creates the windows of a program again and draws them. After a restart of the driver for the screen, the window service draws everything again.
+- **Terminal:** a program with a window, which offers the interface of the console to the programs that it starts. Any number of terminals can run.
+
 ## CPU support
 
 x86-64 is the first and currently only target ([D4](decisions/D04-cpu-and-portability.md)). All CPU-specific kernel code lives in `kernel/arch/x86_64/`. The rest of the kernel reaches it through a small set of functions.
@@ -292,7 +304,7 @@ docs/decisions/      one file per decision
 | [D13](decisions/D13-c-library-and-base-programs.md) | C library and base programs | accepted |
 | D14 | Reference machine | open |
 | D15 | Updates and packages | open |
-| [D16](decisions/D16-desktop.md) | Desktop | proposed |
+| [D16](decisions/D16-desktop.md) | Desktop | accepted |
 | [D17](decisions/D17-interrupt-controller.md) | Interrupt controller | accepted |
 | [D18](decisions/D18-real-time.md) | Real time | accepted |
 | [D19](decisions/D19-device-access.md) | Access to devices | accepted |
