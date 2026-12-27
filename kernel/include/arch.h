@@ -91,6 +91,40 @@ void arch_paging_init(const struct boot_info *info);
 // arch_paging_init().
 void arch_interrupts_init(const struct boot_info *info);
 
+// The largest number of CPU cores that run threads. Further ones stay halted.
+enum { ARCH_MOST_CPUS = 8 };
+
+// The number of the core that runs this code, from 0. Core 0 has started the kernel.
+size_t arch_cpu(void);
+
+// How many cores run threads, or will do so after arch_cpus_start().
+size_t arch_cpu_count(void);
+
+// Takes the other cores over from the boot loader. They wait until
+// arch_cpus_start(). Needs arch_paging_init(), and has to happen before the memory
+// of the boot loader is used for other things.
+void arch_cpus_take_over(const struct boot_info *info);
+
+// Lets the other cores run threads. Needs arch_interrupts_init(). Each one joins
+// as soon as it gets the kernel lock.
+void arch_cpus_start(void);
+
+// Interrupts another core, so that it looks for a more urgent thread, or notices
+// that its thread has to end.
+void arch_cpu_wake(size_t cpu);
+
+// Makes all other cores forget what they remember about the addresses of
+// programs, and waits until they have. Needed when memory is taken away from a
+// program that can be running on another core.
+void arch_cpus_forget_addresses(void);
+
+// A core that waits for the kernel lock calls this again and again. It answers
+// what another core, which holds the lock, waits for.
+void arch_cpu_answer(void);
+
+// Stops all other cores for good, before a report about a crash.
+void arch_cpus_halt(void);
+
 // Finds out how the machine is switched off, and does that. Without the first one,
 // or on a machine that does not say how, the second one only halts the CPU.
 void arch_power_init(const struct boot_info *info);

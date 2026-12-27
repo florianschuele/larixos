@@ -47,10 +47,18 @@ static struct idt_entry idt[VECTORS];
 extern const char interrupt_stubs[];
 void interrupt_handle(struct registers *r);
 
+static void load_table(void)
+{
+    const struct __attribute__((packed)) {
+        uint16_t last_byte;
+        const struct idt_entry *table;
+    } pointer = {sizeof(idt) - 1, idt};
+    __asm__ volatile("lidt %0" : : "m"(pointer));
+}
+
 void arch_exceptions_init(void)
 {
-    gdt_load();
-
+    gdt_load(0);
     for (size_t i = 0; i < VECTORS; i++) {
         uint64_t address = (uintptr_t)interrupt_stubs + i * STUB_SIZE;
         idt[i] = (struct idt_entry){
@@ -63,13 +71,15 @@ void arch_exceptions_init(void)
             .address_high = (uint32_t)(address >> 32),
         };
     }
+    load_table();
+    user_init();
+}
 
-    const struct __attribute__((packed)) {
-        uint16_t last_byte;
-        const struct idt_entry *table;
-    } pointer = {sizeof(idt) - 1, idt};
-    __asm__ volatile("lidt %0" : : "m"(pointer));
-
+// All cores share the table that the first one has filled.
+void interrupt_init_cpu(size_t cpu)
+{
+    gdt_load(cpu);
+    load_table();
     user_init();
 }
 
@@ -101,11 +111,29 @@ void interrupt_handle(struct registers *r)
     if (r->number == SPURIOUS_VECTOR) {
         return;
     }
+    // Another core holds the kernel lock and waits for this, so it must not need
+    // the lock.
+    if (r->number == FORGET_VECTOR) {
+        arch_cpu_answer();
+        apic_end_interrupt();
+        return;
+    }
+    if (r->number == HALT_VECTOR) {
+        arch_halt();
+    }
+    if (r->number == TIMER_VECTOR && !thread_needs_timer()) {
+        apic_end_interrupt();
+        return;
+    }
 
     kernel_lock_in_interrupt();
     switch (r->number) {
     case TIMER_VECTOR:
         timer_interrupt();
+        break;
+    case WAKE_VECTOR:
+        // Leaving the kernel looks for a more urgent thread and for a thread that
+        // has to end, which is all that the other core wants.
         break;
     default:
         if (r->number < DEVICE_VECTOR || r->number >= DEVICE_VECTOR + ARCH_INTERRUPT_LINES) {

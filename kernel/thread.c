@@ -17,9 +17,6 @@
 struct thread {
     const char *name;
     struct process *process; // NULL for a thread of the kernel.
-    unsigned priority;     // Now. It can be higher than its own, see thread.h.
-    unsigned own_priority;
-    bool ready;            // In one of the queues of threads that could run.
     void *call;            // See thread_set_call().
     struct thread *next; // In its queue. Each thread is in one at most.
     struct wait_queue *waits_in; // NULL if it is ready, or only sleeps.
@@ -27,14 +24,42 @@ struct thread {
     // sleeping threads.
     struct thread *next_sleeping;
     uint64_t wake_at; // In nanoseconds. 0 if it is not in that list.
-    bool time_over;
-    bool ending; // See thread_end().
-    void *stack;         // NULL for the first thread, which uses the initial one.
+    void *stack;         // NULL for a thread that runs on a stack of its core.
     void *position;      // In its stack, while it is not running.
     void *float_state;   // While it is not running. NULL for a thread of the kernel.
     thread_function *function;
     void *argument;
+    unsigned priority;     // Now. It can be higher than its own, see thread.h.
+    unsigned own_priority;
+    bool ready;            // In one of the queues of threads that could run.
+    bool time_over;
+    bool ending; // See thread_end().
 };
+
+static struct thread *sleeping; // The first one to wake comes first.
+
+static struct thread first_thread = {
+    .name = "main", .priority = PRIORITY_NORMAL, .own_priority = PRIORITY_NORMAL};
+
+// What each CPU core needs for itself. A thread can go on at another core than the
+// one at which it stopped, so no code keeps this across a switch.
+static struct cpu {
+    struct thread *current; // NULL for a core that does not run threads yet.
+    struct thread *ended; // Its memory can be freed as soon as another one runs.
+    uint64_t running_since; // When the current thread got the CPU, as arch_cycles().
+    // Whether the core has nothing to do. Only the core itself changes this, so it
+    // can look at it without the kernel lock.
+    bool idle;
+} cpus[ARCH_MOST_CPUS] = {{.current = &first_thread}};
+
+// Each further core starts as one of these threads, on the stack on which it has
+// arrived. They run when there is nothing else to do, like the idle thread.
+static struct thread arriving[ARCH_MOST_CPUS];
+
+static struct cpu *this_cpu(void)
+{
+    return &cpus[arch_cpu()];
+}
 
 // Threads that could run but do not, one queue for each priority. Each bit in the
 // second variable stands for a queue that is not empty.
@@ -42,17 +67,36 @@ static struct wait_queue ready[PRIORITIES];
 static uint32_t ready_priorities;
 _Static_assert(PRIORITIES <= 32, "too many priorities for the bits");
 
-static struct thread *sleeping; // The first one to wake comes first.
+// Whether a thread has become ready since the cores were last looked at.
+static bool offer_waits;
 
-static struct thread first_thread = {
-    .name = "main", .priority = PRIORITY_NORMAL, .own_priority = PRIORITY_NORMAL};
-
-// Everything that each CPU core will need for itself.
-static struct {
-    struct thread *current;
-    struct thread *ended; // Its memory can be freed as soon as another one runs.
-    uint64_t running_since; // When the current thread got the CPU, as arch_cycles().
-} cpu = {.current = &first_thread};
+// If a thread waits for its turn while another core runs something less urgent,
+// that core is interrupted, so that it takes the thread.
+//
+// This does not happen at the moment in which a thread becomes ready, but when
+// this core has decided what it runs itself. Often it takes the thread itself, as
+// when a program calls a service and waits for the reply. Waking another core for
+// that would only make it ask for the kernel lock and find nothing.
+static void offer_to_another_cpu(void)
+{
+    offer_waits = false;
+    // The threads with the priority 0 are the ones that run when nothing is to do.
+    if (ready_priorities >> 1 == 0) {
+        return;
+    }
+    size_t self = arch_cpu();
+    size_t best = self;
+    unsigned lowest = 31U - (unsigned)__builtin_clz(ready_priorities);
+    for (size_t i = 0; i < arch_cpu_count(); i++) {
+        if (i != self && cpus[i].current != NULL && cpus[i].current->priority < lowest) {
+            lowest = cpus[i].current->priority;
+            best = i;
+        }
+    }
+    if (best != self) {
+        arch_cpu_wake(best);
+    }
+}
 
 static void append(struct wait_queue *queue, struct thread *thread)
 {
@@ -65,11 +109,18 @@ static void append(struct wait_queue *queue, struct thread *thread)
     queue->last = thread;
 }
 
-static void make_ready(struct thread *thread)
+// Puts a thread at the end of the queue for its priority.
+static void enqueue(struct thread *thread)
 {
     thread->ready = true;
     append(&ready[thread->priority], thread);
     ready_priorities |= 1U << thread->priority;
+}
+
+static void make_ready(struct thread *thread)
+{
+    enqueue(thread);
+    offer_waits = true;
 }
 
 static void make_ready_first(struct thread *thread)
@@ -82,6 +133,7 @@ static void make_ready_first(struct thread *thread)
     }
     queue->first = thread;
     ready_priorities |= 1U << thread->priority;
+    offer_waits = true;
 }
 
 static unsigned highest_ready(void)
@@ -109,8 +161,9 @@ static struct thread *take_next(void)
 // A thread cannot free the stack it is running on, so the next one does it.
 static void free_ended(void)
 {
-    struct thread *thread = cpu.ended;
-    cpu.ended = NULL;
+    struct cpu *cpu = this_cpu();
+    struct thread *thread = cpu->ended;
+    cpu->ended = NULL;
     if (thread != NULL && thread != &first_thread) {
         arch_stack_free(thread->stack);
         if (thread->process != NULL) {
@@ -123,7 +176,8 @@ static void free_ended(void)
 
 static void switch_to_next(void)
 {
-    struct thread *previous = cpu.current;
+    struct cpu *cpu = this_cpu();
+    struct thread *previous = cpu->current;
     struct thread *next = take_next();
     if (next == previous) {
         return;
@@ -131,10 +185,14 @@ static void switch_to_next(void)
     // The time since the last switch goes to the process that has used it.
     uint64_t now = arch_cycles();
     if (previous->process != NULL) {
-        process_add_time(previous->process, now - cpu.running_since);
+        process_add_time(previous->process, now - cpu->running_since);
     }
-    cpu.running_since = now;
-    cpu.current = next;
+    cpu->running_since = now;
+    cpu->current = next;
+    cpu->idle = next->priority == 0;
+    // What still waits now, such as the thread that stops here, can go on at a
+    // core that has less urgent work.
+    offer_to_another_cpu();
     arch_space_use(process_space(next->process));
     arch_user_set_stack(next->stack);
     if (previous->float_state != NULL) {
@@ -144,7 +202,8 @@ static void switch_to_next(void)
         arch_float_load(next->float_state);
     }
     arch_stack_switch(&previous->position, next->position);
-    // Some time later, another thread has switched back to this one.
+    // Some time later, a core has switched back to this thread. It can be another
+    // one than before.
     free_ended();
 }
 
@@ -152,7 +211,8 @@ static void switch_to_next(void)
 static _Noreturn void start(void)
 {
     free_ended();
-    cpu.current->function(cpu.current->argument);
+    struct thread *thread = this_cpu()->current;
+    thread->function(thread->argument);
     thread_exit();
 }
 
@@ -219,8 +279,17 @@ struct thread *thread_create_in(struct process *process, const char *name,
 
 void thread_yield(void)
 {
-    make_ready(cpu.current);
+    enqueue(this_cpu()->current);
     switch_to_next();
+}
+
+void thread_join(void)
+{
+    size_t number = arch_cpu();
+    arriving[number] = (struct thread){.name = "idle"};
+    cpus[number].current = &arriving[number];
+    cpus[number].running_since = arch_cycles();
+    cpus[number].idle = true;
 }
 
 static void add_sleeping(struct thread *thread, uint64_t wake_at)
@@ -270,14 +339,15 @@ static void remove_from_queue(struct thread *thread)
 
 void thread_wait(struct wait_queue *queue)
 {
-    append(queue, cpu.current);
-    cpu.current->waits_in = queue;
+    struct thread *current = this_cpu()->current;
+    append(queue, current);
+    current->waits_in = queue;
     switch_to_next();
 }
 
 bool thread_wait_until(struct wait_queue *queue, uint64_t time)
 {
-    struct thread *current = cpu.current;
+    struct thread *current = this_cpu()->current;
     if (current->ending) {
         return false;
     }
@@ -339,20 +409,26 @@ uint64_t thread_deadline(uint64_t nanoseconds)
 
 void thread_sleep(uint64_t nanoseconds)
 {
-    if (cpu.current->ending) {
+    struct thread *current = this_cpu()->current;
+    if (current->ending) {
         return;
     }
-    add_sleeping(cpu.current, thread_deadline(nanoseconds));
+    add_sleeping(current, thread_deadline(nanoseconds));
     switch_to_next();
 }
 
-// With several cores, the thread could be running on another one at this moment. That
-// core then has to be interrupted, so that it notices.
 void thread_end(struct thread *thread)
 {
     thread->ending = true;
     if (thread->waits_in == NULL && thread->wake_at == 0) {
-        return; // It is ready or running.
+        // It is ready or running. If it runs a program on another core at this
+        // moment, that core has to be interrupted, so that it notices.
+        for (size_t i = 0; i < arch_cpu_count(); i++) {
+            if (cpus[i].current == thread) {
+                arch_cpu_wake(i);
+            }
+        }
+        return;
     }
     remove_from_queue(thread);
     remove_sleeping(thread);
@@ -361,7 +437,13 @@ void thread_end(struct thread *thread)
 
 bool thread_ending(void)
 {
-    return cpu.current->ending;
+    return this_cpu()->current->ending;
+}
+
+bool thread_needs_timer(void)
+{
+    size_t cpu = arch_cpu();
+    return cpu == 0 || !cpus[cpu].idle;
 }
 
 void thread_timer(void)
@@ -374,26 +456,33 @@ void thread_timer(void)
         thread->time_over = true;
         make_ready(thread);
     }
+    // A thread that waits for its turn while a core has nothing to do, for whatever
+    // reason, gets that core now.
+    offer_waits = true;
     thread_yield();
 }
 
 void thread_check_priority(void)
 {
-    if (ready_priorities != 0 && highest_ready() > cpu.current->priority) {
+    if (ready_priorities != 0 && highest_ready() > this_cpu()->current->priority) {
         thread_yield();
+    }
+    if (offer_waits) {
+        offer_to_another_cpu();
     }
 }
 
 _Noreturn void thread_exit(void)
 {
-    cpu.ended = cpu.current;
+    struct cpu *cpu = this_cpu();
+    cpu->ended = cpu->current;
     switch_to_next();
     panic("a thread continued after its end");
 }
 
 struct thread *thread_current(void)
 {
-    return cpu.current;
+    return this_cpu()->current;
 }
 
 unsigned thread_priority(const struct thread *thread)
@@ -448,10 +537,10 @@ void *thread_call(const struct thread *thread)
 
 const char *thread_name(void)
 {
-    return cpu.current->name;
+    return this_cpu()->current->name;
 }
 
 struct process *thread_process(void)
 {
-    return cpu.current->process;
+    return this_cpu()->current->process;
 }

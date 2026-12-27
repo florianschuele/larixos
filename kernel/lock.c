@@ -10,11 +10,15 @@
 #include "panic.h"
 #include "thread.h"
 
-// Only finds mistakes. The actual protection is that interrupts are blocked. The
-// flag changes only while they are, so on a single core nothing can come between
-// reading and writing it. With several cores, this has to become an atomic
-// operation.
-static bool held = true;
+// A core takes a number and waits until this number is served. So the cores get
+// the lock in the order in which they have asked for it (D18). Interrupts are
+// blocked while a core waits and while it holds the lock.
+static uint32_t next_number = 1; // The kernel starts with the lock held.
+static uint32_t served;
+
+// Only finds mistakes: the number of the core that holds the lock, plus 1, or 0 if
+// no core holds it. Other cores can look at it at any time.
+static size_t holder = 1;
 
 // For measuring how long interrupts are blocked, in the unit of arch_cycles(). The
 // time from the start of the kernel until the first release does not count.
@@ -23,10 +27,12 @@ static uint64_t longest;
 
 static void take(void)
 {
-    if (held) {
-        panic("the kernel lock is already held");
+    uint32_t mine = __atomic_fetch_add(&next_number, 1, __ATOMIC_SEQ_CST);
+    while (__atomic_load_n(&served, __ATOMIC_SEQ_CST) != mine) {
+        // The core that holds the lock can be waiting for this one.
+        arch_cpu_answer();
     }
-    held = true;
+    __atomic_store_n(&holder, arch_cpu() + 1, __ATOMIC_SEQ_CST);
     taken_at = arch_cycles();
 }
 
@@ -37,12 +43,16 @@ static void release(void)
     if (cycles > longest && taken_at != 0) {
         longest = cycles;
     }
-    held = false;
+    __atomic_store_n(&holder, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&served, served + 1, __ATOMIC_SEQ_CST);
 }
 
 void kernel_lock(void)
 {
     arch_block_interrupts();
+    if (__atomic_load_n(&holder, __ATOMIC_SEQ_CST) == arch_cpu() + 1) {
+        panic("the kernel lock is already held");
+    }
     take();
 }
 
@@ -79,7 +89,7 @@ void kernel_unlock_in_interrupt(void)
 
 void kernel_check_lock(void)
 {
-    if (!held) {
+    if (__atomic_load_n(&holder, __ATOMIC_SEQ_CST) != arch_cpu() + 1) {
         panic("this needs the kernel lock");
     }
 }

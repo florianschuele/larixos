@@ -41,7 +41,7 @@ The first driver process, its restart after a failure, and the messaging underne
 | 5b | Messaging, times in nanoseconds, first Rust program | done |
 | 6 | Driver processes and supervisor, priorities for programs, storage, files | done |
 | 7 | C library, console, shell, basic tools | done |
-| 8 | Multi-core | planned |
+| 8 | Multi-core | in progress |
 | 9 | Real hardware, exact timer, own UEFI loader, IOMMU | planned |
 | 10 | Network, then version 1 of the driver interface | planned |
 | 11a | Driver for the screen, mouse, keys that go down and up | planned |
@@ -66,7 +66,7 @@ Rust comes from [rustup](https://rustup.rs). It installs the right version by it
 | Command | Result |
 |---|---|
 | `./larix build` | Builds the disk image `build/larixos.img` and everything that the checks need |
-| `./larix run` | Starts the image in QEMU, with the serial port in the terminal. A shell waits for commands |
+| `./larix run` | Starts the image in QEMU with two CPU cores, with the serial port in the terminal. A shell waits for commands |
 | `./larix demo` | Starts several small programs at once, one of which does something forbidden and is stopped |
 | `./larix crash` | Starts a kernel that crashes on purpose, to show the crash report |
 | `./larix debug` | Starts QEMU and stops in GDB at the first line of the kernel |

@@ -31,6 +31,7 @@ enum {
 
 static uint16_t acpi_timer_port;
 static uint64_t cycles_per_interval; // Between two interrupts.
+static uint32_t interval_count; // How far the APIC timer counts between two.
 static uint32_t last_count;
 static uint64_t total_count; // Since the start, never starts again at 0.
 
@@ -39,11 +40,11 @@ static uint32_t acpi_timer_since(uint32_t start)
     return (inl(acpi_timer_port) - start) & ACPI_TIMER_MASK;
 }
 
-// Returns how far the APIC timer counts between two interrupts.
-static uint32_t measure_once(void)
+// Returns how far the APIC timer counts between two interrupts, and how far the
+// cycle counter of the CPU gets in that time.
+static uint32_t measure_once(uint64_t *cycles)
 {
     enum { MAX_TRIES = 10 * 1000 * 1000 };
-
     apic_timer_measure();
     uint64_t first_cycle = arch_cycles();
     uint32_t start = inl(acpi_timer_port);
@@ -53,20 +54,36 @@ static uint32_t measure_once(void)
             panic("the ACPI timer does not run");
         }
     }
-    cycles_per_interval = arch_cycles() - first_cycle;
+    *cycles = arch_cycles() - first_cycle;
     return apic_timer_passed();
 }
 
 // A virtual machine can lose the CPU for a moment. That only ever makes a
 // result too large, so the smallest one is the best.
+//
+// The cycle counter of a virtual CPU can also stand still for a moment. Such a
+// measurement counts for nothing, and a few more are made. A counter that never
+// runs gets the value 1: the times that are measured with it then mean nothing,
+// but nothing divides by zero.
 static uint32_t measure(void)
 {
+    enum { MEASUREMENTS = 3, MOST_MEASUREMENTS = 10 };
     uint32_t smallest = UINT32_MAX;
-    for (int i = 0; i < 3; i++) {
-        uint32_t count = measure_once();
+    cycles_per_interval = 0;
+    for (int i = 0; i < MOST_MEASUREMENTS && (i < MEASUREMENTS || cycles_per_interval == 0);
+         i++) {
+        uint64_t cycles;
+        uint32_t count = measure_once(&cycles);
         if (count < smallest) {
             smallest = count;
         }
+        if (cycles != 0 && (cycles_per_interval == 0 || cycles < cycles_per_interval)) {
+            cycles_per_interval = cycles;
+        }
+    }
+    if (cycles_per_interval == 0) {
+        kprintf("The cycle counter of the CPU does not run, so short times are not measured\n");
+        cycles_per_interval = 1;
     }
     return smallest;
 }
@@ -84,7 +101,14 @@ void timer_init(const struct boot_info *info)
             INTERRUPTS_PER_SECOND);
 
     last_count = inl(acpi_timer_port);
+    interval_count = count;
     apic_timer_repeat(count);
+}
+
+// The timers of all cores of a machine count at the same speed.
+void timer_init_cpu(void)
+{
+    apic_timer_repeat(interval_count);
 }
 
 void timer_interrupt(void)

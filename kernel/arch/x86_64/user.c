@@ -28,11 +28,11 @@ enum {
 };
 
 // A system call does not switch to another stack by itself. syscall_entry in
-// interrupt_stubs.S finds the right one here. Each CPU core will need its own.
+// interrupt_stubs.S finds the right one here. Each CPU core has its own.
 static struct {
     uint64_t kernel_stack;
     uint64_t user_stack; // Only used for a moment.
-} core;
+} cores[ARCH_MOST_CPUS];
 
 extern const char syscall_entry[];
 
@@ -42,7 +42,7 @@ void user_init(void)
     write_msr(STAR, (uint64_t)KERNEL_CODE << 32);
     write_msr(LSTAR, (uintptr_t)syscall_entry);
     write_msr(SFMASK, FLAG_TRAP | FLAG_INTERRUPTS | FLAG_DIRECTION | FLAG_ACCESS);
-    write_msr(KERNEL_GS_BASE, (uintptr_t)&core);
+    write_msr(KERNEL_GS_BASE, (uintptr_t)&cores[gdt_cpu()]);
 
     // Allows floating-point instructions, both the older ones and SSE.
     enum { CR0_WAIT = 1 << 1, CR0_REPORT_ERRORS = 1 << 5 };
@@ -76,7 +76,7 @@ void arch_float_load(const void *state)
 
 void arch_user_set_stack(void *stack)
 {
-    core.kernel_stack = (uintptr_t)stack;
+    cores[gdt_cpu()].kernel_stack = (uintptr_t)stack;
     gdt_set_kernel_stack((uintptr_t)stack);
 }
 

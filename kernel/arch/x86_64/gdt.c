@@ -11,14 +11,18 @@
 
 #include "gdt.h"
 
+#include <stddef.h>
 #include <stdint.h>
+
+#include "arch.h"
 
 enum { EMERGENCY_STACK_SIZE = 8192 };
 
+// Each CPU core has its own task state and its own emergency stack.
 __attribute__((aligned(16)))
-static uint8_t emergency_stack[EMERGENCY_STACK_SIZE];
+static uint8_t emergency_stacks[ARCH_MOST_CPUS][EMERGENCY_STACK_SIZE];
 
-static struct __attribute__((packed)) {
+static struct __attribute__((packed)) task_state {
     uint32_t reserved_0;
     uint64_t privilege_stacks[3];
     uint64_t reserved_1;
@@ -26,11 +30,11 @@ static struct __attribute__((packed)) {
     uint64_t reserved_2;
     uint16_t reserved_3;
     uint16_t port_rights;
-} tss;
-_Static_assert(sizeof(tss) == 104, "wrong size of the TSS");
+} task_states[ARCH_MOST_CPUS];
+_Static_assert(sizeof(struct task_state) == 104, "wrong size of the TSS");
 
-// Not constant: the CPU marks the TSS as busy in its entry.
-static uint64_t gdt[] = {
+// Not constant: the CPU marks a TSS as busy in its entry.
+static uint64_t gdt[MORE_TASK_STATES / 8 + 2 * (ARCH_MOST_CPUS - 1)] = {
     0,                                    // The first entry is never used.
     [KERNEL_CODE / 8] = 0x00af9b000000ffff, // 64-bit code, kernel only.
     [KERNEL_DATA / 8] = 0x00cf93000000ffff, // Data, kernel only.
@@ -40,25 +44,32 @@ static uint64_t gdt[] = {
     [USER_CODE / 8] = 0x00affb000000ffff,   // 64-bit code, for programs.
 };
 
-static void prepare_tss(void)
+// Where the task state of a core is in the table, in bytes.
+static uint16_t selector_of(size_t cpu)
 {
+    return (uint16_t)(cpu == 0 ? TASK_STATE : MORE_TASK_STATES + 16 * (cpu - 1));
+}
+
+static void prepare_tss(size_t cpu)
+{
+    struct task_state *tss = &task_states[cpu];
     // A stack grows downwards, so it starts at its end.
-    tss.stacks[EMERGENCY_STACK - 1] = (uintptr_t)emergency_stack + EMERGENCY_STACK_SIZE;
-    tss.port_rights = sizeof(tss); // No table of port rights.
+    tss->stacks[EMERGENCY_STACK - 1] = (uintptr_t)emergency_stacks[cpu] + EMERGENCY_STACK_SIZE;
+    tss->port_rights = sizeof(*tss); // No table of port rights.
 
     // The entry splits the address and the size into several parts.
     enum { PRESENT_TSS = 0x89 };
-    uint64_t address = (uintptr_t)&tss;
-    uint64_t last_byte = sizeof(tss) - 1;
-    gdt[TASK_STATE / 8] = last_byte | (address & 0xffffff) << 16 |
-                          (uint64_t)PRESENT_TSS << 40 | (address >> 24 & 0xff) << 56;
-    gdt[TASK_STATE / 8 + 1] = address >> 32;
+    uint64_t address = (uintptr_t)tss;
+    uint64_t last_byte = sizeof(*tss) - 1;
+    size_t entry = selector_of(cpu) / 8;
+    gdt[entry] = last_byte | (address & 0xffffff) << 16 | (uint64_t)PRESENT_TSS << 40 |
+                 (address >> 24 & 0xff) << 56;
+    gdt[entry + 1] = address >> 32;
 }
 
-void gdt_load(void)
+void gdt_load(size_t cpu)
 {
-    prepare_tss();
-
+    prepare_tss(cpu);
     const struct __attribute__((packed)) {
         uint16_t last_byte;
         const uint64_t *table;
@@ -79,14 +90,24 @@ void gdt_load(void)
         "movl %%eax, %%fs\n"
         "movl %%eax, %%gs\n"
         "movl %%eax, %%ss\n"
-        "movl %3, %%eax\n"
-        "ltr %%ax\n"
+        "ltr %w3\n"
         :
-        : "m"(pointer), "i"(KERNEL_CODE), "i"(KERNEL_DATA), "i"(TASK_STATE)
+        : "m"(pointer), "i"(KERNEL_CODE), "i"(KERNEL_DATA), "r"(selector_of(cpu))
         : "rax", "memory");
+}
+
+size_t gdt_cpu(void)
+{
+    uint16_t selector;
+    __asm__ volatile("str %0" : "=r"(selector));
+    // Before a core has loaded its task state, it counts as the first one.
+    if (selector < MORE_TASK_STATES || selector >= sizeof(gdt)) {
+        return 0;
+    }
+    return (size_t)(selector - MORE_TASK_STATES) / 16 + 1;
 }
 
 void gdt_set_kernel_stack(uint64_t stack)
 {
-    tss.privilege_stacks[0] = stack;
+    task_states[gdt_cpu()].privilege_stacks[0] = stack;
 }

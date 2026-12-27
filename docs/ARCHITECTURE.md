@@ -207,7 +207,22 @@ The boot loader chooses the address of the permanent mapping, so it can differ. 
 
 The thread with the highest of 32 priorities always runs. Threads with the same priority take turns of 10 milliseconds ([D7](decisions/D07-scheduling-and-multi-core.md)). Each thread has its own kernel stack.
 
-One lock protects the whole kernel. Its holder is never interrupted, so kernel code needs no other protection. Another thread takes over only when the current one waits, sleeps, yields, ends or releases the lock. On a single core, the lock blocks interrupts. With several cores, it will also make them wait for each other.
+One lock protects the whole kernel. Its holder is never interrupted, so kernel code needs no other protection. Another thread takes over only when the current one waits, sleeps, yields, ends or releases the lock. A CPU core blocks its interrupts while it holds the lock, and the other cores wait for it.
+
+## Several CPU cores
+
+All cores of the machine run threads ([D7](decisions/D07-scheduling-and-multi-core.md)). The boot loader starts the other cores and keeps them waiting. The kernel takes them over early, before it uses the memory of the boot loader for other things, and lets them join when the first core is ready. Up to eight cores are used.
+
+- **One queue:** all cores take their threads from the same queues, one for each priority. So the most urgent threads that can run are the ones that run, on whichever cores. A thread can go on at another core than the one at which it stopped.
+- **One lock:** the kernel lock is still the only one. A core that wants it takes a number and waits until this number is served, so the cores get the lock in the order in which they have asked ([D18](decisions/D18-real-time.md)). The lock belongs to the core and not to the thread: it stays held when the core switches to another thread.
+- **Waking a core:** when a thread is left waiting while another core runs something less urgent, that core gets an interrupt and takes the thread. This is decided when a core knows what it runs itself, not at the moment in which a thread becomes ready: a program that calls a service and waits for the reply hands its core to the service, and no other core has to wake up for that.
+- **Ending a thread:** a thread that has to end can be running a program on another core. That core gets the same interrupt and notices on its way back to the program.
+- **Memory that is taken away:** a core remembers the addresses of the program that it runs. When memory is taken from a program, all other cores are interrupted and forget what they remember, and the core that takes the memory waits for them. Only then can the memory get a new owner. A core that waits for the kernel lock cannot be interrupted, so it looks for this request while it waits.
+- **Each core has its own:** the thread that it runs, a stack for the start of system calls, the tables that the CPU needs for interrupts, and its timer. A core with nothing to do does not handle the interrupts of its timer: the first core keeps the time and wakes the sleeping threads.
+- **A crash of the kernel** stops all other cores before the report is printed.
+- **Limits:** the interrupts of devices all arrive at the core that connected them. With one lock, only one core at a time is in the kernel, so several cores help programs that calculate, and not programs that mostly ask the kernel or services for something. A virtual machine with many more cores than the computer under it is very slow, because each core waits until the computer runs the virtual core whose turn it is.
+
+The kernels for tests of the order of threads still use one core. A test checks that every core runs threads, with one, two and four cores, and the tests of the whole system run again with two and four cores.
 
 ## Real time
 
@@ -222,7 +237,7 @@ Kernel code is never interrupted by another thread. So every kernel operation mu
 | Long kernel operations are split up | 6 | done, except for printing |
 | A program gets its priority from the program that starts it | 6 | done |
 | A service runs with the priority of its most urgent caller | 6 | done |
-| The kernel lock serves the cores in the order in which they ask | 8 | planned |
+| The kernel lock serves the cores in the order in which they ask | 8 | done |
 | The timer wakes threads at the exact time, not at the next turn | 9 | planned |
 | The limit is measured on the reference machine | 9 | planned |
 

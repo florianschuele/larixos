@@ -8,8 +8,10 @@
 // releases it only while it runs code that does not use the kernel. Only then can
 // interrupts occur and other threads take over.
 //
-// With a single CPU core, blocking interrupts is all the lock has to do. More
-// cores will also have to wait for each other here.
+// A CPU core blocks its interrupts while it holds the lock, and the other cores
+// wait for it. They get it in the order in which they have asked (D18). The lock
+// belongs to the core and not to the thread: it stays held when the core switches
+// to another thread.
 
 #ifndef LARIX_LOCK_H
 #define LARIX_LOCK_H

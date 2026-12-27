@@ -163,12 +163,23 @@ static void map_region(const struct boot_info *info, const struct memory_region 
     map(info->physical_map + start, start, end - start, rights);
 }
 
-static uint64_t used_space;
+static uint64_t used_space[ARCH_MOST_CPUS]; // By each CPU core.
 
 static void use_space(uint64_t space)
 {
-    used_space = space;
+    used_space[arch_cpu()] = space;
     __asm__ volatile("movq %0, %%cr3" : : "r"(space) : "memory");
+}
+
+uint64_t paging_kernel_space(void)
+{
+    return kernel_space;
+}
+
+void paging_forget(void)
+{
+    // Loading the same tables again makes the CPU forget everything about them.
+    __asm__ volatile("movq %%cr3, %%rax; movq %%rax, %%cr3" : : : "rax", "memory");
 }
 
 // If the CPU can do it, let it report when the kernel runs code of a program or
@@ -199,6 +210,12 @@ static void protect_from_programs(void)
         cr4 |= CR4_NO_USER_DATA;
     }
     __asm__ volatile("movq %0, %%cr4" : : "r"(cr4));
+}
+
+void paging_init_cpu(void)
+{
+    use_space(kernel_space);
+    protect_from_programs();
 }
 
 void arch_paging_init(const struct boot_info *info)
@@ -324,8 +341,10 @@ static void free_table(uint64_t physical, int level, size_t entries)
 
 void arch_space_destroy(uint64_t space)
 {
-    if (space == used_space) {
-        panic("this address space is still in use");
+    for (size_t cpu = 0; cpu < ARCH_MOST_CPUS; cpu++) {
+        if (space == used_space[cpu]) {
+            panic("this address space is still in use");
+        }
     }
     free_table(space, TOP_LEVEL, ENTRIES / 2);
 }
@@ -335,7 +354,7 @@ void arch_space_use(uint64_t space)
     if (space == 0) {
         space = kernel_space;
     }
-    if (space != used_space) {
+    if (space != used_space[arch_cpu()]) {
         use_space(space);
     }
 }

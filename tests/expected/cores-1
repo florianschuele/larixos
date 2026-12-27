@@ -1,0 +1,6 @@
+# Copyright 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read by boot.py. The last line ends the test.
+^1 of 1 cores have run threads$
+The system is halted

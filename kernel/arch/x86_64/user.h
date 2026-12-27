@@ -7,7 +7,7 @@
 #ifndef LARIX_X86_64_USER_H
 #define LARIX_X86_64_USER_H
 
-// Prepares the CPU for system calls.
+// Prepares this CPU core for system calls. Needs gdt_load().
 void user_init(void);
 
 #endif

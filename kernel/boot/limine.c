@@ -49,6 +49,11 @@ static volatile struct limine_executable_address_request kernel_request = {
 };
 
 __attribute__((used, aligned(8)))
+static volatile struct limine_mp_request cpus_request = {
+    .id = LIMINE_MP_REQUEST_ID,
+};
+
+__attribute__((used, section(".limine_requests")))
 static volatile struct limine_module_request files_request = {
     .id = LIMINE_MODULE_REQUEST_ID,
 };
@@ -184,6 +189,40 @@ static void translate_files(void)
     boot_info.file_count = response->module_count;
 }
 
+static void (*cpu_entry)(uint64_t number);
+
+// Where another core continues when it leaves the boot loader.
+static void cpu_arrives(struct limine_mp_info *info)
+{
+    cpu_entry(info->extra_argument);
+    arch_halt();
+}
+
+// The boot loader keeps the other cores in a loop, in which each one looks at an
+// address of its own. As soon as there is one, the core jumps to it.
+static void start_cpus(void (*entry)(uint64_t number))
+{
+    const struct limine_mp_response *response = cpus_request.response;
+    cpu_entry = entry;
+    uint64_t number = 1;
+    for (uint64_t i = 0; i < response->cpu_count; i++) {
+        struct limine_mp_info *cpu = response->cpus[i];
+        if (cpu->lapic_id != response->bsp_lapic_id) {
+            cpu->extra_argument = number++;
+            __atomic_store_n(&cpu->goto_address, cpu_arrives, __ATOMIC_SEQ_CST);
+        }
+    }
+}
+
+static void translate_cpus(void)
+{
+    boot_info.cpu_count = 1;
+    if (cpus_request.response != NULL && cpus_request.response->cpu_count > 1) {
+        boot_info.cpu_count = cpus_request.response->cpu_count;
+        boot_info.start_cpus = start_cpus;
+    }
+}
+
 // Entry point of the kernel, named in the linker script. Limine jumps here with
 // a valid stack and interrupts disabled. There is no caller to return to.
 _Noreturn void boot_start(void)
@@ -195,5 +234,6 @@ _Noreturn void boot_start(void)
     translate_memory_map();
     translate_addresses();
     translate_files();
+    translate_cpus();
     arch_start(&boot_info);
 }

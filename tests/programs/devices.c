@@ -146,8 +146,10 @@ static void test_interrupts(void)
     read_register(REGISTER_C);
     expect_interrupt(channel, line, "interrupt after allowing");
 
-    // Without the handle, the line is free for someone else.
+    // Without the handle, the line is free for someone else. An interrupt from just
+    // before that can still be waiting.
     close(line);
+    receive(channel, &message, 0);
     expect(receive(channel, &message, 100 * MILLISECOND), ERROR_TIME_OVER, "closed line");
     expect(interrupt_bind(same, channel, BITS), 0, "binding a free line");
     read_register(REGISTER_C);

@@ -121,6 +121,11 @@ void exception_report(const struct registers *r)
         arch_halt();
     }
 
+    // After a crash of the kernel, nothing goes on. The other cores stop first, so
+    // that they do not write into the report.
+    if (!program) {
+        arch_cpus_halt();
+    }
     const char *name = names[r->number];
     kprintf("\n%s CRASH: %s\n", program ? "PROGRAM" : "KERNEL",
             name != NULL ? name : "unknown exception");

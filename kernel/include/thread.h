@@ -64,6 +64,10 @@ struct process *thread_process(void);
 // Lets the other threads with the same priority run first.
 void thread_yield(void);
 
+// Called once by each further CPU core, on the stack on which it stays: from here
+// on, what the core does is a thread that runs when there is nothing else to do.
+void thread_join(void);
+
 // Waits until another thread or an interrupt wakes the queue. The reason for
 // waiting may be gone again by then, so callers check it in a loop:
 //
@@ -97,6 +101,11 @@ _Noreturn void thread_exit(void);
 
 // Called for each interrupt of the timer.
 void thread_timer(void);
+
+// Whether this CPU core has to handle the interrupt of the timer. One that has
+// nothing to do leaves the time and the sleeping threads to the first core. This
+// needs no kernel lock, so such a core does not hold up the others.
+bool thread_needs_timer(void);
 
 // Lets a more important thread run if there is one.
 void thread_check_priority(void);

@@ -62,6 +62,8 @@ _Noreturn void kernel_main(const struct boot_info *info)
     print_memory_map(info);
     pages_init(info);
     arch_paging_init(info);
+    // The other CPU cores wait in memory of the boot loader, so they come first.
+    arch_cpus_take_over(info);
     pages_add_boot_data(info);
     kprintf("%zu MiB free\n", pages_available() * PAGE_SIZE / (1024UL * 1024));
     threads_init();
@@ -69,6 +71,7 @@ _Noreturn void kernel_main(const struct boot_info *info)
     arch_power_init(info);
     thread_sleep(MILLISECOND); // Returns only if the timer works.
     kprintf("The clock is running\n");
+    arch_cpus_start();
 
     // Last, so that it stays visible however long the messages above are.
     kprintf("Larix kernel started\n");

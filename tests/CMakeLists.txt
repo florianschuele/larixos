@@ -122,6 +122,13 @@ larix_image(test-kernels/leaks KERNEL leaks PROGRAMS ${programs})
 # The programs in it measure times and wait for interrupts of a device.
 larix_boot_test(leaks IMAGE test-kernels/leaks KERNEL leaks ALONE)
 
+# Every CPU core runs threads. The same kernel runs with one, two and four cores.
+larix_kernel(cores cores.c)
+larix_image(test-kernels/cores KERNEL cores)
+foreach(count 1 2 4)
+    larix_boot_test(cores-${count} IMAGE test-kernels/cores KERNEL cores CORES ${count} ALONE)
+endforeach()
+
 # Not a part of the target "check".
 larix_image(test-kernels/memory-hour KERNEL memory-hour)
 add_test(NAME endurance
@@ -159,14 +166,14 @@ larix_boot_test(files ALONE)
 # A file that is written before a restart of the machine has the same content
 # after it.
 larix_image(kept PROGRAMS supervisor pci disk files keeper)
-larix_kept_test(kept kept-before kept-after)
+larix_kept_test(kept kept 1 kept-before kept-after)
 
 # Ending drivers during work does not stop the work from finishing correctly. One
 # program copies a file again and again, another one asks the supervisor to end the
 # disk driver, the bus driver and the keyboard driver meanwhile. Keys that are typed
 # afterwards still arrive.
 larix_image(broken-drivers PROGRAMS supervisor pci disk files keyboard keys copier breaker)
-larix_kept_test(broken-drivers broken-drivers)
+larix_kept_test(broken-drivers broken-drivers 1 broken-drivers)
 
 # When the file service is ended, it forgets which files are open. A program finds
 # that its handles stand for nothing, opens its files again and goes on.
@@ -219,3 +226,41 @@ larix_image(speed PROGRAMS starter speed echo)
 larix_boot_test(speed ALONE)
 larix_image(blocked PROGRAMS starter blocked echo)
 larix_boot_test(blocked ALONE)
+
+# --- The same system with several CPU cores -------------------------------------------
+
+# The tests of the kernel itself above check the order in which threads run, which
+# is another one as soon as two of them run at the same time. So only the tests of
+# the whole system run again here: all of them with two cores, and the larger ones
+# with four and with eight.
+#
+# A virtual machine with many more cores than this computer has is very slow: the
+# kernel lock serves the cores in their order, and each one waits until the
+# computer runs the virtual core whose turn it is. So a test runs only with up to
+# twice as many cores as the computer has.
+include(ProcessorCount)
+ProcessorCount(real_cores)
+math(EXPR most_cores "2 * ${real_cores}")
+
+foreach(test supervisor restart waiting-service disk files broken-files pipes console start
+        shell interrupt shutdown programs interface)
+    set(image ${test})
+    if(test STREQUAL "shutdown")
+        set(image interrupt)
+    endif()
+    larix_boot_test(${test}-2-cores IMAGE ${image} EXPECTED ${test} CORES 2 ALONE)
+endforeach()
+larix_boot_test(boot-2-cores IMAGE larixos EXPECTED boot CORES 2 ALONE)
+larix_kept_test(kept-2-cores kept 2 kept-before kept-after)
+larix_kept_test(broken-drivers-2-cores broken-drivers 2 broken-drivers)
+
+foreach(count 4 8)
+    if(count LESS_EQUAL most_cores)
+        larix_boot_test(boot-${count}-cores IMAGE larixos EXPECTED boot CORES ${count} ALONE)
+        foreach(test start shell interrupt programs)
+            larix_boot_test(${test}-${count}-cores IMAGE ${test} EXPECTED ${test}
+                CORES ${count} ALONE)
+        endforeach()
+        larix_kept_test(broken-drivers-${count}-cores broken-drivers ${count} broken-drivers)
+    endif()
+endforeach()

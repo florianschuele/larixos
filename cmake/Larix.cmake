@@ -97,24 +97,35 @@ function(larix_image name)
     set_property(GLOBAL APPEND PROPERTY LARIX_IMAGES ${target})
 endfunction()
 
-# larix_boot_test(NAME [IMAGE IMAGE_NAME] [KERNEL KERNEL_NAME] [ALONE])
+# larix_boot_test(NAME [IMAGE IMAGE_NAME] [KERNEL KERNEL_NAME] [EXPECTED FILE]
+#                 [CORES COUNT] [ALONE])
 #
 # A test that boots an image and checks the messages that tests/expected/NAME
-# lists. Without IMAGE, the image has the name of the test. KERNEL names the kernel
-# in the image, for the names in a crash report. ALONE marks a test that needs the
-# machine for itself: one that measures times, or one in which the supervisor ends
-# a service that does not answer within a second.
+# lists. Without IMAGE, the image has the name of the test, and EXPECTED names
+# another file with messages. KERNEL names the kernel in the image, for the names
+# in a crash report. CORES gives the virtual machine that many CPU cores in place
+# of one. ALONE marks a test that needs the machine for itself: one that measures
+# times, or one in which the supervisor ends a service that does not answer within
+# a second.
 function(larix_boot_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "ALONE" "IMAGE;KERNEL" "")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "ALONE" "IMAGE;KERNEL;EXPECTED;CORES" "")
     if(NOT arg_IMAGE)
         set(arg_IMAGE ${name})
     endif()
     if(NOT arg_KERNEL)
         set(arg_KERNEL larix)
     endif()
+    if(NOT arg_EXPECTED)
+        set(arg_EXPECTED ${name})
+    endif()
+    set(cores "")
+    if(arg_CORES)
+        set(cores -smp ${arg_CORES})
+    endif()
     add_test(NAME ${name}
-        COMMAND ${CMAKE_SOURCE_DIR}/tests/boot.py ${CMAKE_SOURCE_DIR}/tests/expected/${name}
-                $<TARGET_FILE:kernel_${arg_KERNEL}> ${LARIX_QEMU}
+        COMMAND ${CMAKE_SOURCE_DIR}/tests/boot.py
+                ${CMAKE_SOURCE_DIR}/tests/expected/${arg_EXPECTED}
+                $<TARGET_FILE:kernel_${arg_KERNEL}> ${LARIX_QEMU} ${cores}
                 -drive format=raw,file=${CMAKE_BINARY_DIR}/${arg_IMAGE}.img)
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT MEASUREMENTS=${CMAKE_BINARY_DIR}/measurements.log)
@@ -123,28 +134,38 @@ function(larix_boot_test name)
     endif()
 endfunction()
 
-# larix_kept_test(NAME EXPECTED...)
+# larix_kept_test(NAME IMAGE CORES EXPECTED...)
 #
 # A test whose disk keeps what is written. The machine boots once for each expected
-# file, and a tool that we have not written checks the disk afterwards.
-function(larix_kept_test name)
+# file, and a tool that we have not written checks the disk afterwards. The machine
+# has CORES CPU cores.
+function(larix_kept_test name image cores)
     list(TRANSFORM ARGN PREPEND ${CMAKE_SOURCE_DIR}/tests/expected/ OUTPUT_VARIABLE expected)
     list(JOIN expected "," expected)
     add_test(NAME ${name}
         COMMAND ${CMAKE_SOURCE_DIR}/tests/kept.py ${name} ${expected}
                 $<TARGET_FILE:kernel_larix> ${LARIX_DATA_DISK} ${LARIX_UEFI_VARS} ${LARIX_QEMU}
-                -drive format=raw,snapshot=on,file=${CMAKE_BINARY_DIR}/${name}.img)
+                -smp ${cores}
+                -drive format=raw,snapshot=on,file=${CMAKE_BINARY_DIR}/${image}.img)
     # The supervisor in it ends a service that does not answer within a second.
     set_tests_properties(${name} PROPERTIES RUN_SERIAL TRUE)
 endfunction()
 
-# larix_run(TARGET IMAGE_NAME)
+# larix_run(TARGET IMAGE_NAME [CORES COUNT])
 #
-# A target that starts an image in QEMU, with the serial port in the terminal.
+# A target that starts an image in QEMU, with the serial port in the terminal. Only
+# the real system can use more than one CPU core: the kernels for tests leave the
+# other cores to the boot loader.
 function(larix_run target image)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "CORES" "")
     string(REPLACE "/" "_" image_target image_${image})
+    set(cores "")
+    if(arg_CORES)
+        set(cores -smp ${arg_CORES})
+    endif()
     add_custom_target(${target}
-        COMMAND ${LARIX_QEMU} -drive format=raw,file=${CMAKE_BINARY_DIR}/${image}.img -serial stdio
+        COMMAND ${LARIX_QEMU} ${cores}
+                -drive format=raw,file=${CMAKE_BINARY_DIR}/${image}.img -serial stdio
         DEPENDS ${image_target} machine_files
         USES_TERMINAL VERBATIM)
 endfunction()

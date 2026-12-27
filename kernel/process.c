@@ -128,6 +128,9 @@ static void unmap_pages(struct process *process, uint64_t address, size_t count,
         }
         arch_space_unmap(process->space, address + i * PAGE_SIZE);
     }
+    // The program of this process can be running on another core, which still
+    // remembers these pages. They must not get a new owner before that is over.
+    arch_cpus_forget_addresses();
 }
 
 static int64_t map(struct process *process, struct memory *memory, uint64_t address,

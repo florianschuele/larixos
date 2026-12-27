@@ -203,8 +203,10 @@ add_subdirectory(tests)
 get_property(larix_images GLOBAL PROPERTY LARIX_IMAGES)
 add_custom_target(images ALL DEPENDS ${larix_images})
 
-# Starts the image in QEMU. The serial port is connected to the terminal.
-larix_run(run larixos)
+# Starts the image in QEMU. The serial port is connected to the terminal. The
+# virtual machine has this many CPU cores: cmake -B build -DLARIX_CORES=4 changes it.
+set(LARIX_CORES 2 CACHE STRING "CPU cores of the virtual machine that the target run starts")
+larix_run(run larixos CORES ${LARIX_CORES})
 # Shows a crash report: starts a kernel that crashes on purpose.
 larix_run(crash test-kernels/page-fault)
 # Shows several programs at once, one of which does something forbidden.

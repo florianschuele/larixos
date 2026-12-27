@@ -36,7 +36,7 @@ interrupt_stubs:
 // switching stacks, this imitates what it pushes for an interrupt.
 .global syscall_entry
 syscall_entry:
-    swapgs              // Now gs leads to "core" in user.c.
+    swapgs              // Now gs leads to the entry of this core in user.c.
     movq %rsp, %gs:8
     movq %gs:0, %rsp
     pushq $USER_DATA

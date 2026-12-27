@@ -11,6 +11,16 @@
 // Finds the interrupt controllers and turns on the local APIC.
 void apic_init(const struct boot_info *info);
 
+// Turns on the local APIC of a further CPU core.
+void apic_init_cpu(void);
+
+// The number that the interrupt controllers have for this core.
+uint32_t apic_id(void);
+
+// Interrupts another core, or all others, with this number of an interrupt.
+void apic_interrupt(uint32_t id, uint32_t vector);
+void apic_interrupt_others(uint32_t vector);
+
 // Tells the local APIC that an interrupt was handled. Until then, it holds back
 // the next one.
 void apic_end_interrupt(void);

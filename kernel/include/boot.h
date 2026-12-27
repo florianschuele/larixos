@@ -56,6 +56,11 @@ struct boot_info {
     const void *acpi; // Start of the ACPI tables, or NULL.
     const struct boot_file *files; // The first programs.
     size_t file_count;
+    // All CPU cores, with the one that runs this code. The others wait in code of
+    // the boot loader. start_cpus makes each of them call a function, with a number
+    // from 1 on, on a stack of the boot loader. The function never returns.
+    size_t cpu_count;
+    void (*start_cpus)(void (*entry)(uint64_t number));
 };
 
 // The start of the common kernel code. kernel/boot/ calls arch_start() when the

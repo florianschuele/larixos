@@ -196,15 +196,17 @@ static void start_and_wait(const struct child *child, const uint8_t *code)
 // For a child that was allowed to count before.
 #define ANY_COUNT UINT64_MAX
 
-// Ends a child and checks that it has not counted once more when it is gone.
+// Ends a child and checks that it does not count any more when it is gone. Until
+// the wait is over, it can still be counting on another CPU core.
 static void end(const struct child *child, uint64_t expected_count, const char *what)
 {
     expect(end_process(child->process), 0, what);
+    expect(wait(child->process), PROCESS_ENDED, what);
     uint64_t count = *child->counter;
     if (expected_count != ANY_COUNT) {
         expect((int64_t)count, (int64_t)expected_count, what);
     }
-    expect(wait(child->process), PROCESS_ENDED, what);
+    sleep(10 * MILLISECOND);
     expect(*child->counter == count, true, what);
 }
 

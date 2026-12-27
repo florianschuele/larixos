@@ -27,6 +27,8 @@ enum {
     LOCAL_VERSION = 0x30,
     LOCAL_END_INTERRUPT = 0xb0,
     LOCAL_SPURIOUS = 0xf0, // Also turns the local APIC on.
+    LOCAL_SEND = 0x300,    // Sends an interrupt to other cores, when it is written.
+    LOCAL_SEND_TO = 0x310, // The receiver, to be written first.
     LOCAL_TIMER = 0x320,
     LOCAL_TIMER_START = 0x380,
     LOCAL_TIMER_COUNT = 0x390,
@@ -48,6 +50,8 @@ enum {
 // Values for the registers of the local APIC.
 enum {
     LOCAL_ON = 1 << 8,
+    SEND_PENDING = 1 << 12,
+    SEND_TO_OTHERS = 3 << 18,
     TIMER_BLOCKED = 1 << 16,
     TIMER_REPEAT = 1 << 17,
     DIVIDE_BY_1 = 0xb,
@@ -112,6 +116,38 @@ void apic_init(const struct boot_info *info)
     // The boot loader has blocked all other interrupts, including those of the
     // older controller, the PIC.
     local_write(LOCAL_SPURIOUS, LOCAL_ON | SPURIOUS_VECTOR);
+}
+
+void apic_init_cpu(void)
+{
+    local_write(LOCAL_SPURIOUS, LOCAL_ON | SPURIOUS_VECTOR);
+}
+
+uint32_t apic_id(void)
+{
+    return local_read(LOCAL_ID) >> 24;
+}
+
+static void send(uint32_t to, uint32_t what)
+{
+    if (local_apic == NULL) {
+        return;
+    }
+    while ((local_read(LOCAL_SEND) & SEND_PENDING) != 0) {
+        __asm__ volatile("pause");
+    }
+    local_write(LOCAL_SEND_TO, to << 24);
+    local_write(LOCAL_SEND, what);
+}
+
+void apic_interrupt(uint32_t id, uint32_t vector)
+{
+    send(id, vector);
+}
+
+void apic_interrupt_others(uint32_t vector)
+{
+    send(0, vector | SEND_TO_OTHERS);
 }
 
 void arch_interrupts_init(const struct boot_info *info)
